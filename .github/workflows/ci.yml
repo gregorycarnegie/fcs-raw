@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy, rustfmt
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Document
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo doc --locked --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # The crate must still package and build alone, as crates.io will build it.
+      - name: Package
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo publish --locked --dry-run
+
+  verus:
+    name: Verus (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: cache/verus
+          key: verus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/verus/setup.ps1', 'tools/verus/platform.ps1') }}
+      - name: Set up pinned Verus
+        shell: pwsh
+        run: ./tools/verus/setup.ps1
+      - name: Verify the readers and reject broken ones
+        shell: pwsh
+        run: ./tools/verus/check.ps1
+
+  lean:
+    name: Lean geometry
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/fcs-lean-pilot/aeneas
+            ~/.cache/fcs-lean-pilot/lean-4.36.0-linux
+            ~/.cache/fcs-lean-pilot/rustup
+            ~/.cache/fcs-lean-pilot/.dependencies-ready
+          key: lean-${{ runner.os }}-${{ hashFiles('verification/setup.sh') }}
+      - name: Install archive support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd
+      - name: Set up pinned verification tools
+        run: bash verification/setup.sh
+      - name: Translate the geometry and check its proofs
+        run: bash verification/check.sh
+
+  # crates.io trusts this workflow by name (the crate's Trusted Publishing settings), so no
+  # token is stored. It cannot create a crate: 0.1.0 was published by hand.
+  publish:
+    name: Publish to crates.io
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, verus, lean]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Tag matches the crate version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match fcs-raw $version" >&2
+            exit 1
+          }
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish
+        run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

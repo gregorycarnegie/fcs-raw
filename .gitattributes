@@ -1,0 +1,4 @@
+*.sh text eol=lf
+
+# Fuzz seeds are exact bytes, including malformed signatures and encodings.
+/fuzz/seeds/** -text

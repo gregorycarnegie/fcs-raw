@@ -1,0 +1,40 @@
+name: Mutants
+
+# Mutation testing on the lines a pull request changes. A missed mutant fails the job: it is
+# new or changed code that no test would notice breaking. If one changes nothing, add an
+# `exclude_re` entry to .cargo/mutants.toml with the reason.
+on:
+  pull_request:
+    paths:
+      - "**/*.rs"
+      - Cargo.toml
+      - .cargo/mutants.toml
+      - .github/workflows/mutants.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: Mutants in the diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Diff against the base branch
+        run: git diff "origin/${{ github.base_ref }}...HEAD" -- '*.rs' > "$RUNNER_TEMP/pr.diff"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+      - uses: swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Mutate the changed lines
+        run: cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j2

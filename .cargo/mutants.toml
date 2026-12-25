@@ -1,0 +1,3 @@
+# The automatic timeout is five times a suite that takes seconds, and mutants run several at
+# a time: on a busy machine that calls slow ones hung.
+minimum_test_timeout = 120

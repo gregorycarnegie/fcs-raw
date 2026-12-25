@@ -1,0 +1,18 @@
+target/
+cache/
+mutants.out*/
+*.log
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+
+# Local study tools and third-party decoder notes.
+/examples/zz_*
+/DECODER_RESEARCH.md
+
+# Editors and agents
+.claude/
+.idea/
+.vscode/
+CLAUDE.md
+AGENTS.md

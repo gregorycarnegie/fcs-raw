@@ -1,0 +1,61 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Pushes and pull requests fuzz for 30 s; this goes deep once a night, for an hour, starting
+  # from the corpus the short runs have been building.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'schedule' && 80 || 15 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-08-24
+          components: rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: Check formatting
+        run: cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+      # Each run starts from what earlier runs found instead of from the seeds alone.
+      # actions/cache only saves on success, so a crashing input never becomes the corpus.
+      - name: Restore corpus
+        uses: actions/cache@v6
+        with:
+          path: fuzz/corpus/raw
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      # The prebuilt cargo-fuzz is a musl binary and defaults to its own target, where
+      # ASan cannot link, so name the runner's gnu target explicitly.
+      # RSS includes sanitizer/corpus overhead: use libFuzzer's default 2 GiB cap,
+      # while keeping a 512 MiB limit on an individual allocation.
+      # Inputs get 64 KiB: Kodak's RADC takes 13 KB for a whole sensor at the least.
+      - name: Fuzz with AddressSanitizer
+        run: |
+          mkdir -p fuzz/corpus/raw
+          cargo fuzz run --target x86_64-unknown-linux-gnu raw fuzz/corpus/raw fuzz/seeds/raw -- -max_total_time=${{ github.event_name == 'schedule' && 3600 || 30 }} -max_len=65536 -timeout=5 -rss_limit_mb=2048 -malloc_limit_mb=512
+      # An hour grows the corpus far more than 30 s does; keep only inputs that add coverage,
+      # so the cache the next run restores stays small.
+      - name: Minimise corpus
+        if: github.event_name == 'schedule'
+        run: cargo fuzz cmin --target x86_64-unknown-linux-gnu raw fuzz/corpus/raw
+      - name: Save crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts/raw/
+          if-no-files-found: ignore
+          retention-days: 7

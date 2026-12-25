@@ -1,0 +1,28 @@
+[package]
+name = "fcs-raw-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+fcs-raw = { path = ".." }
+libfuzzer-sys = "0.4.13"
+rayon = "1.12.0"
+
+[[bin]]
+name = "raw"
+path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false
