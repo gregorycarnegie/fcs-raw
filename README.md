@@ -1,4 +1,17 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/gregorycarnegie/fcs-raw/main/assets/logo.svg" alt="Face Crop Studio logo" width="160">
+
 # fcs-raw
+
+[![crates.io](https://img.shields.io/crates/v/fcs-raw.svg)](https://crates.io/crates/fcs-raw)
+[![docs.rs](https://docs.rs/fcs-raw/badge.svg)](https://docs.rs/fcs-raw)
+[![CI](https://github.com/gregorycarnegie/fcs-raw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gregorycarnegie/fcs-raw/actions/workflows/ci.yml)
+[![Fuzz](https://github.com/gregorycarnegie/fcs-raw/actions/workflows/fuzz.yml/badge.svg?branch=main)](https://github.com/gregorycarnegie/fcs-raw/actions/workflows/fuzz.yml)
+[![MSRV](https://img.shields.io/crates/msrv/fcs-raw.svg)](https://github.com/gregorycarnegie/fcs-raw/blob/main/Cargo.toml)
+[![Licence](https://img.shields.io/crates/l/fcs-raw.svg)](#licence-and-provenance)
+
+</div>
 
 Camera RAW decoding in safe Rust, with the code that touches untrusted bytes
 machine-checked. It reads DNG and the camera makers' own formats.
@@ -186,4 +199,5 @@ for how and why.
 ## Releases
 
 A tag `v<version>` that matches `Cargo.toml` publishes that version to crates.io, once the
-tests and both provers pass.
+tests and both provers pass. Move the changelog's Unreleased entries under the new version
+first: [CHANGELOG.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/CHANGELOG.md).
