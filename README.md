@@ -20,9 +20,10 @@ with it.
 
 ```rust
 let bytes = std::fs::read("photo.dng")?;    // or .CR3, .NEF, .ARW, .RAF, ...
-let raw = fcs_raw::decode(&bytes)?;  // samples, levels, colour filter, colour matrices
+let mut raw = fcs_raw::decode(&bytes)?; // samples, levels, colour filter, colour matrices
 let image = raw.develop()?;          // 8-bit sRGB; rotate by raw.orientation to display
 let fine = raw.develop16()?;         // the same picture in 16-bit sRGB, for editing
+raw.recover_highlights = true;       // optional: bring back what clipped in one or two colours
 let wide = raw.develop16_in(fcs_raw::ColorSpace::DisplayP3)?; // or LinearProPhoto
 let taken = &raw.shot;               // make, model, lens, ISO, shutter, aperture, date
 ```

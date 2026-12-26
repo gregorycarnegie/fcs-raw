@@ -959,6 +959,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         look_table: None,
         tone_curve: Some(DEFAULT_TONE_CURVE.to_vec()),
         exposure,
+        recover_highlights: false,
         warp: None,
         orientation: 1,
         partial: false,

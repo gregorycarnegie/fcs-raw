@@ -50,6 +50,10 @@ pub struct Raw {
     /// asks for: `0.0` develops as LibRaw and rawler do. A Blackmagic camera's is held to +1,
     /// as they declare +2 to +4 EV on data already well exposed.
     pub exposure: f32,
+    /// Whether developing recovers highlights: `false`, as decoded, cuts every colour where the
+    /// first one clips; `true` keeps what the others measured past that, makes the clipped ones
+    /// up from them and rolls the result off below white, which darkens highlights a little.
+    pub recover_highlights: bool,
     /// A lens distortion correction to apply after demosaicing (the DNG's
     /// WarpRectilinear opcode), if the file asks for one.
     pub warp: Option<Warp>,
