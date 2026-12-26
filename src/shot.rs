@@ -17,6 +17,7 @@ const ISO_SPEED: u16 = 0x8833;
 const DATE_TIME_ORIGINAL: u16 = 0x9003;
 /// The f-number as APEX counts it, all that some Leica M cameras give.
 const APERTURE_VALUE: u16 = 0x9202;
+const FOCAL_LENGTH: u16 = 0x920A;
 /// Shortest and longest focal length, then the widest f-number at each.
 const LENS_SPECIFICATION: u16 = 0xa432;
 const LENS_MODEL: u16 = 0xa434;
@@ -125,11 +126,18 @@ impl Shot {
             let mut found = directories.iter();
             found.find_map(|(tiff, ifd)| words(tiff, ifd, tag))
         };
-        let number = |tag| {
-            directories
-                .iter()
-                .filter_map(|(tiff, ifd)| tiff.get(ifd, tag).ok()??.first().copied())
-                .find(|v| v.is_finite() && *v > 0.0)
+        let numbers = |tag| {
+            let first =
+                move |(tiff, ifd): &(&Tiff, &Ifd)| tiff.get(ifd, tag).ok()??.first().copied();
+            directories.iter().filter_map(first)
+        };
+        let number = |tag| numbers(tag).find(|v| v.is_finite() && *v > 0.0);
+        // 0 stops is f/1, but cameras also write it for a lens they cannot read: one without
+        // a focal length, or with an f-number that is nonsense.
+        let stops = || {
+            let read = number(FOCAL_LENGTH).is_some() && numbers(F_NUMBER).next().is_none();
+            let wide_open = || numbers(APERTURE_VALUE).find(|v| *v == 0.0);
+            number(APERTURE_VALUE).or_else(|| wide_open().filter(|_| read))
         };
         Self {
             make: words(MAKE),
@@ -141,7 +149,7 @@ impl Shot {
                 .or_else(|| number(ISO_SPEED))
                 .map(|v| v as u32),
             shutter: number(EXPOSURE_TIME),
-            aperture: number(F_NUMBER).or_else(|| number(APERTURE_VALUE).map(|v| (v / 2.0).exp2())),
+            aperture: number(F_NUMBER).or_else(|| stops().map(|v| (v / 2.0).exp2())),
             taken: [DATE_TIME_ORIGINAL, DATE_TIME]
                 .into_iter()
                 .find_map(|tag| date(&words(tag)?)),
@@ -420,6 +428,25 @@ mod tests {
         let speed = [short(ISO, 65535), long(ISO_SPEED, 204_800)];
         let shot = Shot::of(&tiff(&[], &speed, no_note));
         expect_that!(shot.iso, eq(Some(204_800)));
+    }
+
+    #[rstest]
+    #[case::f_1([0, 1], &[rationals(FOCAL_LENGTH, &[50, 1])], Some(1.0))]
+    #[case::no_value([0, 0], &[rationals(FOCAL_LENGTH, &[50, 1])], None)]
+    #[case::no_lens([0, 1], &[], None)]
+    #[case::lens_unknown([0, 1], &[rationals(FOCAL_LENGTH, &[0, 1])], None)]
+    #[case::f_number_unknown(
+        [0, 1],
+        &[rationals(FOCAL_LENGTH, &[50, 1]), rationals(F_NUMBER, &[0, 0])],
+        None
+    )]
+    fn no_stops_are_f_1_for_a_lens_the_camera_knows(
+        #[case] stops: [u32; 2],
+        #[case] others: &[Field],
+        #[case] want: Option<f64>,
+    ) {
+        let exif = [others, &[rationals(APERTURE_VALUE, &stops)]].concat();
+        assert_that!(Shot::of(&tiff(&[], &exif, no_note)).aperture, eq(want));
     }
 
     /// A Nikon maker note of `fields`: a TIFF of its own, after ten bytes.
