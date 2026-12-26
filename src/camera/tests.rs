@@ -981,6 +981,42 @@ fn full_colour_samples_develop_without_a_filter() {
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
 }
 
+#[gtest]
+fn a_filters_four_black_levels_repeat_two_by_two() {
+    let image = Image {
+        width: 4,
+        height: 4,
+        data: vec![100; 16],
+        cfa: Some(Cfa::bayer([0, 1, 1, 2])),
+        hint: None,
+        area: (0, 0, 4, 4),
+        crop: (0, 0, 4, 4),
+        black: Some([1.0, 2.0, 3.0, 4.0]),
+        white: None,
+    };
+    let raw = finish_with(image, &[], &[], 1);
+    let at = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3)].map(|(y, x)| raw.black.at(y, x, 0, 1));
+    expect_that!(at, eq([1.0, 2.0, 3.0, 4.0, 2.0]));
+}
+
+#[gtest]
+fn a_nef_whose_strip_is_cut_short_comes_back_partial() {
+    let mut file = fuzz_seeds()
+        .into_iter()
+        .find_map(|(name, file)| (name == "nikon_long.nef").then_some(file))
+        .unwrap();
+    let whole = decode_within(&file, 1 << 20).unwrap();
+    expect_that!(whole.partial, eq(false));
+    // Halve the length its StripByteCounts entry (one LONG) gives.
+    let entry = [STRIP_BYTE_COUNTS, 4, 1, 0].map(u16::to_le_bytes).concat();
+    let at = file.windows(8).position(|w| w == entry).unwrap() + 8;
+    let length = u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+    file[at..at + 4].copy_from_slice(&(length / 2).to_le_bytes());
+    let cut = decode_within(&file, 1 << 20).unwrap();
+    expect_that!(cut.partial, eq(true));
+    expect_that!(cut.data[..64], eq(&whole.data[..64]));
+}
+
 /// The note's offsets count from its start, and a length past the file's end is cut to it.
 #[rstest::rstest]
 #[case(9)]

@@ -1088,6 +1088,21 @@ pub(crate) mod tests {
         assert_that!((raw.width, raw.height, raw.data), eq(&(4, 2, want)));
     }
 
+    #[gtest]
+    fn a_cr3_whose_data_runs_out_comes_back_partial() {
+        let mut file = cr3(0, 14);
+        let whole = decode_within(&file, 16).unwrap();
+        expect_that!(whole.partial, eq(false));
+        // Twice the height, on the same data: a second line a plane that is not there.
+        let cmp1 = file.windows(4).position(|w| w == b"CMP1").unwrap() + 4;
+        for at in [12, 20] {
+            file[cmp1 + at..][..4].copy_from_slice(&4u32.to_be_bytes());
+        }
+        let cut = decode_within(&file, 16).unwrap();
+        expect_that!((cut.height, cut.partial), eq((4, true)));
+        expect_that!(cut.data, eq(&[whole.data, vec![0; 8]].concat()));
+    }
+
     #[rstest]
     #[case(cr3(0, 12), "not supported")]
     #[case(cr3(0, 14)[..100].to_vec(), "no CRX image track")]
