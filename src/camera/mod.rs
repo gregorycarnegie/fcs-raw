@@ -125,6 +125,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             ..picture?
         });
     }
+    previews.extend(nikon::preview(&tiff, ifd0));
     previews.extend(olympus::preview(&tiff, ifd0));
     if make.eq_ignore_ascii_case("samsung") {
         previews.extend(samsung::preview(&tiff, ifd0));
@@ -206,6 +207,16 @@ fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
 fn maker_note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(usize, &'a [u8])> {
     let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
     tiff.bytes_at(&exif, MAKER_NOTE).ok()?
+}
+
+/// The JPEG of the directory that `tag` of a maker note places. Its length is not always right
+/// (the EK-GN120's), but a JPEG says itself where it ends.
+fn note_preview<'a>(note: &Tiff<'a>, ifd: &Ifd, tag: u16) -> Option<&'a [u8]> {
+    let own = note.ifd(note.uint(ifd, tag).ok()? as usize).ok()?;
+    let start = note.uint(&own, JPEG_OFFSET).ok()? as usize;
+    let len = note.uint(&own, JPEG_LENGTH).ok()? as usize;
+    let jpeg = note.bytes.get(start..)?;
+    Some(&jpeg[..len.min(jpeg.len())]).filter(|j| j.starts_with(&[0xFF, 0xD8]))
 }
 
 /// The maker note's directory, for makers that write it as a plain IFD at its offset

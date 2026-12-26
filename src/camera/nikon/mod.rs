@@ -14,7 +14,7 @@ mod lines;
 use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::huffman::Huffman;
-use crate::camera::{Image, NIKON, four, maker_note_ifd, strips, unpack_guess};
+use crate::camera::{Image, NIKON, four, maker_note_ifd, note_preview, strips, unpack_guess};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Raw, Result, rendered};
@@ -28,6 +28,9 @@ pub(crate) const NIKON_OLD_HEADER: u16 = 0x8c;
 pub(crate) const NIKON_OLD_HEADER_AT: usize = 2110;
 
 pub(crate) const NIKON_BLACK_LEVEL: u16 = 0x003d;
+
+/// The maker note's directory for its own preview.
+const NIKON_PREVIEW_IFD: u16 = 0x0011;
 
 /// Counts of codes of length 1..=16, and the symbols in code order: a JPEG category in
 /// the low nibble, and in the high one how many low bits the difference dropped.
@@ -302,6 +305,13 @@ pub(crate) fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
     let inner = Tiff::new(note.get(10..)?)?;
     let ifd = inner.ifd(inner.first_ifd).ok()?;
     Some((inner, ifd))
+}
+
+/// The maker note's JPEG, about 600 pixels across where the other directories may have only
+/// the full-size one.
+pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    note_preview(&note, &ifd, NIKON_PREVIEW_IFD)
 }
 
 /// `h` rows of `w` stored as two fields, the even rows then the odd, put back in order.

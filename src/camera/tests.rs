@@ -1001,3 +1001,19 @@ fn samsungs_maker_note_gives_its_preview(#[case] len: u32) {
     let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
     assert_eq!(samsung::preview(&tiff, &ifd0), Some(&note[48..]));
 }
+
+#[test]
+fn nikons_maker_note_gives_its_preview() {
+    // The note's own TIFF: a header of 8 bytes, a directory of 18, then the preview's of 30.
+    let mut note = b"Nikon\0\x02\x10\0\0II*\0\x08\0\0\0".to_vec();
+    note.extend(directory(&[(0x11, 4, 1, 26)]));
+    note.extend(directory(&[
+        (JPEG_OFFSET, 4, 1, 56),
+        (JPEG_LENGTH, 4, 1, 9),
+    ]));
+    note.extend(b"\xFF\xD8 a jpeg");
+    let file = with_maker_note(&note);
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    assert_eq!(nikon::preview(&tiff, &ifd0), Some(&note[66..]));
+}

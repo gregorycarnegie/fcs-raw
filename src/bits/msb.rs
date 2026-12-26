@@ -14,13 +14,27 @@ verus! {
 /// The eight bytes of `data` at `at`, the first the highest. Of a slice of eight and by
 /// halves, as the compiler sees one load in that.
 #[inline(always)]
-pub fn eight(data: &[u8], at: usize) -> u64
+pub fn eight(data: &[u8], at: usize) -> (r: u64)
     requires
         at + 8 <= data.len(),
+    ensures
+        r == (data[at as int] as u64) << 56u64 | (data[at + 1] as u64) << 48u64 | (data[at + 2] as u64) << 40u64
+            | (data[at + 3] as u64) << 32u64 | (data[at + 4] as u64) << 24u64 | (data[at + 5] as u64) << 16u64
+            | (data[at + 6] as u64) << 8u64 | data[at + 7] as u64,
 {
     let d = &data[at..at + 8];
     let high = (d[0] as u32) << 24u32 | (d[1] as u32) << 16u32 | (d[2] as u32) << 8u32 | d[3] as u32;
     let low = (d[4] as u32) << 24u32 | (d[5] as u32) << 16u32 | (d[6] as u32) << 8u32 | d[7] as u32;
+    proof {
+        let (b0, b1, b2, b3) = (d[0], d[1], d[2], d[3]);
+        let (b4, b5, b6, b7) = (d[4], d[5], d[6], d[7]);
+        assert((high as u64) << 32u64 | low as u64 == (b0 as u64) << 56u64 | (b1 as u64) << 48u64
+            | (b2 as u64) << 40u64 | (b3 as u64) << 32u64 | (b4 as u64) << 24u64 | (b5 as u64) << 16u64
+            | (b6 as u64) << 8u64 | b7 as u64) by (bit_vector)
+            requires
+                high == (b0 as u32) << 24u32 | (b1 as u32) << 16u32 | (b2 as u32) << 8u32 | b3 as u32,
+                low == (b4 as u32) << 24u32 | (b5 as u32) << 16u32 | (b6 as u32) << 8u32 | b7 as u32;
+    }
     (high as u64) << 32u64 | low as u64
 }
 

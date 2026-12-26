@@ -3,7 +3,7 @@
 mod lines;
 
 use crate::bits::rows::Fault as RowFault;
-use crate::camera::{maker_note, pentax};
+use crate::camera::{maker_note, note_preview, pentax};
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
 use lines::Fault;
@@ -13,8 +13,7 @@ use rayon::prelude::*;
 const PREVIEW_IFD: u16 = 0x35;
 
 /// The maker note's JPEG, 640 or 1616 pixels across where the other directories have only
-/// the full-size one and a thumbnail. The note's offsets count from its start. Its length is
-/// not always right (the EK-GN120's), but a JPEG says itself where it ends.
+/// the full-size one and a thumbnail. The note's offsets count from its start.
 pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
     let (at, _) = maker_note(tiff, ifd0)?;
     let note = Tiff {
@@ -22,12 +21,7 @@ pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
         little: tiff.little,
         first_ifd: 0,
     };
-    let own = note.ifd(note.uint(&note.ifd(0).ok()?, PREVIEW_IFD).ok()? as usize);
-    let own = own.ok()?;
-    let start = note.uint(&own, crate::camera::JPEG_OFFSET).ok()? as usize;
-    let len = note.uint(&own, crate::camera::JPEG_LENGTH).ok()? as usize;
-    let jpeg = note.bytes.get(start..)?;
-    Some(&jpeg[..len.min(jpeg.len())]).filter(|j| j.starts_with(&[0xFF, 0xD8]))
+    note_preview(&note, &note.ifd(0).ok()?, PREVIEW_IFD)
 }
 
 /// Compression 32770 with a table of row starts. Each row is coded alone, from its start

@@ -2,6 +2,7 @@
 //! 16 bits most significant bit first whatever the file's byte order, and starts every row on
 //! a byte. The file is untrusted: a sample past its row's bytes is refused, not read.
 
+use crate::bits::msb::eight;
 use vstd::prelude::*;
 
 verus! {
@@ -119,10 +120,7 @@ fn fours(row: &[u8], bits: u32, out: &mut [u16]) -> (k: usize)
             forall|j: int| 0 <= j < k ==> #[trigger] out[j] == sample(row@, j, bits),
         decreases out.len() - k,
     {
-        let (b0, b1, b2, b3) = (row[i] as u64, row[i + 1] as u64, row[i + 2] as u64, row[i + 3] as u64);
-        let (b4, b5, b6, b7) = (row[i + 4] as u64, row[i + 5] as u64, row[i + 6] as u64, row[i + 7] as u64);
-        let w: u64 = b0 << 56u64 | b1 << 48u64 | b2 << 40u64 | b3 << 32u64 | b4 << 24u64 | b5 << 16u64
-            | b6 << 8u64 | b7;
+        let w = eight(row, i);
         let n = bits as u64;
         let s0 = ((w >> (64 - n)) & mask) as u16;
         let s1 = ((w >> (64 - 2 * n)) & mask) as u16;
