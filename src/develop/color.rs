@@ -17,6 +17,14 @@ pub(crate) const XYZ_FROM_SRGB: Matrix = [
     [0.019_333_9, 0.119_192, 0.950_304_1],
 ];
 
+/// Linear Display P3 to XYZ, from SMPTE EG 432-1's primaries and [`D65`], [`XYZ_FROM_SRGB`]'s
+/// white to the last digit, so white stays white from one to the other.
+const XYZ_FROM_P3: Matrix = [
+    [0.486_632_6, 0.265_663_2, 0.198_174_2],
+    [0.229_003_6, 0.691_726_7, 0.079_269_7],
+    [0.0, 0.045_112_6, 1.043_717_4],
+];
+
 /// The Bradford cone response.
 const BRADFORD: Matrix = [
     [0.8951, 0.2664, -0.1614],
@@ -159,6 +167,11 @@ pub fn srgb_from_camera(xyz_to_cam: Option<&Matrix>) -> Matrix {
         }
     }
     inverse(&cam_from_srgb).unwrap_or(IDENTITY)
+}
+
+/// Linear sRGB to linear Display P3.
+pub fn p3_from_srgb() -> Matrix {
+    mul(&inverse(&XYZ_FROM_P3).unwrap_or(IDENTITY), &XYZ_FROM_SRGB)
 }
 
 /// The XYZ-to-camera matrix [`srgb_from_camera`] turns back into `to_srgb`, for a matrix that
