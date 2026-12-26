@@ -125,7 +125,11 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             ..picture?
         });
     }
+    previews.extend(nikon::preview(&tiff, ifd0));
     previews.extend(olympus::preview(&tiff, ifd0));
+    if make.eq_ignore_ascii_case("samsung") {
+        previews.extend(samsung::preview(&tiff, ifd0));
+    }
     let thumbnails = thumbnails(&tiff, &ifds);
     let previews = fit::Previews::new(&previews, &thumbnails, &DEFAULT_TONE_CURVE);
     // The preview the colour is fitted to decodes alongside the raw.
@@ -199,12 +203,26 @@ fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes[..end]).trim().to_owned())
 }
 
+/// Where the maker note is, and its bytes.
+fn maker_note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(usize, &'a [u8])> {
+    let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
+    tiff.bytes_at(&exif, MAKER_NOTE).ok()?
+}
+
+/// The JPEG of the directory that `tag` of a maker note places. Its length is not always right
+/// (the EK-GN120's), but a JPEG says itself where it ends.
+fn note_preview<'a>(note: &Tiff<'a>, ifd: &Ifd, tag: u16) -> Option<&'a [u8]> {
+    let own = note.ifd(note.uint(ifd, tag).ok()? as usize).ok()?;
+    let start = note.uint(&own, JPEG_OFFSET).ok()? as usize;
+    let len = note.uint(&own, JPEG_LENGTH).ok()? as usize;
+    let jpeg = note.bytes.get(start..)?;
+    Some(&jpeg[..len.min(jpeg.len())]).filter(|j| j.starts_with(&[0xFF, 0xD8]))
+}
+
 /// The maker note's directory, for makers that write it as a plain IFD at its offset
 /// with offsets from the start of the file (Canon).
 fn maker_note_ifd(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
-    let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
-    let (at, _) = tiff.bytes_at(&exif, MAKER_NOTE).ok()??;
-    tiff.ifd(at).ok()
+    tiff.ifd(maker_note(tiff, ifd0)?.0).ok()
 }
 
 /// The raw image of a TIFF-based file (the largest whose samples are deeper than eight

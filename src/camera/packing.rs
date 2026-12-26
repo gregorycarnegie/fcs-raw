@@ -65,14 +65,31 @@ impl Packing {
                 .zip(row.get(..w * 2)?.as_chunks::<2>().0)
                 .for_each(|(v, &b)| *v = u16::from_be_bytes(b)),
             Packing::Lsb => {
-                let mut bytes = row.get(..self.row_bytes(w, bits)?)?.iter();
+                let row = row.get(..self.row_bytes(w, bits)?)?;
+                let mask = (1 << bits) - 1;
+                // Four samples at a time from eight bytes, while eight are left.
+                let step = bits as usize / 2;
+                let fours = if matches!(bits, 10 | 12 | 14) {
+                    out.as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(row.array_windows::<8>().step_by(step))
+                        .map(|(four, &bytes)| {
+                            let word = u64::from_le_bytes(bytes);
+                            *four = [0, 1, 2, 3].map(|k| (word >> (k * bits) & mask) as u16);
+                        })
+                        .count()
+                } else {
+                    0
+                };
+                let mut bytes = row[fours * step..].iter();
                 let (mut acc, mut have) = (0u64, 0);
-                for v in out {
+                for v in &mut out[fours * 4..] {
                     while have < bits {
                         acc |= u64::from(*bytes.next()?) << have;
                         have += 8;
                     }
-                    *v = (acc & ((1 << bits) - 1)) as u16;
+                    *v = (acc & mask) as u16;
                     acc >>= bits;
                     have -= bits;
                 }

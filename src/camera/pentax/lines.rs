@@ -115,8 +115,15 @@ pub fn pentax_row(row: &mut [u16], left: [i32; 2])
 }
 
 /// Pentax's `w` x `h` samples under `codes`: each a difference from the sample two columns
-/// left, a row's first two from the same column two rows up.
-pub fn pentax(data: &[u8], w: usize, h: usize, codes: &Vec<(u8, u8)>) -> (r: Result<Vec<u16>, Fault>)
+/// left, a row's first two from the same column two rows up. The first `least` rows must be
+/// whole.
+pub fn pentax(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    codes: &Vec<(u8, u8)>,
+    least: usize,
+) -> (r: Result<Vec<u16>, Fault>)
     requires
         codes.len() == 4096,
         forall|i: int| 0 <= i < 4096 ==> (#[trigger] codes[i]).0 <= 12 && codes[i].1 <= 15,
@@ -182,7 +189,7 @@ pub fn pentax(data: &[u8], w: usize, h: usize, codes: &Vec<(u8, u8)>) -> (r: Res
             out.push(if v < 0 { 0 } else if v > 0xffff { 0xffff } else { v as u16 });
             x += 1;
         }
-        if stream.overran() && y < h * 3 / 4 {
+        if stream.overran() && y < least {
             return Err(Fault::Short);
         }
         proof {

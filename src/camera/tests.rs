@@ -980,3 +980,49 @@ fn full_colour_samples_develop_without_a_filter() {
     expect_that!(raw.white[0], eq(2300.0));
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
 }
+
+/// The note's offsets count from its start, and a length past the file's end is cut to it.
+#[rstest::rstest]
+#[case(9)]
+#[case(0x0404_0404)]
+fn samsungs_maker_note_gives_its_preview(#[case] len: u32) {
+    // One entry a directory: 18 bytes. The second's two, 30.
+    let mut note = directory(&[(0x35, 4, 1, 18)]);
+    note.extend(directory(&[
+        (JPEG_OFFSET, 4, 1, 48),
+        (JPEG_LENGTH, 4, 1, len),
+    ]));
+    note.extend(b"\xFF\xD8 a jpeg");
+    note.truncate(48 + 9);
+    let file = camera_file("SAMSUNG", UNCOMPRESSED, (4, 4, 16), &[0; 32], |at| {
+        exif_note(at, &note)
+    });
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    assert_eq!(samsung::preview(&tiff, &ifd0), Some(&note[48..]));
+}
+
+#[test]
+fn nikons_maker_note_gives_its_preview() {
+    // The note's own TIFF: a header of 8 bytes, a directory of 18, then the preview's of 30.
+    let mut note = b"Nikon\0\x02\x10\0\0II*\0\x08\0\0\0".to_vec();
+    note.extend(directory(&[(0x11, 4, 1, 26)]));
+    note.extend(directory(&[
+        (JPEG_OFFSET, 4, 1, 56),
+        (JPEG_LENGTH, 4, 1, 9),
+    ]));
+    note.extend(b"\xFF\xD8 a jpeg");
+    let file = with_maker_note(&note);
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    assert_eq!(nikon::preview(&tiff, &ifd0), Some(&note[66..]));
+}
+
+#[test]
+fn a_plain_maker_note_is_a_directory_where_it_lies() {
+    let file = with_maker_note(&directory(&[(0x96, 4, 1, 7)]));
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    let note = crate::camera::maker_note_ifd(&tiff, &ifd0).unwrap();
+    assert_eq!(tiff.uint(&note, 0x96).unwrap(), 7);
+}

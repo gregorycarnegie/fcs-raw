@@ -17,6 +17,10 @@ use rayon::prelude::*;
 const CANON_UUID: [u8; 16] = [
     0x85, 0xc0, 0xb6, 0x87, 0x82, 0x0f, 0x11, 0xe0, 0x81, 0x11, 0xf4, 0xce, 0x46, 0x2b, 0x6a, 0x48,
 ];
+/// The box that holds the 1620-pixel preview, eight bytes in.
+const PREVIEW_UUID: [u8; 16] = [
+    0xea, 0xf4, 0x2b, 0x5e, 0x1c, 0x98, 0x4b, 0x88, 0xb9, 0xfb, 0xb7, 0xdc, 0x40, 0x6e, 0x4d, 0x16,
+];
 const ORIENTATION: u16 = 274;
 const CANON_SENSOR_INFO: u16 = 0x00e0;
 const LEVELS: usize = 3;
@@ -90,6 +94,12 @@ fn tracks(file: &[u8]) -> Vec<(Option<&[u8]>, &[u8])> {
             Some((craw, file.get(at..at.checked_add(size)?)?))
         })
         .collect()
+}
+
+/// The preview JPEG apart from the tracks, whose own is as large as the image.
+fn preview(file: &[u8]) -> Option<&[u8]> {
+    let (_, held) = boxes(file).find(|(k, u)| k == b"uuid" && u.starts_with(&PREVIEW_UUID))?;
+    child(held.get(24..)?, b"PRVW")?.get(16..)
 }
 
 /// CMP1, the image header.
@@ -407,7 +417,8 @@ fn widths(w: usize, left: bool, right: bool) -> [(usize, usize, usize); LEVELS] 
 
 /// A sample as the raw stores it, from its value about the middle.
 fn stored(v: i32) -> u16 {
-    v.saturating_add(8192).clamp(0, 16383) as u16
+    // Clamped first, that the sum needs no care and eight go at once.
+    (v.clamp(-8192, 8191) + 8192) as u16
 }
 
 /// A lossless tile plane into its `rows`, and how many of them were good.
@@ -557,6 +568,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let previews: Vec<&[u8]> = tracks
         .iter()
         .map(|&(_, s)| s)
+        .chain(preview(bytes))
         .filter(|s| s.starts_with(&[0xff, 0xd8]))
         .collect();
     let previews = fit::Previews::new(&previews, &[], &DEFAULT_TONE_CURVE);
@@ -1026,6 +1038,19 @@ pub(crate) mod tests {
         };
         let at = (ftyp.len() + moov_of(0).len() + 8) as u64;
         [ftyp, moov_of(at), boxed(b"mdat", &sample)].concat()
+    }
+
+    #[gtest]
+    fn the_preview_is_found_apart_from_the_tracks() {
+        let jpeg = b"\xff\xd8 a preview";
+        let held = [&[0; 16][..], jpeg].concat();
+        let box_of = |uuid: [u8; 16]| {
+            let body = [&uuid[..], &[0; 8], &boxed(b"PRVW", &held)].concat();
+            [cr3(0, 14), boxed(b"uuid", &body)].concat()
+        };
+        expect_that!(preview(&box_of(PREVIEW_UUID)), some(eq(&jpeg[..])));
+        expect_that!(preview(&box_of(CANON_UUID)), none());
+        expect_that!(preview(&cr3(0, 14)), none());
     }
 
     #[gtest]

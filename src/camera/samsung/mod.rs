@@ -2,8 +2,27 @@
 
 mod lines;
 
+use crate::bits::rows::Fault as RowFault;
+use crate::camera::{maker_note, note_preview, pentax};
+use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
 use lines::Fault;
+use rayon::prelude::*;
+
+/// The maker note's directory for its own preview.
+const PREVIEW_IFD: u16 = 0x35;
+
+/// The maker note's JPEG, 640 or 1616 pixels across where the other directories have only
+/// the full-size one and a thumbnail. The note's offsets count from its start.
+pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
+    let (at, _) = maker_note(tiff, ifd0)?;
+    let note = Tiff {
+        bytes: tiff.bytes.get(at..)?,
+        little: tiff.little,
+        first_ifd: 0,
+    };
+    note_preview(&note, &note.ifd(0).ok()?, PREVIEW_IFD)
+}
 
 /// Compression 32770 with a table of row starts. Each row is coded alone, from its start
 /// in `data`, in Phase One's bit order. Sixteen columns at a time: a direction bit, then
@@ -14,11 +33,42 @@ use lines::Fault;
 /// row above for even columns, two above for odd) or, the direction bit clear, to the
 /// previous group's last even or odd sample, 128 at a row's start. Last, each 2x2 block's
 /// top-right and bottom-left samples trade places.
+///
+/// The rows' differences are read on every core, then placed from the top down.
 pub(crate) fn decode_v1(data: &[u8], starts: &[u32], w: usize, h: usize) -> Result<Vec<u16>> {
-    // A last group runs past the row into the next one's first columns, which that row
-    // then overwrites; the buffer has room for the very last row's.
-    let mut out = lines::v1(data, starts, w, h).map_err(fault)?;
-    out.truncate(w * h);
+    let starts = starts.get(..h).ok_or_else(|| fault(Fault::Table))?;
+    let n = lines::area(w, h).ok_or_else(|| fault(Fault::Size))?;
+    let mut out = vec![0u16; n];
+    if n == 0 {
+        return Ok(out);
+    }
+    let groups = w.div_ceil(16);
+    let mut ups = vec![false; groups * h];
+    let bad = out
+        .par_chunks_exact_mut(w)
+        .zip(ups.par_chunks_exact_mut(groups))
+        .zip(starts)
+        .enumerate()
+        .find_map_first(|(y, ((row, ups), &start))| {
+            let coded = data.get(start as usize..).ok_or(Fault::Outside);
+            coded.and_then(|c| lines::v1_row(c, y < 2, row, ups)).err()
+        });
+    if let Some(f) = bad {
+        return Err(fault(f));
+    }
+    for (y, ups) in ups.chunks_exact(groups).enumerate() {
+        let (above, rows) = out.split_at_mut(y * w);
+        let mut above = above.rchunks_exact(w);
+        let above = [(); 2].map(|()| above.next().unwrap_or_default());
+        lines::v1_place(above, &mut rows[..w], ups);
+    }
+    out.par_chunks_exact_mut(2 * w).for_each(|pair| {
+        let (top, bottom) = pair.split_at_mut(w);
+        let blocks = top.as_chunks_mut::<2>().0.iter_mut();
+        for ([_, a], [b, _]) in blocks.zip(bottom.as_chunks_mut::<2>().0) {
+            std::mem::swap(a, b);
+        }
+    });
     Ok(out)
 }
 
@@ -28,7 +78,6 @@ fn fault(f: Fault) -> Error {
         Fault::Table => "Samsung RAW row table is short",
         Fault::Outside => "Samsung RAW row lies outside the file",
         Fault::Short => "Samsung RAW data ends early",
-        Fault::Code => "Samsung RAW has an invalid code",
         Fault::Size => return Error::TooLarge("Samsung RAW is too large".into()),
     }
     .into()
@@ -56,10 +105,14 @@ const V2_CODES: [(u16, u8); 13] = [
 /// Compression 32772: every sample a Huffman-coded difference ([`V2_CODES`], then the
 /// difference's bits as lossless JPEG has them), most significant bit first. Each adds to
 /// the sample two columns back; a row's first two to the first two of the row two above,
-/// zero at the top.
+/// zero at the top. That is Pentax's coding under another table, and `pentax` reads it.
 pub(crate) fn decode_v2(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>> {
     let lut = lines::v2_lut(&V2_CODES).expect("each code fits its length");
-    lines::v2(data, w, h, &lut).map_err(fault)
+    pentax::coded(data, w, h, &lut, h).map_err(|f| match f {
+        RowFault::Code => "Samsung RAW has an invalid code".into(),
+        RowFault::Short => fault(Fault::Short),
+        RowFault::Size => fault(Fault::Size),
+    })
 }
 
 /// Compression 32773's stream: a 14-byte header (option bits at byte 9, a starting value
@@ -71,43 +124,40 @@ pub(crate) fn decode_v2(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>> {
 /// or the mean of two of the colour's samples above (`V3_PICKS`). Samples are held to
 /// `bits`.
 ///
-/// A row's prediction needs only rows above it: one band is predicted while the next is
-/// read. Both halves are proved in camera/samsung/lines.rs.
+/// A row's prediction needs only rows above it: one band is predicted while the next is read, a
+/// pass to find where its rows start and then the rows on every core. All is proved in
+/// camera/samsung/lines.rs.
 pub(crate) fn decode_v3(data: &[u8], w: usize, h: usize, bits: u32) -> Result<Vec<u16>> {
-    const BAND: usize = 32;
+    const BAND: usize = 64;
     let (opt, init, top) = lines::v3_header(data, bits).map_err(fault)?;
     let n = lines::area(w, h).ok_or_else(|| fault(Fault::Size))?;
     let mut out = vec![0u16; n];
-    let rows = |first: usize| BAND.min(h - first);
-    let read = |at: usize, first: usize, (adds, modes): &mut (Vec<i64>, Vec<u8>)| {
-        let rows = rows(first);
+    if n == 0 {
+        return Ok(out);
+    }
+    let read = |at: usize, first: usize, (adds, modes): &mut (Vec<i32>, Vec<u8>)| {
+        let rows = BAND.min(h.saturating_sub(first));
+        let (starts, next) = lines::v3_starts(data, at, opt, w, first, rows)?;
         adds.resize(rows * w, 0);
         modes.resize(rows * w, 0);
-        lines::v3_lines(data, at, opt, w, first, rows, adds, modes)
+        adds.par_chunks_exact_mut(w)
+            .zip(modes.par_chunks_exact_mut(w))
+            .zip(starts)
+            .enumerate()
+            .for_each(|(y, ((adds, modes), at))| {
+                lines::v3_row(&data[at..], opt, first + y, adds, modes);
+            });
+        Ok(next)
     };
     let (mut band, mut next) = Default::default();
-    let mut at = 14;
-    if h > 0 {
-        at = read(at, 0, &mut band).map_err(fault)?;
-    }
+    let mut at = read(14, 0, &mut band).map_err(fault)?;
     for first in (0..h).step_by(BAND) {
-        let after = first + BAND;
-        let (got, ()) = rayon::join(
-            || {
-                if after < h {
-                    read(at, after, &mut next).map(Some)
-                } else {
-                    Ok(None)
-                }
-            },
-            || {
-                let (adds, modes) = &band;
-                lines::v3_place(&mut out, w, first, rows(first), init, top, adds, modes)
-            },
+        let (adds, modes) = &band;
+        let (after, ()) = rayon::join(
+            || read(at, first + BAND, &mut next),
+            || lines::v3_place(&mut out, w, first, adds.len() / w, init, top, adds, modes),
         );
-        if let Some(to) = got.map_err(fault)? {
-            at = to;
-        }
+        at = after.map_err(fault)?;
         std::mem::swap(&mut band, &mut next);
     }
     Ok(out)
@@ -159,7 +209,8 @@ pub(crate) mod tests {
     }
 
     /// Code `stored` (samples before the 2x2 swap) as the decoder reads it, choosing each
-    /// group's direction and length changes from `choices`.
+    /// group's direction and length changes from `choices`. Past the row a last group's
+    /// differences are zeros.
     fn encode(stored: &[u16], w: usize, h: usize, choices: &[u8]) -> (Vec<u8>, Vec<u32>) {
         let mut pick = choices.iter().cycle().copied();
         let (mut data, mut starts) = (Vec::new(), Vec::new());
@@ -171,6 +222,9 @@ pub(crate) mod tests {
                 let up = row >= 2 && pick.next().unwrap() % 2 == 1;
                 let diffs: Vec<i32> = (0..16)
                     .map(|c| {
+                        if col + c >= w {
+                            return 0;
+                        }
                         let i = row * w + col + c;
                         let pred = match (up, c % 2 == 0) {
                             (true, true) => stored[i - w],
@@ -235,19 +289,18 @@ pub(crate) mod tests {
     proptest! {
         #[test]
         fn rows_round_trip(
-            groups in 1usize..3,
+            w in 1usize..40,
             h in 1usize..6,
             seed in proptest::collection::vec(0u16..4096, 16),
             choices in proptest::collection::vec(any::<u8>(), 1..40),
         ) {
-            let w = groups * 16;
             let stored: Vec<u16> = (0..w * h)
                 .map(|i| seed[i % 16].wrapping_add((i / 16 * 37) as u16) % 4096)
                 .collect();
             let (data, starts) = encode(&stored, w, h, &choices);
             let mut want = stored.clone();
             for row in (0..h.saturating_sub(1)).step_by(2) {
-                for col in (0..w).step_by(2) {
+                for col in (0..w - 1).step_by(2) {
                     want.swap(row * w + col + 1, (row + 1) * w + col);
                 }
             }
