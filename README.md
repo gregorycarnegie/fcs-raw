@@ -148,16 +148,16 @@ calls them, apart from the code around them, because Verus checks those files.
 ## Speed
 
 `cargo run --release --example compare -- <files>` times decode plus develop, best of
-five, against rawler 0.8. Results on one Windows x86-64 machine, December 2026, built
-with `-C target-cpu=x86-64-v3` (a default build took 2 to 18% longer on four files):
+five, against rawler 0.8. Medians of four runs on one Windows x86-64 machine, December 2026,
+built with `-C target-cpu=x86-64-v3` (fcs-raw took about 10 to 30% longer in a default build):
 
 | File | fcs-raw | rawler, all threads | rawler, 1 thread |
 |---|---|---|---|
-| Fujifilm GFX 50R, 51 MP Bayer DNG | 90 ms | 635 ms | 2770 ms |
-| Nikon D810, 36 MP NEF | 40 ms | 637 ms | 1915 ms |
-| Canon EOS 7D, 19 MP Bayer DNG | 16 ms | 282 ms | 1028 ms |
-| Lossy linear DNG, 13 MP | 17 ms | 68 ms | 142 ms |
-| 8-bit lossless linear DNG, 11 MP | 19 ms | fails | fails |
+| Fujifilm GFX 50R, 51 MP Bayer DNG | 90 ms | 674 ms | 2770 ms |
+| Nikon D810, 36 MP NEF | 38 ms | 715 ms | 1968 ms |
+| Canon EOS 7D, 19 MP Bayer DNG | 16 ms | 310 ms | 1058 ms |
+| Lossy linear DNG, 4.4 MP | 17 ms | 69 ms | 143 ms |
+| 8-bit lossless linear DNG, 11 MP | 18 ms | fails | fails |
 
 fcs-raw spreads both steps over rayon's current pool, and vectorises the develop with
 `wide`. Streams with no restart points are read in pieces at once: a piece starts at a
