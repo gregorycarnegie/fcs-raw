@@ -96,6 +96,7 @@ fn develop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::develop::demosaic::Cfa;
     use googletest::prelude::*;
     use rstest::rstest;
 
@@ -138,8 +139,14 @@ mod tests {
     #[case::canon(&[5, 3, 4, 1, 3, 5, 1, 4, 5, 3, 1, 4, 3, 5, 4, 1], 2)]
     fn a_flat_colour_comes_back_as_itself(#[case] pattern: &[u8], #[case] width: usize) {
         let (w, h) = (6, 10);
-        let image = mosaic(w, h, pattern, width, [70.0, 300.0, 130.0], 34.0);
+        let image = Image {
+            // As EXIF or a Leaf note may claim: the output has no filter left to apply.
+            cfa: Some(Cfa::bayer([0, 1, 1, 2])),
+            hint: Some([0, 1, 1, 2]),
+            ..mosaic(w, h, pattern, width, [70.0, 300.0, 130.0], 34.0)
+        };
         let out = developed(image, pattern, width).unwrap();
+        assert_that!((out.cfa.is_none(), out.hint), eq((true, None)));
         assert_that!(out.data.len(), eq(w * h * 3));
         assert_that!(out.black, some(eq([PEDESTAL; 4])));
         assert_that!(out.white, some(eq(PEDESTAL + 4095.0 - 34.0)));

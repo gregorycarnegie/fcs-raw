@@ -901,7 +901,6 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         active_area: area,
         crop: (0, 0, area.2, area.3),
         black: Black {
-            repeat: (1, 1),
             levels: black.to_vec(),
             ..Black::default()
         },
