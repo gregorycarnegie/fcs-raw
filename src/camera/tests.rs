@@ -81,6 +81,37 @@ fn high_efficiency_file(jpeg: &[u8]) -> Vec<u8> {
     })
 }
 
+/// Two rows of a small raw (sNEF): each two pixels' lumas, Cb and Cr.
+const SMALL_ROWS: [[u16; 4]; 4] = [
+    [1000, 500, 2048, 2048],
+    [400, 100, 2148, 2148],
+    [0, 4095, 2048, 2048],
+    [100, 100, 2048, 2048],
+];
+
+/// A small raw `w` wide of `SMALL_ROWS`, which its directory calls a mosaic with a black level.
+fn small_nef(w: u32) -> Vec<u8> {
+    let strip: Vec<u8> = SMALL_ROWS
+        .as_flattened()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .flat_map(|&[a, b]| [a as u8, (a >> 8 | b << 4) as u8, (b >> 4) as u8])
+        .collect();
+    let mut note = b"Nikon\0\x02\x10\0\0II*\0\x08\0\0\0".to_vec();
+    note.extend(directory(&[
+        (NIKON_BLACK_LEVEL, 3, 4, 38),
+        (NIKON_NEF_COMPRESSION, 3, 1, SMALL_RAW),
+    ]));
+    note.extend([768u16; 4].map(u16::to_le_bytes).as_flattened());
+    camera_file("NIKON", NIKON, (w, 2, 12), &strip, |at| {
+        let (mut entries, bytes) = exif_note(at, &note);
+        entries.push((CFA_REPEAT_PATTERN_DIM, 3, 2, 0x0002_0002));
+        entries.push((CFA_PATTERN, 1, 4, 0x0201_0100));
+        (entries, bytes)
+    })
+}
+
 /// One file per maker codec, for the fuzzer's seeds.
 pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let nikon_file = |(w, h): (u32, u32)| {
@@ -141,6 +172,7 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("sony_lossless.arw", arw6_file(14, None).0),
         ("nikon.nef", nikon_file((6, 4))),
+        ("nikon_small.nef", small_nef(4)),
         ("pentax.pef", pentax_file(16, 3)),
         ("olympus.orf", olympus_file(16, 3)),
         // Long enough to be read in pieces.
@@ -217,7 +249,9 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
 use super::*;
 use crate::camera::finish::filter_of;
 use crate::camera::leaf::{LEAF_DATA, unfold_rows};
-use crate::camera::nikon::{NIKON_COMPRESSION_HEADER, interleaved};
+use crate::camera::nikon::{
+    NIKON_BLACK_LEVEL, NIKON_COMPRESSION_HEADER, NIKON_NEF_COMPRESSION, SMALL_RAW, interleaved,
+};
 use crate::camera::olympus::{
     OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS, OLYMPUS_IMAGE_PROCESSING,
     OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
@@ -997,6 +1031,29 @@ fn a_filters_four_black_levels_repeat_two_by_two() {
     let raw = finish_with(image, &[], &[], 1);
     let at = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3)].map(|(y, x)| raw.black.at(y, x, 0, 1));
     expect_that!(at, eq([1.0, 2.0, 3.0, 4.0, 2.0]));
+}
+
+#[gtest]
+fn a_small_nef_is_linear_rgb_and_no_mosaic() {
+    let raw = decode_within(&small_nef(4), 1 << 20).unwrap();
+    assert_that!((raw.width, raw.height, raw.cpp), eq((4, 2, 3)));
+    expect_that!(raw.cfa, none());
+    expect_that!(raw.black.levels, eq(&vec![0.0; 3]));
+    // Four times 65535 times the light sRGB's formula gives each value over 4095.
+    for (x, v) in [(0, 12736), (1, 3618), (4, 0), (5, 65535), (6, 495)] {
+        expect_that!(raw.data[x * 3..][..3], eq(&[v; 3]), "pixel {x}");
+    }
+    // Luma 400 with Cb and Cr 100 over their middle: 540.2, 294.2 and 577.2.
+    for (&got, want) in raw.data[6..9].iter().zip([4117, 1623, 4611]) {
+        expect_that!(got.abs_diff(want), le(3), "{got} for {want}");
+    }
+}
+
+#[gtest]
+fn a_small_nef_of_odd_width_or_cut_short_is_refused() {
+    let refused = |w| decode_within(&small_nef(w), 1 << 20).map(|raw| raw.width);
+    expect_that!(refused(3), err(pat!(Error::Unsupported(anything()))));
+    expect_that!(refused(6), err(anything()));
 }
 
 #[gtest]

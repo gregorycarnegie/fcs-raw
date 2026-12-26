@@ -155,7 +155,8 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
             (Some(guess), image.hint == Some(guess))
         }
     };
-    let cfa = image.cfa.or(guess.map(Cfa::bayer));
+    // A file may state its sensor's filter all the same (Nikon's small raw).
+    let cfa = image.cfa.or(guess.map(Cfa::bayer)).filter(|_| cpp == 1);
     let (ax, ay, aw, ah) = image.area;
     let white = image.white.unwrap_or_else(|| {
         let rows = (ay as usize..(ay + ah) as usize).into_par_iter();
