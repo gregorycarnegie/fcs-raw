@@ -6,6 +6,12 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Changed
+
+- Samsung SRW and Canon CR3 files decode faster, and every camera format's colour is fitted
+  faster. SRW and CR3 colour is now fitted to a smaller preview in the file, which changes it
+  very slightly; the raw samples are the same.
+
 ## [0.1.0] - 2026-12-25
 
 First release.

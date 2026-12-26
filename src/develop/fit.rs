@@ -9,7 +9,6 @@ use crate::develop::color::{self, Matrix};
 use crate::{Cfa, Raw, Rgb8};
 use rayon::prelude::*;
 use std::sync::OnceLock;
-use wide::{f32x8, i32x8, u16x8};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
 
@@ -155,9 +154,35 @@ fn crop_area(raw: &Raw, aspect_w: usize, aspect_h: usize) -> Area {
 /// The places of a filter quad.
 const QUAD: [(usize, usize); 4] = [(0, 0), (0, 1), (1, 0), (1, 1)];
 
+/// Of the samples at one place of a cell's quads: their sum, the largest, and how many are 0.
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    sum: u64,
+    most: u16,
+    zeros: u32,
+}
+
+/// Take in a row's samples at the two places it has of a cell's quads. A `u32` holds the sum of
+/// a row: the quads of a wide cell are taken further apart.
+fn tally<'a>(places: &mut [Tally], pairs: impl Iterator<Item = &'a [u16; 2]>) {
+    let (mut sum, mut most, mut zeros) = ([0u32; 2], [0u16; 2], [0u32; 2]);
+    for pair in pairs {
+        for x in 0..2 {
+            sum[x] += u32::from(pair[x]);
+            most[x] = most[x].max(pair[x]);
+            zeros[x] += u32::from(pair[x] == 0);
+        }
+    }
+    for (x, place) in places.iter_mut().enumerate() {
+        place.sum += u64::from(sum[x]);
+        place.most = place.most.max(most[x]);
+        place.zeros += zeros[x];
+    }
+}
+
 /// [`raw_cells`] where every quad of a cell has the colours and levels of its first: `gx` x `gy`
-/// cells of `cw` x `ch` from (`ax`, `ay`), a quad every `step`. Eight cells at a time, side by
-/// side, so that each still adds its samples up in turn.
+/// cells of `cw` x `ch` from (`ax`, `ay`), a quad every `step`. Samples are added up as they are,
+/// a place of the quad at a time, and scaled after.
 fn filter_cells(
     raw: &Raw,
     cfa: Cfa,
@@ -168,73 +193,38 @@ fn filter_cells(
 ) -> Vec<Option<[f32; 3]>> {
     let row_of_cells = |j: usize| {
         let top = ay + j * ch;
-        let colours =
-            |i: usize| QUAD.map(|(dy, dx)| usize::from(cfa.at(top + dy, ax + i * cw + dx)));
-        let mut cells = vec![None; gx];
-        let mut left: Vec<usize> = (0..gx).collect();
-        while let Some(&first) = left.first() {
-            // Eight whose quads have the same colours, or fewer, the first again for the rest.
-            let quad = colours(first);
-            let mut lanes = [first; 8];
-            let alike = left.iter().copied().filter(|&i| colours(i) == quad);
-            for (lane, i) in lanes.iter_mut().zip(alike) {
-                *lane = i;
-            }
-            left.retain(|i| !lanes.contains(i));
-            let levels = QUAD.map(|(dy, dx)| {
-                let black = lanes.map(|i| raw.black.at(top + dy, ax + i * cw + dx, 0, 1));
-                let span = black.map(|black| (raw.white[0] - black).max(1.0));
-                (f32x8::from(black), f32x8::from(span))
-            });
-            let mut sum = [f32x8::ZERO; 3];
-            let mut count = [0u32; 3];
-            let (mut most, mut zeros) = (f32x8::ZERO, f32x8::ZERO);
-            let mut add = |k: usize, v: f32x8| {
-                let (black, span) = levels[k];
-                let under = v.simd_eq(f32x8::ZERO) & black.simd_gt(f32x8::ZERO);
-                zeros += under & f32x8::ONE;
-                let v = (v - black) / span;
-                most = most.max(v);
-                sum[quad[k]] += v;
-                count[quad[k]] += 1;
-            };
-            for y in (top..top + ch - 1).step_by(step) {
-                // Each cell's part of the quads' two rows.
-                let rows = [y, y + 1].map(|y| {
-                    lanes.map(|i| &raw.data[(y0 + y) * raw.width + x0 + ax + i * cw..][..cw])
-                });
-                let mut done = 0;
-                // Quads side by side: eight samples of a cell are one load, then turned.
-                while step == 2 && done + 8 <= cw {
-                    let turned = rows.map(|rows| {
-                        f32x8::transpose(rows.map(|row| {
-                            let eight = row[done..].first_chunk::<8>().expect("eight are left");
-                            i32x8::from_u16x8(u16x8::from(*eight)).round_float()
-                        }))
-                    });
-                    for x in [0, 2, 4, 6] {
-                        for (k, (dy, dx)) in QUAD.into_iter().enumerate() {
-                            add(k, turned[dy][x + dx]);
-                        }
-                    }
-                    done += 8;
-                }
-                for x in (done..cw - 1).step_by(step) {
-                    for (k, (dy, dx)) in QUAD.into_iter().enumerate() {
-                        add(k, f32x8::from(rows[dy].map(|row| f32::from(row[x + dx]))));
+        let mut cells = vec![[Tally::default(); 4]; gx];
+        let quads = (ch - 1).div_ceil(step);
+        for y in (top..top + ch - 1).step_by(step) {
+            for dy in 0..2 {
+                let row = &raw.data[(y0 + y + dy) * raw.width + x0 + ax..][..gx * cw];
+                for (cell, row) in cells.iter_mut().zip(row.chunks_exact(cw)) {
+                    let places = &mut cell[2 * dy..][..2];
+                    if step == 2 {
+                        tally(places, row.as_chunks().0.iter());
+                    } else {
+                        tally(places, row.chunks(step).filter_map(|c| c.first_chunk()));
                     }
                 }
-            }
-            let (most, zeros) = (most.to_array(), zeros.to_array());
-            let sum = sum.map(f32x8::to_array);
-            let sound = count.iter().all(|&n| n > 0);
-            let all = count.iter().sum::<u32>() as f32;
-            for (l, &i) in lanes.iter().enumerate() {
-                cells[i] = (sound && most[l] <= 0.95 && 2.0 * zeros[l] <= all)
-                    .then(|| [0, 1, 2].map(|c| sum[c][l] / count[c] as f32));
             }
         }
-        cells
+        let n = (quads * (cw - 1).div_ceil(step)) as f32;
+        cells.into_iter().enumerate().map(move |(i, places)| {
+            let (mut sum, mut count) = ([0.0f32; 3], [0.0f32; 3]);
+            let (mut clipped, mut zeros) = (false, 0);
+            for ((dy, dx), place) in QUAD.into_iter().zip(places) {
+                let (y, x) = (top + dy, ax + i * cw + dx);
+                let black = raw.black.at(y, x, 0, 1);
+                let span = (raw.white[0] - black).max(1.0);
+                let c = usize::from(cfa.at(y, x));
+                sum[c] += (place.sum as f64 / f64::from(n) - f64::from(black)) as f32 / span;
+                count[c] += 1.0;
+                clipped |= (f32::from(place.most) - black) / span > 0.95;
+                zeros += if black > 0.0 { place.zeros } else { 0 };
+            }
+            (!clipped && 2.0 * zeros as f32 <= 4.0 * n && count.iter().all(|&n| n > 0.0))
+                .then(|| [0, 1, 2].map(|c| sum[c] / count[c]))
+        })
     };
     (0..gy)
         .into_par_iter()

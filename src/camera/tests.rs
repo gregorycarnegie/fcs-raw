@@ -980,3 +980,24 @@ fn full_colour_samples_develop_without_a_filter() {
     expect_that!(raw.white[0], eq(2300.0));
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
 }
+
+/// The note's offsets count from its start, and a length past the file's end is cut to it.
+#[rstest::rstest]
+#[case(9)]
+#[case(0x0404_0404)]
+fn samsungs_maker_note_gives_its_preview(#[case] len: u32) {
+    // One entry a directory: 18 bytes. The second's two, 30.
+    let mut note = directory(&[(0x35, 4, 1, 18)]);
+    note.extend(directory(&[
+        (JPEG_OFFSET, 4, 1, 48),
+        (JPEG_LENGTH, 4, 1, len),
+    ]));
+    note.extend(b"\xFF\xD8 a jpeg");
+    note.truncate(48 + 9);
+    let file = camera_file("SAMSUNG", UNCOMPRESSED, (4, 4, 16), &[0; 32], |at| {
+        exif_note(at, &note)
+    });
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    assert_eq!(samsung::preview(&tiff, &ifd0), Some(&note[48..]));
+}

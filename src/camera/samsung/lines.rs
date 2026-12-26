@@ -24,8 +24,6 @@ pub enum Fault {
     Outside,
     /// The data ends before the image does.
     Short,
-    /// A code the table lacks.
-    Code,
     /// Sizes too large to count.
     Size,
 }
@@ -78,162 +76,214 @@ fn signed(v: u32, n: u32) -> i32
     ((v << (32 - n)) as i32) >> (32 - n)
 }
 
-/// Compression 32770 (see `samsung::decode_v1`): `w * h + 16` samples, the last sixteen the
-/// slack a row's last group runs into.
-pub fn v1(data: &[u8], starts: &[u32], w: usize, h: usize) -> (r: Result<Vec<u16>, Fault>)
+/// The next four 2-bit codes.
+#[inline(always)]
+fn codes(bits: &mut Words) -> (c: [u32; 4])
+    requires
+        old(bits).wf(),
     ensures
-        r matches Ok(out) ==> out.len() == w * h + 16,
+        final(bits).wf(),
+        final(bits).data == old(bits).data,
 {
-    if starts.len() < h {
-        return Err(Fault::Table);
-    }
-    let n = match area(w, h) {
-        Some(n) => n,
-        None => return Err(Fault::Size),
-    };
-    let mut out = filled(n + 16, 0u16);
-    let mut row: usize = 0;
-    while row < h
-        invariant
-            out.len() == n + 16,
-            n == w * h,
-            w <= usize::MAX / 8,
-            n <= usize::MAX - 64,
-            starts.len() >= h,
-            row <= h,
-        decreases h - row,
-    {
-        let start = starts[row] as usize;
-        if start > data.len() {
-            return Err(Fault::Outside);
-        }
-        let coded = vstd::slice::slice_subrange(data, start, data.len());
-        let mut bits = Words::new(coded);
-        let mut len = [if row < 2 { 7u32 } else { 4 }; 4];
-        assert(row * w + w <= n) by (nonlinear_arith) requires row < h, n == w * h;
-        let mut col: usize = 0;
-        while col < w
-            invariant
-                out.len() == n + 16,
-                row * w + w <= n,
-                w <= usize::MAX / 8,
-                n <= usize::MAX - 64,
-                bits.wf(),
-                col % 16 == 0,
-                col < w + 16,
-            decreases w + 16 - col,
-        {
-            let up = bits.take(1) == 1;
-            let ops = [bits.take(2), bits.take(2), bits.take(2), bits.take(2)];
-            let mut k: usize = 0;
-            while k < 4
-                invariant
-                    bits.wf(),
-                decreases 4 - k,
-            {
-                if ops[k] == 3 {
-                    len[k] = bits.take(4);
-                } else if ops[k] == 2 {
-                    len[k] = len[k].wrapping_sub(1);
-                } else if ops[k] == 1 {
-                    len[k] = len[k].wrapping_add(1);
-                }
-                k += 1;
-            }
-            // The eight even columns, then the eight odd.
-            let mut j: usize = 0;
-            while j < 16
-                invariant
-                    out.len() == n + 16,
-                    row * w + w <= n,
-                    col < w,
-                    col % 16 == 0,
-                    w <= usize::MAX / 8,
-                    n <= usize::MAX - 64,
-                    bits.wf(),
-                decreases 16 - j,
-            {
-                let c = if j < 8 { 2 * j } else { 2 * (j - 8) + 1 };
-                let l = len[((c % 2) * 2) + c / 8];
-                let m = if l < 32 { l } else { 32 };
-                let diff = if m == 0 { 0 } else { signed(bits.take(m), m) };
-                let i = row * w + col + c;
-                let pred: u16 = if up {
-                    let back = if c % 2 == 0 { w } else { 2 * w };
-                    if i >= back { out[i - back] } else { 0 }
-                } else if col > 0 {
-                    out[row * w + col - if c % 2 == 0 { 2 } else { 1 }]
-                } else {
-                    128
-                };
-                out.set(i, (pred as i32).wrapping_add(diff) as u16);
-                j += 1;
-            }
-            col += 16;
-        }
-        let read = bits.read();
-        if read > coded.len() && read - coded.len() > 8 {
-            return Err(Fault::Short);
-        }
-        row += 1;
-    }
-    // Each 2x2 block's top-right and bottom-left samples trade places.
-    if w < 2 {
-        return Ok(out);
-    }
-    assert(h <= usize::MAX / 2) by (nonlinear_arith) requires w >= 2, n == w * h, n <= usize::MAX - 64;
-    let mut row: usize = 0;
-    while row + 1 < h
-        invariant
-            out.len() == n + 16,
-            n == w * h,
-            row <= h,
-            h <= usize::MAX / 2,
-            w <= usize::MAX / 8,
-        decreases h - row,
-    {
-        assert(row * w + w <= n && (row + 1) * w + w <= n) by (nonlinear_arith)
-            requires row + 1 < h, n == w * h;
-        let mut col: usize = 0;
-        while col + 1 < w
-            invariant
-                out.len() == n + 16,
-                row * w + w <= n,
-                (row + 1) * w + w <= n,
-                col <= w,
-                w <= usize::MAX / 8,
-            decreases w - col,
-        {
-            assert(row * w + w + col < n && (row + 1) * w == row * w + w) by (nonlinear_arith)
-                requires (row + 1) * w + w <= n, col + 1 < w;
-            let a = row * w + col + 1;
-            let b = a + w - 1;
-            let t = out[a];
-            let v = out[b];
-            out.set(a, v);
-            out.set(b, t);
-            col += 2;
-        }
-        row += 2;
-    }
-    Ok(out)
+    let v = bits.take(8);
+    [v >> 6u32, v >> 4u32 & 3, v >> 2u32 & 3, v & 3]
 }
 
-/// Compression 32772's lookup on the next 10 bits: (code length, difference length) from
-/// each length's (code, code length), or `None` for a code that does not fit its length.
+/// The next four `n`-bit two's-complement numbers, read together where they fit.
+#[inline(always)]
+fn four(bits: &mut Words, n: u32) -> (v: [i32; 4])
+    requires
+        old(bits).wf(),
+        n <= 32,
+    ensures
+        final(bits).wf(),
+        final(bits).data == old(bits).data,
+{
+    if n == 0 {
+        [0; 4]
+    } else if n <= 8 {
+        let v = bits.take(4 * n);
+        [signed(v >> (3 * n), n), signed(v >> (2 * n), n), signed(v >> n, n), signed(v, n)]
+    } else if n <= 16 {
+        let a = bits.take(2 * n);
+        let b = bits.take(2 * n);
+        [signed(a >> n, n), signed(a, n), signed(b >> n, n), signed(b, n)]
+    } else {
+        let a = bits.take(n);
+        let b = bits.take(n);
+        let c = bits.take(n);
+        let d = bits.take(n);
+        [signed(a, n), signed(b, n), signed(c, n), signed(d, n)]
+    }
+}
+
+/// A row of compression 32770 (see `samsung::decode_v1`) from its bytes: each sample's
+/// difference into `row`, and each group's direction bit into `ups`. `top` for the first two.
+pub fn v1_row(coded: &[u8], top: bool, row: &mut [u16], ups: &mut [bool]) -> (r: Result<(), Fault>)
+    requires
+        old(row).len() <= old(ups).len() * 16,
+        old(row).len() <= usize::MAX / 8,
+    ensures
+        final(row).len() == old(row).len(),
+        final(ups).len() == old(ups).len(),
+{
+    let w = row.len();
+    let mut bits = Words::new(coded);
+    let mut len = [if top { 7u32 } else { 4 }; 4];
+    let mut group: usize = 0;
+    while group * 16 < w
+        invariant
+            row.len() == w,
+            w == old(row).len(),
+            ups.len() == old(ups).len(),
+            w <= ups.len() * 16,
+            w <= usize::MAX / 8,
+            group * 16 < w + 16,
+            bits.wf(),
+        decreases w + 16 - group * 16,
+    {
+        let col = group * 16;
+        ups[group] = bits.take(1) == 1;
+        let ops = codes(&mut bits);
+        let mut k: usize = 0;
+        while k < 4
+            invariant
+                bits.wf(),
+            decreases 4 - k,
+        {
+            if ops[k] == 3 {
+                len[k] = bits.take(4);
+            } else if ops[k] == 2 {
+                len[k] = len[k].wrapping_sub(1);
+            } else if ops[k] == 1 {
+                len[k] = len[k].wrapping_add(1);
+            }
+            k += 1;
+        }
+        // The eight even columns, then the eight odd, four of a length at a time.
+        let mut k: usize = 0;
+        while k < 4
+            invariant
+                row.len() == w,
+                col < w,
+                w <= usize::MAX / 8,
+                bits.wf(),
+            decreases 4 - k,
+        {
+            let diffs = four(&mut bits, if len[k] < 32 { len[k] } else { 32 });
+            let first = col + (k % 2) * 8 + k / 2;
+            let mut j: usize = 0;
+            while j < 4
+                invariant
+                    row.len() == w,
+                    first <= col + 9,
+                    col < w,
+                    w <= usize::MAX / 8,
+                decreases 4 - j,
+            {
+                // A last group may run past the row.
+                if first + 2 * j < w {
+                    row[first + 2 * j] = diffs[j] as u16;
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+        group += 1;
+    }
+    let read = bits.read();
+    if read > coded.len() && read - coded.len() > 8 {
+        return Err(Fault::Short);
+    }
+    Ok(())
+}
+
+/// [`v1_row`]'s differences into samples, given the rows one and two `above`, empty past the
+/// top of the image.
+pub fn v1_place(above: [&[u16]; 2], row: &mut [u16], ups: &[bool])
+    requires
+        old(row).len() <= ups.len() * 16,
+        old(row).len() <= usize::MAX / 8,
+    ensures
+        final(row).len() == old(row).len(),
+{
+    let w = row.len();
+    let [one, two] = above;
+    let mut group: usize = 0;
+    while group * 16 < w
+        invariant
+            row.len() == w,
+            w == old(row).len(),
+            w <= ups.len() * 16,
+            w <= usize::MAX / 8,
+            group * 16 < w + 16,
+        decreases w + 16 - group * 16,
+    {
+        let col = group * 16;
+        let end = if w - col < 16 { w } else { col + 16 };
+        let mut i = col;
+        if !ups[group] {
+            let last = if col > 0 { [row[col - 2], row[col - 1]] } else { [128, 128] };
+            while i < end
+                invariant
+                    row.len() == w,
+                    end <= w,
+                    w <= usize::MAX / 8,
+                decreases end - i,
+            {
+                row[i] = row[i].wrapping_add(last[i % 2]);
+                i += 1;
+            }
+        } else if one.len() == w && two.len() == w {
+            while i < end
+                invariant
+                    row.len() == w,
+                    one.len() == w,
+                    two.len() == w,
+                    end <= w,
+                    w <= usize::MAX / 8,
+                decreases end - i,
+            {
+                // Both read, that the choice is no branch.
+                let (a, b) = (one[i], two[i]);
+                row[i] = row[i].wrapping_add(if i % 2 == 0 { a } else { b });
+                i += 1;
+            }
+        } else {
+            while i < end
+                invariant
+                    row.len() == w,
+                    end <= w,
+                    w <= usize::MAX / 8,
+                decreases end - i,
+            {
+                let from = if i % 2 == 0 { one } else { two };
+                row[i] = row[i].wrapping_add(if i < from.len() { from[i] } else { 0 });
+                i += 1;
+            }
+        }
+        group += 1;
+    }
+}
+
+/// Compression 32772's lookup on the next 12 bits, as `pentax` takes it: (code length,
+/// difference length) from each length's (code, code length), or `None` for a code that does
+/// not fit its length.
 pub fn v2_lut(codes: &[(u16, u8)]) -> (lut: Option<Vec<(u8, u8)>>)
     ensures
-        lut matches Some(l) ==> l.len() == 1024,
+        lut matches Some(l) ==> l.len() == 4096 && forall|i: int| 0 <= i < 4096
+            ==> (#[trigger] l[i]).0 <= 12 && l[i].1 <= 15,
 {
-    let mut lut = filled(1024, (0u8, 0u8));
+    let mut lut = filled(4096, (0u8, 0u8));
     let mut cat: usize = 0;
     while cat < codes.len()
         invariant
-            lut.len() == 1024,
+            lut.len() == 4096,
+            forall|i: int| 0 <= i < 4096 ==> (#[trigger] lut[i]).0 <= 12 && lut[i].1 <= 15,
         decreases codes.len() - cat,
     {
         let (code, len) = codes[cat];
-        if len > 10 || cat > 255 {
+        if len > 12 || cat > 15 {
             return None;
         }
         let l = len as u32;
@@ -241,18 +291,21 @@ pub fn v2_lut(codes: &[(u16, u8)]) -> (lut: Option<Vec<(u8, u8)>>)
         if c >> l != 0 {
             return None;
         }
-        let spare = 10 - l;
+        let spare = 12 - l;
         proof {
-            assert((c << spare) + (1u32 << spare) <= 1024) by (bit_vector)
-                requires c >> l == 0, l <= 10, spare == 10 - l;
+            assert((c << spare) + (1u32 << spare) <= 4096) by (bit_vector)
+                requires c >> l == 0, l <= 12, spare == 12 - l;
         }
         let first = (c << spare) as usize;
         let span = (1u32 << spare) as usize;
         let mut f = first;
         while f < first + span
             invariant
-                lut.len() == 1024,
-                first + span <= 1024,
+                lut.len() == 4096,
+                forall|i: int| 0 <= i < 4096 ==> (#[trigger] lut[i]).0 <= 12 && lut[i].1 <= 15,
+                len <= 12,
+                cat <= 15,
+                first + span <= 4096,
                 first <= f <= first + span,
             decreases first + span - f,
         {
@@ -262,107 +315,6 @@ pub fn v2_lut(codes: &[(u16, u8)]) -> (lut: Option<Vec<(u8, u8)>>)
         cat += 1;
     }
     Some(lut)
-}
-
-/// The `n` (at most 12) bits from bit `at` of `data` on, zeros past the end.
-fn peek(data: &[u8], at: usize, n: u32) -> (v: u32)
-    requires
-        n <= 12,
-        at / 8 + 4 <= usize::MAX,
-    ensures
-        v < 1u32 << n,
-{
-    let byte = at / 8;
-    let mut window: u32 = 0;
-    let mut i: usize = 0;
-    while i < 4
-        invariant
-            i <= 4,
-            byte + 4 <= usize::MAX,
-        decreases 4 - i,
-    {
-        let b: u8 = if byte + i < data.len() { data[byte + i] } else { 0 };
-        window = (window << 8u32) | (b as u32);
-        i += 1;
-    }
-    let s = (at % 8) as u64;
-    proof {
-        assert(1 <= (1u32 << n)) by (bit_vector) requires n <= 12;
-        assert(((((window as u64) << s) >> ((32 - n) as u64)) as u32 & (((1u32 << n) - 1) as u32))
-            < (1u32 << n)) by (bit_vector)
-            requires n <= 12;
-    }
-    (((window as u64) << s) >> ((32 - n) as u64)) as u32 & ((1u32 << n) - 1)
-}
-
-/// Compression 32772 (see `samsung::decode_v2`), its codes looked up in `lut` (from
-/// [`v2_lut`]).
-pub fn v2(data: &[u8], w: usize, h: usize, lut: &[(u8, u8)]) -> (r: Result<Vec<u16>, Fault>)
-    requires
-        lut.len() == 1024,
-{
-    let n = match area(w, h) {
-        Some(n) => n,
-        None => return Err(Fault::Size),
-    };
-    if data.len() > usize::MAX / 16 {
-        return Err(Fault::Size);
-    }
-    // Past here every read is of zeros and the row ends with the data overrun, so the
-    // position stops here without changing a sample or a verdict.
-    let cap = data.len() * 8 + 65;
-    let mut at: usize = 0;
-    let mut out: Vec<u16> = Vec::with_capacity(n);
-    let mut first = [0i32; 4];
-    let mut last = [0i32; 2];
-    let mut row: usize = 0;
-    while row < h
-        invariant
-            lut.len() == 1024,
-            at <= cap,
-            cap == data.len() * 8 + 65,
-            data.len() <= usize::MAX / 16,
-        decreases h - row,
-    {
-        let mut col: usize = 0;
-        while col < w
-            invariant
-                lut.len() == 1024,
-                at <= cap,
-                cap == data.len() * 8 + 65,
-                data.len() <= usize::MAX / 16,
-            decreases w - col,
-        {
-            assert((1u32 << 10u32) == 1024) by (bit_vector);
-            let (len, cat) = lut[peek(data, at, 10) as usize];
-            if len == 0 {
-                return Err(Fault::Code);
-            }
-            let len = len as usize;
-            let cat = if cat <= 12 { cat as u32 } else { 12 };
-            let v = peek(data, if at + len <= cap { at + len } else { cap }, cat) as i32;
-            at = if at + len + cat as usize <= cap { at + len + cat as usize } else { cap };
-            proof {
-                assert((1u32 << cat) <= 4096) by (bit_vector) requires cat <= 12;
-            }
-            let full = (1u32 << cat) as i32;
-            let diff = if cat > 0 && (v as u32) < (1u32 << (cat - 1)) { v - full + 1 } else { v };
-            if col < 2 {
-                let k = (row % 2) * 2 + col;
-                first[k] = first[k].wrapping_add(diff);
-                last[col] = first[k];
-            } else {
-                last[col % 2] = last[col % 2].wrapping_add(diff);
-            }
-            out.push(last[col % 2] as u16);
-            col += 1;
-        }
-        if at > data.len() * 8 + 64 {
-            return Err(Fault::Short);
-        }
-        row += 1;
-    }
-    Ok(out)
 }
 
 /// The two columns (relative to the sample) whose mean predictor `mode` (0 to 6) takes.
@@ -389,7 +341,7 @@ fn picks(mode: usize) -> (r: (i32, i32))
 }
 
 /// The sample `d` columns from `base`, 0 off either end of `out`.
-fn around(out: &[u16], base: usize, d: i32) -> (v: i64)
+fn around(out: &[u16], base: usize, d: i32) -> (v: i32)
     requires
         -4 <= d <= 4,
     ensures
@@ -402,12 +354,12 @@ fn around(out: &[u16], base: usize, d: i32) -> (v: i64)
         if base > usize::MAX - 4 { return 0; }
         base + d as usize
     };
-    if i < out.len() { out[i] as i64 } else { 0 }
+    if i < out.len() { out[i] as i32 } else { 0 }
 }
 
 /// Compression 32773's header (see `samsung::decode_v3`): its option bits, starting value
 /// and the largest sample `depth` bits hold.
-pub fn v3_header(data: &[u8], depth: u32) -> (r: Result<(u8, i64, i64), Fault>)
+pub fn v3_header(data: &[u8], depth: u32) -> (r: Result<(u8, i32, i32), Fault>)
     ensures
         r matches Ok((_, init, top)) ==> 0 <= init <= 65535 && 0 <= top <= 65535
             && 14 <= data.len() <= usize::MAX / 4,
@@ -416,183 +368,326 @@ pub fn v3_header(data: &[u8], depth: u32) -> (r: Result<(u8, i64, i64), Fault>)
     proof {
         assert(1 <= (1u32 << k) && (1u32 << k) <= 65536) by (bit_vector) requires k <= 16;
     }
-    let top = ((1u32 << k) - 1) as i64;
+    let top = ((1u32 << k) - 1) as i32;
     if data.len() < 14 {
         return Err(Fault::Short);
     }
     if data.len() > usize::MAX / 4 {
         return Err(Fault::Size);
     }
-    Ok((data[9], data[12] as i64 + data[13] as i64 * 256, top))
+    Ok((data[9], data[12] as i32 + data[13] as i32 * 256, top))
 }
 
-/// Compression 32773's rows `first..first + rows`, `w` wide, from byte `at` of `data` on:
-/// what each sample adds to its prediction into `adds`, and its block's predictor into
-/// `modes`. Gives where the row after begins.
-#[allow(clippy::too_many_arguments)]
-pub fn v3_lines(
-    data: &[u8],
-    at: usize,
-    opt: u8,
-    w: usize,
-    first: usize,
-    rows: usize,
-    adds: &mut Vec<i64>,
-    modes: &mut Vec<u8>,
-) -> (r: Result<usize, Fault>)
+/// What a row of compression 32773 carries from one block to the next.
+struct Coding {
+    step: i64,
+    /// The predictor, 0 to 7.
+    mode: usize,
+    /// The last two lengths given to each of three kinds of quarter.
+    history: [u32; 6],
+    /// The bit lengths of the block's quarters.
+    len: [u32; 4],
+}
+
+impl Coding {
+    /// At the start of row `row`.
+    fn new(row: usize) -> (c: Self)
+        ensures
+            c.mode <= 7,
+    {
+        let l = if row < 2 { 7u32 } else { 4 };
+        Coding { step: 0, mode: 7, history: [l; 6], len: [l; 4] }
+    }
+
+    /// What the block at column `tab` changes, before its differences.
+    #[inline(always)]
+    fn block(&mut self, bits: &mut Words, opt: u8, row: usize, tab: usize)
+        requires
+            old(bits).wf(),
+            old(self).mode <= 7,
+        ensures
+            final(bits).wf(),
+            final(bits).data == old(bits).data,
+            final(self).mode <= 7,
+    {
+        if opt & 4 == 0 && tab % 64 == 0 {
+            let code = bits.take(2);
+            self.step = if code == 0 {
+                self.step
+            } else if code == 1 {
+                self.step.wrapping_sub(2)
+            } else if code == 2 {
+                self.step.wrapping_add(2)
+            } else {
+                bits.take(12) as i64
+            };
+        }
+        if opt & 2 != 0 {
+            self.mode = if bits.take(1) == 1 { 3 } else { 7 };
+        } else if bits.take(1) == 0 {
+            proof {
+                assert((1u32 << 3u32) == 8) by (bit_vector);
+            }
+            self.mode = bits.take(3) as usize;
+        }
+        if opt & 1 != 0 || bits.take(1) == 0 {
+            let codes = codes(bits);
+            let mut c: usize = 0;
+            while c < 4
+                invariant
+                    bits.wf(),
+                    bits.data == old(bits).data,
+                    self.mode <= 7,
+                decreases 4 - c,
+            {
+                let kind = ((row % 2) * 2 + c % 2) % 3;
+                let was = self.history[kind * 2];
+                let now = if codes[c] == 0 {
+                    was
+                } else if codes[c] == 1 {
+                    was.wrapping_add(1)
+                } else if codes[c] == 2 {
+                    was.wrapping_sub(1)
+                } else {
+                    bits.take(4)
+                };
+                self.len[c] = now;
+                self.history[kind * 2] = self.history[kind * 2 + 1];
+                self.history[kind * 2 + 1] = now;
+                c += 1;
+            }
+        }
+    }
+}
+
+/// A difference's length as the readers take it.
+fn held(len: u32) -> (n: u32)
+    ensures
+        n <= 32,
+{
+    if len < 32 { len } else { 32 }
+}
+
+/// Where each of compression 32773's rows `first..first + rows`, `w` wide, starts in `data`, from
+/// `at` on, and where the row after may: blocks say how long they are, and their differences are
+/// passed over.
+pub fn v3_starts(data: &[u8], at: usize, opt: u8, w: usize, first: usize, rows: usize) -> (r: Result<
+    (Vec<usize>, usize),
+    Fault,
+>)
     requires
         data.len() <= usize::MAX / 4,
-        at <= data.len() + 16,
         w <= usize::MAX / 8,
+        at <= data.len() + 16,
         first + rows <= usize::MAX,
-        old(adds).len() == rows * w,
-        old(modes).len() == rows * w,
     ensures
-        final(adds).len() == old(adds).len(),
-        final(modes).len() == old(modes).len(),
-        r matches Ok(next) ==> next <= data.len() + 16,
+        r matches Ok((s, next)) ==> s.len() == rows && next <= data.len() + 16
+            && forall|i: int| 0 <= i < rows ==> #[trigger] s[i] <= data.len(),
 {
+    let mut starts: Vec<usize> = Vec::new();
     let mut at = at;
-    let mut k: usize = 0;
-    while k < rows
+    while starts.len() < rows
         invariant
-            adds.len() == rows * w,
-            modes.len() == rows * w,
-            adds.len() == old(adds).len(),
-            modes.len() == old(modes).len(),
+            data.len() <= usize::MAX / 4,
             w <= usize::MAX / 8,
+            starts.len() <= rows,
             first + rows <= usize::MAX,
             at <= data.len() + 16,
-            data.len() <= usize::MAX / 4,
-            k <= rows,
-        decreases rows - k,
+            forall|i: int| 0 <= i < starts.len() ==> #[trigger] starts[i] <= data.len(),
+        decreases rows - starts.len(),
     {
-        let row = first + k;
+        let row = first + starts.len();
         at = at + (16 - at % 16) % 16;
         if at > data.len() {
             return Err(Fault::Short);
         }
-        let coded = vstd::slice::slice_subrange(data, at, data.len());
-        let mut bits = Words::new(coded);
-        let mut step: i64 = 0;
-        let mut mode: usize = 7;
-        // The last two lengths given to each of three kinds of quarter.
-        let mut history = [if row < 2 { 7u32 } else { 4 }; 6];
-        let mut len = [history[0]; 4];
-        assert(k * w + w <= rows * w) by (nonlinear_arith) requires k < rows;
-        let base = k * w;
+        let mut bits = Words::new(vstd::slice::slice_subrange(data, at, data.len()));
+        let mut coding = Coding::new(row);
         let mut tab: usize = 0;
         while tab + 16 <= w
             invariant
-                adds.len() == rows * w,
-                modes.len() == rows * w,
-                adds.len() == old(adds).len(),
-                modes.len() == old(modes).len(),
-                base + w <= rows * w,
-                w <= usize::MAX / 8,
                 bits.wf(),
+                data.len() <= usize::MAX / 4,
+                w <= usize::MAX / 8,
                 tab <= w,
-                tab % 16 == 0,
-                mode <= 7,
+                coding.mode <= 7,
             decreases w - tab,
         {
-            if opt & 4 == 0 && tab % 64 == 0 {
-                let code = bits.take(2);
-                step = if code == 0 {
-                    step
-                } else if code == 1 {
-                    step.wrapping_sub(2)
-                } else if code == 2 {
-                    step.wrapping_add(2)
-                } else {
-                    bits.take(12) as i64
-                };
-            }
-            if opt & 2 != 0 {
-                mode = if bits.take(1) == 1 { 3 } else { 7 };
-            } else if bits.take(1) == 0 {
-                proof {
-                    assert((1u32 << 3u32) == 8) by (bit_vector);
-                }
-                mode = bits.take(3) as usize;
-            }
-            if opt & 1 != 0 || bits.take(1) == 0 {
-                let codes = [bits.take(2), bits.take(2), bits.take(2), bits.take(2)];
-                let mut c: usize = 0;
-                while c < 4
-                    invariant
-                        bits.wf(),
-                    decreases 4 - c,
-                {
-                    let kind = ((row % 2) * 2 + c % 2) % 3;
-                    let was = history[kind * 2];
-                    len[c] = if codes[c] == 0 {
-                        was
-                    } else if codes[c] == 1 {
-                        was.wrapping_add(1)
-                    } else if codes[c] == 2 {
-                        was.wrapping_sub(1)
-                    } else {
-                        bits.take(4)
-                    };
-                    history[kind * 2] = history[kind * 2 + 1];
-                    history[kind * 2 + 1] = len[c];
-                    c += 1;
-                }
-            }
-            let mut c: usize = 0;
-            while c < 16
-                invariant
-                    adds.len() == rows * w,
-                    modes.len() == rows * w,
-                    adds.len() == old(adds).len(),
-                    modes.len() == old(modes).len(),
-                    base + w <= rows * w,
-                    tab + 16 <= w,
-                    w <= usize::MAX / 8,
-                    bits.wf(),
-                    mode <= 7,
-                decreases 16 - c,
-            {
-                let (lo, hi, par) = ((c % 8) * 2, c / 8, row % 2);
-                let lane = lo ^ hi ^ par;
-                assert(lane < 16) by (bit_vector)
-                    requires lane == lo ^ hi ^ par, lo <= 14, hi <= 1, par <= 1;
-                let col = tab + lane;
-                let l = len[c / 4];
-                let m = if l < 32 { l } else { 32 };
-                // Sign-extended from bit m - 1 by shifts: a branch on the sign mispredicts.
-                // A 0-bit read is 0, so extending it from bit 0 changes nothing.
-                let raw = bits.take(m) as u64;
-                let back = 64 - if m == 0 { 1 } else { m };
-                let diff = ((raw << back) as i64) >> back;
-                adds.set(base + col, diff.wrapping_mul(step.wrapping_mul(2).wrapping_add(1))
-                    .wrapping_add(step));
-                modes.set(base + col, mode as u8);
-                c += 1;
-            }
+            coding.block(&mut bits, opt, row, tab);
+            let [a, b, c, d] = coding.len;
+            bits.skip(4 * (held(a) + held(b) + held(c) + held(d)));
             tab += 16;
         }
+        starts.push(at);
         at += bits.read();
         if at > data.len() + 16 {
             return Err(Fault::Short);
         }
-        k += 1;
     }
-    Ok(at)
+    Ok((starts, at))
+}
+
+/// `v` where it lies within 17 bits, else the nearest that does: added to a sample, either takes
+/// it past the same end.
+fn within(v: i64) -> (r: i32)
+    ensures
+        -0x10000 <= r <= 0x10000,
+{
+    if v < -0x10000 { -0x10000 } else if v > 0x10000 { 0x10000 } else { v as i32 }
+}
+
+/// Compression 32773's row `row` from its bytes: what each sample adds to its prediction into
+/// `adds`, and its block's predictor into `modes`, at the block's first sample.
+pub fn v3_row(coded: &[u8], opt: u8, row: usize, adds: &mut [i32], modes: &mut [u8])
+    requires
+        old(adds).len() == old(modes).len(),
+        old(adds).len() <= usize::MAX / 8,
+    ensures
+        final(adds).len() == old(adds).len(),
+        final(modes).len() == old(modes).len(),
+{
+    let w = adds.len();
+    let mut bits = Words::new(coded);
+    let mut coding = Coding::new(row);
+    let par = row % 2;
+    let mut tab: usize = 0;
+    while tab + 16 <= w
+        invariant
+            adds.len() == w,
+            modes.len() == w,
+            w == old(adds).len(),
+            w == old(modes).len(),
+            w <= usize::MAX / 8,
+            bits.wf(),
+            tab <= w,
+            coding.mode <= 7,
+            par <= 1,
+        decreases w - tab,
+    {
+        coding.block(&mut bits, opt, row, tab);
+        modes[tab] = coding.mode as u8;
+        let (step, len) = (coding.step, coding.len);
+        let scale = step.wrapping_mul(2).wrapping_add(1);
+        let mut k: usize = 0;
+        while k < 4
+            invariant
+                adds.len() == w,
+                tab + 16 <= w,
+                w <= usize::MAX / 8,
+                bits.wf(),
+                par <= 1,
+            decreases 4 - k,
+        {
+            let diffs = four(&mut bits, held(len[k]));
+            let mut j: usize = 0;
+            while j < 4
+                invariant
+                    adds.len() == w,
+                    tab + 16 <= w,
+                    w <= usize::MAX / 8,
+                    k < 4,
+                    par <= 1,
+                decreases 4 - j,
+            {
+                let (lo, hi) = ((k % 2) * 8 + 2 * j, k / 2);
+                let lane = lo ^ hi ^ par;
+                assert(lane < 16) by (bit_vector)
+                    requires lane == lo ^ hi ^ par, lo <= 14, hi <= 1, par <= 1;
+                adds[tab + lane] = within((diffs[j] as i64).wrapping_mul(scale).wrapping_add(step));
+                j += 1;
+            }
+            k += 1;
+        }
+        tab += 16;
+    }
+}
+
+/// The predictions of a block of row `row` that lies wholly after `near`, the first sample its
+/// predictor `mode` (0 to 6) can take: sixteen at a time, and no branch on where they are.
+#[inline(always)]
+fn v3_above(out: &[u16], w: usize, row: usize, tab: usize, mode: usize) -> (p: [i32; 16])
+    requires
+        row >= 2,
+        w >= 32,
+        tab + 16 <= w,
+        tab % 16 == 0,
+        w <= usize::MAX / 8,
+        row * w + w <= out.len(),
+        row > 2 || tab >= 16,
+    ensures
+        forall|i: int| 0 <= i < 16 ==> 0 <= #[trigger] p[i] <= 65535,
+{
+    let (da, db) = picks(mode);
+    assert((row - 1) * w + w == row * w && (row - 2) * w + 2 * w == row * w) by (nonlinear_arith)
+        requires row >= 2;
+    assert(row > 2 ==> (row - 2) * w >= w) by (nonlinear_arith);
+    // Greens from the row above, a column over; red and blue from two up.
+    let one = (row - 1) * w + tab + 1 - 2 * (row % 2);
+    let two = (row - 2) * w + tab;
+    let ga = slice_from(out, one, da);
+    let gb = slice_from(out, one, db);
+    let ra = slice_from(out, two, da);
+    let rb = slice_from(out, two, db);
+    let mut p = [0i32; 16];
+    let par = row % 2;
+    let mut c: usize = 0;
+    while c < 16
+        invariant
+            ga.len() == 16,
+            gb.len() == 16,
+            ra.len() == 16,
+            rb.len() == 16,
+            forall|i: int| 0 <= i < 16 ==> 0 <= #[trigger] p[i] <= 65535,
+        decreases 16 - c,
+    {
+        let g = ga[c] as u32 + gb[c] as u32 + 1;
+        let r = ra[c] as u32 + rb[c] as u32 + 1;
+        let v = if c % 2 == par { g } else { r };
+        p[c] = (v / 2) as i32;
+        c += 1;
+    }
+    p
+}
+
+/// Sixteen samples from `d` columns after `base` on.
+#[inline(always)]
+fn slice_from(out: &[u16], base: usize, d: i32) -> (s: &[u16])
+    requires
+        -4 <= d <= 4,
+        base >= 4,
+        base + 20 <= out.len(),
+    ensures
+        s.len() == 16,
+{
+    let from = if d < 0 { base - (-d) as usize } else { base + d as usize };
+    vstd::slice::slice_subrange(out, from, from + 16)
+}
+
+/// `a` and `b` by turns.
+#[inline(always)]
+fn alternate(a: u16, b: u16) -> (p: [i32; 16]) {
+    let mut p = [0i32; 16];
+    let mut c: usize = 0;
+    while c < 16
+        decreases 16 - c,
+    {
+        p[c] = if c % 2 == 0 { a } else { b } as i32;
+        c += 1;
+    }
+    p
 }
 
 /// Predicts compression 32773's rows `first..first + rows` of the `w`-wide `out` from what
-/// [`v3_lines`] read for them: each sample its prediction plus its addition, held to `top`.
+/// [`v3_row`] read for them: each sample its prediction plus its addition, held to `top`.
 #[allow(clippy::too_many_arguments)]
 pub fn v3_place(
-    out: &mut Vec<u16>,
+    out: &mut [u16],
     w: usize,
     first: usize,
     rows: usize,
-    init: i64,
-    top: i64,
-    adds: &[i64],
+    init: i32,
+    top: i32,
+    adds: &[i32],
     modes: &[u8],
 )
     requires
@@ -640,9 +735,42 @@ pub fn v3_place(
                 0 <= top <= 65535,
             decreases w - tab,
         {
+            let mode = modes[base + tab] as usize;
+            let left = mode == 7 || row < 2;
+            if left || (w >= 32 && (row > 2 || tab >= 16)) {
+                let preds: [i32; 16] = if !left {
+                    v3_above(out, w, row, tab, mode)
+                } else if tab > 0 {
+                    alternate(out[row * w + tab - 2], out[row * w + tab - 1])
+                } else {
+                    [init; 16]
+                };
+                let add = vstd::slice::slice_subrange(adds, base + tab, base + tab + 16);
+                // A slice of sixteen has no bounds left to check.
+                let (_, rest) = out.split_at_mut(row * w + tab);
+                let (block, _) = rest.split_at_mut(16);
+                let mut c: usize = 0;
+                while c < 16
+                    invariant
+                        add.len() == 16,
+                        block.len() == 16,
+                        0 <= top <= 65535,
+                    decreases 16 - c,
+                {
+                    let v = preds[c].wrapping_add(add[c]);
+                    let v = if v < 0 { 0 } else { v };
+                    block[c] = (if v > top { top } else { v }) as u16;
+                    c += 1;
+                }
+                tab += 16;
+                continue;
+            }
+            // At the image's first samples, or in one too narrow to hold a block and its neighbours,
+            // a sample at a time.
             let mut c: usize = 0;
             while c < 16
                 invariant
+                    row >= 2,
                     out.len() == n,
                     row * w + w <= n,
                     base + w <= rows * w,
@@ -660,10 +788,7 @@ pub fn v3_place(
                 assert(lane < 16) by (bit_vector)
                     requires lane == lo ^ hi ^ par, lo <= 14, hi <= 1, par <= 1;
                 let col = tab + lane;
-                let mode = modes[base + col] as usize;
-                let pred: i64 = if mode == 7 || row < 2 {
-                    if tab > 0 { out[row * w + tab - 2 + col % 2] as i64 } else { init }
-                } else {
+                let pred: i32 = {
                     // A green's neighbours are in the row above, the next column over on
                     // even rows and the previous on odd ones; red and blue's two rows up.
                     assert((row - 1) * w + w == row * w && (row - 2) * w + 2 * w == row * w)
@@ -679,7 +804,7 @@ pub fn v3_place(
                 };
                 // The lossy modes overshoot: held to the bit depth, as LibRaw holds them.
                 let v = pred.wrapping_add(adds[base + col]);
-                out.set(row * w + col, if v < 0 { 0 } else if v > top { top as u16 } else { v as u16 });
+                out[row * w + col] = if v < 0 { 0 } else if v > top { top as u16 } else { v as u16 };
                 c += 1;
             }
             tab += 16;

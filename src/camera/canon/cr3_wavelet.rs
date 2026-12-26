@@ -275,8 +275,8 @@ impl<'a> Level<'a> {
         out
     }
 
-    /// The samples into `rows`, each through `store`.
-    pub fn store(&self, mut rows: Vec<&mut [u16]>, store: fn(i32) -> u16) {
+    /// The samples into `rows`, each through `store`: generic, as a call for each is slow.
+    pub fn store(&self, mut rows: Vec<&mut [u16]>, store: impl Fn(i32) -> u16 + Sync) {
         let ow = self.size.0;
         rows.truncate(self.size.1);
         rows.par_chunks_mut(2 * RUN)

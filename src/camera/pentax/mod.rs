@@ -29,10 +29,8 @@ pub(crate) fn decode(
     little: bool,
 ) -> Result<Vec<u16>> {
     let codes = pentax_table(tag, little).ok_or("Pentax RAW Huffman table is damaged")?;
-    if let Some(out) = on_every_core(data, w, h, &codes) {
-        return Ok(out);
-    }
-    pentax(data, w, h, &codes).map_err(|f| {
+    // Data that runs out before three quarters down is damaged.
+    coded(data, w, h, &codes, h * 3 / 4).map_err(|f| {
         match f {
             Fault::Code => "Pentax RAW holds a code its table lacks",
             Fault::Short => "Pentax RAW data ends early",
@@ -42,9 +40,30 @@ pub(crate) fn decode(
     })
 }
 
+/// The `w` x `h` samples of a stream under `codes` (per 12 bits a code's length and its
+/// difference's), an error when it ends before `least` of its rows do.
+pub(crate) fn coded(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    codes: &Vec<(u8, u8)>,
+    least: usize,
+) -> std::result::Result<Vec<u16>, Fault> {
+    match on_every_core(data, w, h, codes, least) {
+        Some(out) => Ok(out),
+        None => pentax(data, w, h, codes, least),
+    }
+}
+
 /// What [`pentax`] reads of an undamaged stream, its differences read on every core and its
 /// rows rebuilt from them; `None` for any other.
-fn on_every_core(data: &[u8], w: usize, h: usize, codes: &Vec<(u8, u8)>) -> Option<Vec<u16>> {
+fn on_every_core(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    codes: &Vec<(u8, u8)>,
+    least: usize,
+) -> Option<Vec<u16>> {
     let total = w.checked_mul(h).filter(|&n| n > 0)?;
     let steps = steps(codes);
     let table = Steps {
@@ -76,8 +95,7 @@ fn on_every_core(data: &[u8], w: usize, h: usize, codes: &Vec<(u8, u8)>) -> Opti
             });
         Some(())
     })?;
-    // Data that runs out before three quarters down is damaged.
-    (whole >= h * 3 / 4 * w).then_some(out)
+    (whole >= least * w).then_some(out)
 }
 
 /// Pentax's maker note: "AOC\0" and a byte order, then a directory whose offsets count

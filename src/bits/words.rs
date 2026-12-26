@@ -78,6 +78,31 @@ impl<'a> Words<'a> {
         self.at
     }
 
+    /// Pass over the next `n` bits: as [`Words::take`] would, but whole words unread.
+    pub fn skip(&mut self, n: u32)
+        requires
+            old(self).wf(),
+        ensures
+            final(self).wf(),
+            final(self).data == old(self).data,
+    {
+        let mut n = n;
+        if n > self.count {
+            n -= self.count;
+            let (bytes, room) = ((n / 32) as usize * 4, self.data.len() + SLACK - self.at);
+            self.at += if bytes < room { bytes } else { room };
+            self.buf = 0;
+            self.count = 0;
+            n %= 32;
+        }
+        if n <= 32 {
+            self.take(n);
+        } else {
+            self.buf <<= n as u64;
+            self.count -= n;
+        }
+    }
+
     /// The next `n` bits (0 to 32) as a number.
     pub fn take(&mut self, n: u32) -> (v: u32)
         requires

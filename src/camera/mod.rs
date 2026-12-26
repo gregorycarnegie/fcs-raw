@@ -126,6 +126,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         });
     }
     previews.extend(olympus::preview(&tiff, ifd0));
+    if make.eq_ignore_ascii_case("samsung") {
+        previews.extend(samsung::preview(&tiff, ifd0));
+    }
     let thumbnails = thumbnails(&tiff, &ifds);
     let previews = fit::Previews::new(&previews, &thumbnails, &DEFAULT_TONE_CURVE);
     // The preview the colour is fitted to decodes alongside the raw.
@@ -199,12 +202,16 @@ fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes[..end]).trim().to_owned())
 }
 
+/// Where the maker note is, and its bytes.
+fn maker_note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(usize, &'a [u8])> {
+    let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
+    tiff.bytes_at(&exif, MAKER_NOTE).ok()?
+}
+
 /// The maker note's directory, for makers that write it as a plain IFD at its offset
 /// with offsets from the start of the file (Canon).
 fn maker_note_ifd(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
-    let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
-    let (at, _) = tiff.bytes_at(&exif, MAKER_NOTE).ok()??;
-    tiff.ifd(at).ok()
+    tiff.ifd(maker_note(tiff, ifd0)?.0).ok()
 }
 
 /// The raw image of a TIFF-based file (the largest whose samples are deeper than eight
