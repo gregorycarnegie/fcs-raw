@@ -1017,3 +1017,12 @@ fn nikons_maker_note_gives_its_preview() {
     let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
     assert_eq!(nikon::preview(&tiff, &ifd0), Some(&note[66..]));
 }
+
+#[test]
+fn a_plain_maker_note_is_a_directory_where_it_lies() {
+    let file = with_maker_note(&directory(&[(0x96, 4, 1, 7)]));
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+    let note = crate::camera::maker_note_ifd(&tiff, &ifd0).unwrap();
+    assert_eq!(tiff.uint(&note, 0x96).unwrap(), 7);
+}

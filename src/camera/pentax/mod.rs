@@ -215,6 +215,13 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn data_that_ends_in_the_last_quarter_keeps_the_rows_before_it() {
+        let bytes = encode(&vec![700; 64 * 16], 64, 16);
+        let got = decode(&bytes[..bytes.len() * 7 / 8], 64, 16, &hex(K10D), false).unwrap();
+        assert_eq!(got[..64 * 12], [700; 64 * 12]);
+    }
+
     proptest! {
         #[test]
         fn round_trips(
@@ -224,6 +231,8 @@ pub(crate) mod tests {
         ) {
             let bytes = encode(&samples, w, h);
             let want: Vec<u16> = samples.iter().map(|&v| v as u16).collect();
+            let codes = pentax_table(&hex(K10D), false).unwrap();
+            prop_assert_eq!(on_every_core(&bytes, w, h, &codes, h), Some(want.clone()));
             prop_assert_eq!(decode(&bytes, w, h, &hex(K10D), false).unwrap(), want);
         }
     }

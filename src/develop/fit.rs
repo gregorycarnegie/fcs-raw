@@ -791,6 +791,53 @@ mod tests {
         }
     }
 
+    /// Cells of odd sizes, so that they start on every place of the filter, with every kind of
+    /// sample that a cell is kept or refused for. Black levels by row, here of nothing, take the
+    /// path that scales a sample at a time.
+    #[rstest::rstest]
+    #[case::every_quad((21, 17))]
+    #[case::every_other_quad((133, 129))]
+    fn cells_added_up_whole_match_those_scaled_a_sample_at_a_time(
+        #[case] (cw, ch): (usize, usize),
+    ) {
+        let (gx, gy, x0, y0, ax, ay) = (3, 2, 3, 1, 2, 4);
+        let (w, h) = (x0 + ax + gx * cw + 1, y0 + ay + gy * ch + 1);
+        let levels = [0.0, 20.0, 30.0, 40.0];
+        let mut raw = mosaic(w, h, |_, _| [0.0; 3]);
+        for (p, v) in raw.data.iter_mut().enumerate() {
+            let (x, y) = ((p % w).wrapping_sub(x0), (p / w).wrapping_sub(y0));
+            let cell = y.wrapping_sub(ay) / ch * gx + x.wrapping_sub(ax) / cw;
+            *v = match (cell, (y & 1) * 2 + (x & 1)) {
+                (1, 1) => 1000,  // clipped
+                (2, 0) => 950,   // as bright as is kept
+                (2, 3) => 940,   // kept for the black level it has
+                (3, 1) => 0,     // a quarter zeros, kept
+                (4, 1..=3) => 0, // mostly zeros
+                _ => 100 + (p * 7919 % 701) as u16,
+            };
+        }
+        raw.active_area = (x0 as u32, y0 as u32, (w - x0) as u32, (h - y0) as u32);
+        raw.black.repeat = (2, 2);
+        raw.black.levels = levels.to_vec();
+        let area = (ax, ay, gx * cw, gy * ch);
+        let whole = raw_cells(&raw, area, (gx, gy)).unwrap();
+        let mut apart = raw.clone();
+        apart.black.rows = vec![0.0; h];
+        let apart = raw_cells(&apart, area, (gx, gy)).unwrap();
+        let kept: Vec<bool> = whole.iter().map(Option::is_some).collect();
+        assert_eq!(kept, [true, false, true, true, false, true]);
+        for (a, b) in whole.iter().zip(&apart) {
+            assert_eq!(a.is_some(), b.is_some());
+            for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+                assert!((a - b).abs() < 1e-4, "{a} for {b}");
+            }
+        }
+        // A filter without blue has no colour to give.
+        raw.cfa = Some(Cfa::bayer([0, 1, 1, 0]));
+        let cells = raw_cells(&raw, area, (gx, gy)).unwrap();
+        assert!(cells.iter().all(Option::is_none));
+    }
+
     const CAMERA: Matrix = [[1.9, -0.6, -0.1], [-0.2, 1.5, -0.3], [0.05, -0.45, 2.1]];
 
     #[rstest::rstest]
