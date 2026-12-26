@@ -1,0 +1,59 @@
+Canon/EOS 60D/Canon - EOS 60D - RAW (3_2).CR2
+Canon/PowerShot G9 X Mark II/Canon - PowerShot G9 X Mark II - RAW (3_2).CR2
+Canon/PowerShot SX1 IS/Canon - PowerShot SX1 IS - RAW (4_3).CR2
+Canon/EOS 5D Mark II/Canon - EOS 5D Mark II - RAW (3_2).CR2
+Canon/EOS Rebel T5/Canon - EOS Rebel T5 - RAW (3_2).CR2
+Canon/EOS Kiss X4/Canon - EOS Kiss X4 - RAW (3_2).CR2
+Canon/EOS R8/Canon - EOS R8 - 3_2.CR3
+Canon/EOS R50/Canon - EOS R50 - CRAW (3_2).CR3
+Canon/EOS R5 Mark II/Canon - EOS R5 Mark II - CRAW (3_2).CR3
+Canon/EOS-1D X Mark III/Canon - EOS-1D X Mark III - 3_2.CR3
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - C-RAW, 1_1 (1_1).CR3
+Canon/EOS 200D Mark II/Canon - EOS 200D Mark II - 3_2.CR3
+Nikon/D3S/Nikon - D3S - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF
+Nikon/D5500/Nikon - D5500 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF
+Nikon/D5300/Nikon - D5300 - 12bit compressed (Lossy (type 2)) (3_2).NEF
+Nikon/Z fc/Nikon - Z fc - 12bit 12bit compressed (Lossless) (3_2).nef
+Nikon/Z 7_2/Nikon - Z 7_2 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF
+Sony/DSLR-A900/Sony - DSLR-A900 - 12bit 12bit compressed (3_2).ARW
+Sony/DSLR-A390/Sony - DSLR-A390 - 12bit 12bit compressed (3_2).ARW
+Sony/DSC-HX99/Sony - DSC-HX99 - 12bit 12bit compressed (4_3).ARW
+Sony/DSC-HX95/Sony - DSC-HX95 - 12bit 12bit compressed (4_3).ARW
+Sony/ILCE-7RM4A/Sony - ILCE-7RM4A - 12bit 12bit compressed (3_2).ARW
+Sony/SLT-A65/Sony - SLT-A65 - 12bit 12bit compressed (3_2).ARW
+Fujifilm/X-T30 III/Fujifilm - X-T30 III - 14bit uncompressed (3_2).RAF
+Fujifilm/X-E1/Fujifilm - X-E1 - 12bit 12bit uncompressed (3_2).RAF
+Fujifilm/X-T30/Fujifilm - X-T30 - 14bit 14bit compressed (3_2).RAF
+Fujifilm/X-T20/Fujifilm - X-T20 - 14bit 14bit compressed (3_2).RAF
+Fujifilm/X100S/Fujifilm - X100S - 14bit 14bit uncompressed (3_2).RAF
+Fujifilm/X-A2/Fujifilm - X-A2 - 12bit 12bit uncompressed (3_2).RAF
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 1_1.RW2
+Panasonic/DMC-FZ35/Panasonic - DMC-FZ35 - 3_2.RW2
+Panasonic/DC-TZ200/Panasonic - DC-TZ200 - 4_3.RW2
+Panasonic/DMC-G85/Panasonic - DMC-G85 - 1_1.RW2
+Panasonic/DMC-ZS60/Panasonic - DMC-ZS60 - 4_3.RW2
+Panasonic/DMC-TZ110/Panasonic - DMC-TZ110 - 3_2.RW2
+DJI/DJI Osmo Action/DJI - DJI Osmo Action - 16bit (4_3).DNG
+LG/LG-H870/LG - LG-H870 - 10bit (4_3).dng
+Xiaomi/M2010J19CG/Xiaomi - M2010J19CG - 16bit (4_3).dng
+HUAWEI/VKY-L09/HUAWEI - VKY-L09 - 16bit (4_3).dng
+HUAWEI/AUM-L29/HUAWEI - AUM-L29 - 16bit (4_3).dng
+Sigma/fp L/Sigma - fp L - 14bit (3_2).DNG
+Olympus/E-M10/Olympus - E-M10 - 16bit (4_3).ORF
+OM System/OM-1 Mark II/OM System - OM-1 Mark II - 16bit (4_3).orf
+Olympus/E-3/Olympus - E-3 - 16bit (4_3).ORF
+Olympus/E-M1X/Olympus - E-M1X - 16bit (4_3).ORF
+Pentax/K-3 Mark III Monochrome/Pentax - K-3 Mark III Monochrome - 14bit (3_2).PEF
+Pentax/K-r/Pentax - K-r - 12bit compressed (3_2).PEF
+Pentax/K-1 Mark II/Pentax - K-1 Mark II - 14bit (3_2).PEF
+Pentax/K-1/Pentax - K-1 - 14bit (3_2).PEF
+Samsung/NX1100/Samsung - NX1100 - 12bit (3_2).srw
+Samsung/NX500/Samsung - NX500 - 14bit 14bit normal compression (3_2).SRW
+Samsung/NX30/Samsung - NX30 - 12bit (3_2).srw
+Samsung/NX3300/Samsung - NX3300 - 12bit (3_2).SRW
+Phase One/IQ180/Phase One - IQ180 - IIQ L (4_3).IIQ
+Phase One/IQ3 100MP/Phase One - IQ3 100MP - Unknown (8) (4_3).IIQ
+Phase One/IQ3 100MP Trichr/Phase One - IQ3 100MP Trichr - Unknown (8) (4_3).IIQ
+Phase One/P20+/Phase One - P20+ - IIQ S (1_1).IIQ
+Hasselblad/H3D/Hasselblad - H3D - 16bit (4_3).3FR
+Hasselblad/CFV/Hasselblad - CFV.3FR

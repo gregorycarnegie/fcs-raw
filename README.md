@@ -159,6 +159,38 @@ built with `-C target-cpu=x86-64-v3` (fcs-raw took about 10 to 30% longer in a d
 | Lossy linear DNG, 4.4 MP | 17 ms | 69 ms | 143 ms |
 | 8-bit lossless linear DNG, 11 MP | 18 ms | fails | fails |
 
+Against LibRaw 0.22.3, in default builds, as how many times faster fcs-raw is (the geometric
+mean of each format's files):
+
+| Format | Files | Decode + develop, all cores | Decode + develop, 1 thread | Decode, all cores | Decode, 1 thread |
+|---|---|---|---|---|---|
+| IIQ | 4 | 27.8x | 2.28x | 16.1x | 1.57x |
+| NEF | 5 | 22.8x | 1.97x | 20.8x | 2.19x |
+| RW2 | 6 | 21.5x | 2.25x | 11.5x | 2.37x |
+| 3FR | 2 | 19.1x | 1.86x | 14.3x | 1.85x |
+| PEF | 4 | 16.8x | 1.64x | 12.9x | 1.65x |
+| CR2 | 6 | 15.1x | 1.69x | 10.6x | 1.50x |
+| ARW | 6 | 14.6x | 1.72x | 6.6x | 1.30x |
+| DNG | 6 | 14.5x | 1.26x | 9.9x | 1.64x |
+| SRW | 4 | 14.2x | 1.82x | 7.5x | 1.88x |
+| RAF | 6 | 10.9x | 1.50x | 3.2x | 1.01x |
+| ORF | 4 | 10.6x | 2.03x | 7.0x | 2.25x |
+| CR3 | 6 | 9.6x | 1.45x | 2.2x | 0.97x |
+| **All** | **59** | **15.3x** | **1.73x** | **8.1x** | **1.58x** |
+
+On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 9 of the 59
+faster: five of the six CR3s, by up to 14%, and three uncompressed X-Trans RAFs and a DJI
+DNG, by 2.4 to 6 times. fcs-raw's decode of a file that is not a DNG includes fitting its
+colour to the embedded JPEG, which LibRaw has no need of. Decode and develop
+together, LibRaw is faster on 4 on one thread.
+
+The files are a random draw from [raw.pixls.us](https://raw.pixls.us) of 10 MP and over that
+both programs open, a camera at most once a format, on a Ryzen 9 7950X (16 cores) under
+Windows. LibRaw develops with its fastest demosaic, bilinear; fcs-raw with its own. LibRaw's
+release uses one thread, so on all cores it is given the better, file by file, of that and a
+build with OpenMP. The [files and LibRaw's timer](tools/libraw) are in the repository;
+fcs-raw's is `examples/bench.rs`.
+
 fcs-raw spreads both steps over rayon's current pool, and vectorises the develop with
 `wide`. Streams with no restart points are read in pieces at once: a piece starts at a
 guessed place, and is kept only where the piece before it arrives at the same state.
