@@ -23,6 +23,7 @@ mod raw;
 mod rendered;
 #[cfg(test)]
 mod seeds;
+mod shot;
 mod tiff;
 
 #[cfg(fuzzing)]
@@ -34,6 +35,7 @@ pub use develop::{Rgb8, Rgb16};
 pub use dng::opcodes::Warp;
 pub use geometry::Rect;
 pub use raw::{Black, MAX_PIXELS, Raw};
+pub use shot::Shot;
 
 use camera::canon::{cr3, crw};
 use camera::{arri, fuji, headerless, light, minolta, phaseone, sigma};
@@ -51,7 +53,7 @@ pub fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     // Every decoder's `w.saturating_mul(h) > max_pixels` then refuses a product that saturates,
     // and a few samples or bytes per pixel still fit in a usize.
     let max_pixels = max_pixels.min(usize::MAX / 16);
-    if dng::is_dng(bytes) {
+    let raw = if dng::is_dng(bytes) {
         dng::decode_within(bytes, max_pixels)
     } else if fuji::is_raf(bytes) {
         fuji::decode_within(bytes, max_pixels)
@@ -82,12 +84,16 @@ pub fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
                 "bzip2 stream holds another bzip2 stream".into(),
             ));
         }
-        decode_within(&inner, max_pixels)
+        return decode_within(&inner, max_pixels);
     } else if tiff::Tiff::new(bytes).is_none() {
         headerless::decode_within(bytes, max_pixels)
     } else {
         camera::decode_within(bytes, max_pixels)
-    }
+    }?;
+    Ok(Raw {
+        shot: Shot::of(bytes),
+        ..raw
+    })
 }
 
 /// Why a file could not be decoded or developed, each with a message that says more.

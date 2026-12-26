@@ -14,6 +14,8 @@ use crate::{Cfa, Error, Raw, Result};
 
 const MAGIC: &[u8] = b"FUJIFILMCCD-RAW ";
 
+/// Where the header places the JPEG preview.
+const PREVIEW: usize = 84;
 const RAW_SIZE: u16 = 0x100;
 const CROP_ORIGIN: u16 = 0x110;
 const CROP_SIZE: u16 = 0x111;
@@ -72,23 +74,17 @@ fn pair(tags: &[(u16, &[u8])], tag: u16) -> Option<(u32, u32)> {
 
 /// The orientation in a JPEG's EXIF, or 1.
 pub(crate) fn jpeg_orientation(jpeg: &[u8]) -> u32 {
-    let mut at = 2;
-    while let Some(&[0xFF, marker, hi, lo]) = jpeg.get(at..at + 4) {
-        let len = usize::from(u16::from_be_bytes([hi, lo]));
-        if marker == 0xE1
-            && let Some(seg) = jpeg.get(at + 4..at + 2 + len)
-            && let Some(body) = seg.strip_prefix(b"Exif\0\0")
-            && let Some(tiff) = Tiff::new(body)
-            && let Ok(ifd0) = tiff.ifd(tiff.first_ifd)
-        {
-            return tiff.uint_or(&ifd0, ORIENTATION, 1).unwrap_or(1);
-        }
-        if marker == 0xDA {
-            break;
-        }
-        at += 2 + len;
-    }
-    1
+    Tiff::of_jpeg(jpeg)
+        .and_then(|tiff| {
+            let ifd0 = tiff.ifd(tiff.first_ifd).ok()?;
+            tiff.uint(&ifd0, ORIENTATION).ok()
+        })
+        .unwrap_or(1)
+}
+
+/// The EXIF of the preview.
+pub(crate) fn exif(bytes: &[u8]) -> Option<Tiff<'_>> {
+    Tiff::of_jpeg(bytes.get(be32(bytes, PREVIEW)?..)?)
 }
 
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
@@ -97,7 +93,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         let (off, len) = (be32(bytes, at)?, be32(bytes, at + 4)?);
         bytes.get(off..off.checked_add(len)?)
     };
-    let preview = section(84).filter(|j| j.starts_with(&[0xFF, 0xD8]));
+    let preview = section(PREVIEW).filter(|j| j.starts_with(&[0xFF, 0xD8]));
     let table = tags(section(92).ok_or_else(bad)?);
     // A file cut short keeps what it has of its raw section: the decoders read the rest as
     // damage (compressed stripes come back partial).

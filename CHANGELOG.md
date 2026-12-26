@@ -6,6 +6,11 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Added
+
+- `Raw::shot`: the camera's make and model, the lens, ISO, shutter speed, aperture and when
+  the photo was taken, as far as the file says.
+
 ### Changed
 
 - Samsung SRW, Canon CR3 and Nikon NEF files and uncompressed 10-, 12- and 14-bit samples

@@ -4,7 +4,8 @@
 
 use crate::camera::{self, Image, Packing};
 use crate::develop::cmyg;
-use crate::{Error, Raw, Result, geometry};
+use crate::shot::date_after_1970;
+use crate::{Error, Raw, Result, Shot, geometry};
 
 const SIGNATURE: &[u8] = b"HEAPCCDR";
 const RAW_DATA: u16 = 0x2005;
@@ -12,6 +13,12 @@ const PREVIEW: u16 = 0x2007;
 const DECODER_TABLE: u16 = 0x1835;
 const SENSOR_INFO: u16 = 0x1031;
 const IMAGE_INFO: u16 = 0x1810;
+/// The maker's name and the model's, each ended by a zero.
+const MAKE_AND_MODEL: u16 = 0x080a;
+/// Seconds since 1970 by the camera's clock.
+const CAPTURED: u16 = 0x180e;
+const SHOT_INFO: u16 = 0x102a;
+const EXPOSURE: u16 = 0x1818;
 /// Where the coded samples start, after the low bits if the file keeps them.
 const CODED_START: usize = 540;
 const LOW_BITS_START: usize = 26;
@@ -60,18 +67,53 @@ fn records<'a>(
     Some(())
 }
 
+/// Every record of the file.
+fn heap(bytes: &[u8]) -> Option<Vec<(u16, &[u8])>> {
+    let mut out = Vec::new();
+    let start = le32(bytes, 2)?;
+    records(bytes, start, bytes.len().checked_sub(start)?, 0, &mut out)?;
+    Some(out)
+}
+
+/// What the records say of the shot.
+pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
+    let recs = heap(bytes)?;
+    let find = |tag| recs.iter().find(|(t, _)| *t == tag).map(|(_, d)| *d);
+    let mut shot = Shot::default();
+    if let Some(names) = find(MAKE_AND_MODEL) {
+        let mut names = names.split(|&b| b == 0).map(String::from_utf8_lossy);
+        let mut next = || {
+            names
+                .next()
+                .map(|s| s.into_owned())
+                .filter(|s| !s.is_empty())
+        };
+        (shot.make, shot.model) = (next(), next());
+    }
+    let taken = find(CAPTURED).and_then(|d| le32(d, 0));
+    shot.taken = taken.and_then(|t| date_after_1970(t as u32));
+    // Counted in 32nds of a stop, from ISO 100 / 32, one second and f/1.
+    let stops = |k: usize| {
+        let v = le16(find(SHOT_INFO)?, 2 * k)? as u16 as i16;
+        (v != i16::MIN).then(|| f64::from(v) / 32.0)
+    };
+    // The ISO is the base's, times what the camera raised it by on its own.
+    let raised = stops(1).unwrap_or(0.0);
+    shot.iso = stops(2).map(|v| ((v + raised).exp2() * 100.0 / 32.0).round() as u32);
+    shot.aperture = stops(4).map(|v| (v / 2.0).exp2());
+    shot.shutter = stops(5).map(|v| (-v).exp2());
+    // The Pro70 gives the exposure on its own, in stops.
+    if let Some(d) = find(EXPOSURE) {
+        let stops = |at| le32(d, at).map(|v| f64::from(f32::from_bits(v as u32)));
+        shot.shutter = shot.shutter.or(stops(4).map(|v| (-v).exp2()));
+        shot.aperture = shot.aperture.or(stops(8).map(|v| (v / 2.0).exp2()));
+    }
+    Some(shot)
+}
+
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let bad = || "Canon CRW heap is damaged";
-    let mut recs = Vec::new();
-    let start = le32(bytes, 2).ok_or_else(bad)?;
-    records(
-        bytes,
-        start,
-        bytes.len().checked_sub(start).ok_or_else(bad)?,
-        0,
-        &mut recs,
-    )
-    .ok_or_else(bad)?;
+    let recs = heap(bytes).ok_or_else(bad)?;
     let find = |tag| recs.iter().find(|(t, _)| *t == tag).map(|(_, d)| *d);
     if find(RAW_DATA).is_none() {
         return Err("Canon CRW has no raw image".into());
@@ -386,6 +428,39 @@ pub(crate) mod tests {
         info[4..8].copy_from_slice(&7u32.to_le_bytes());
         let short = crw(&[(RAW_DATA, vec![0; 80]), (IMAGE_INFO, info)]);
         expect_that!(decode_within(&short, 1 << 20), err(anything()));
+    }
+
+    #[gtest]
+    fn a_crws_records_say_how_it_was_taken() {
+        let names = (MAKE_AND_MODEL, b"Canon\0Canon EOS 10D\0junk".to_vec());
+        let time = (CAPTURED, 1_228_574_022u32.to_le_bytes().to_vec());
+        // Raised a stop from ISO 100, f/5.6 and 1/64 s; the first is the record's length.
+        let settings = |values: [i16; 6]| (SHOT_INFO, values.map(i16::to_le_bytes).concat());
+        let shot = |records: &[(u16, Vec<u8>)]| Shot::of(&crw(records));
+        let got = shot(&[names, time, settings([12, 32, 160, 0, 160, 192])]);
+        expect_that!(got.make.as_deref(), some(eq("Canon")));
+        expect_that!(got.model.as_deref(), some(eq("Canon EOS 10D")));
+        expect_that!(got.taken.as_deref(), some(eq("2008-12-06T14:33:42")));
+        expect_that!((got.iso, got.shutter), eq((Some(200), Some(1.0 / 64.0))));
+        expect_that!(got.aperture, some(near(5.657, 0.001)));
+        // A lens that says no f-number, and an exposure in a record of its own.
+        let own = [0.0f32, 3.0, 6.0].map(f32::to_le_bytes).concat();
+        let got = shot(&[
+            settings([12, 0, 160, 0, i16::MIN, -32]),
+            (EXPOSURE, own.clone()),
+        ]);
+        expect_that!((got.shutter, got.aperture), eq((Some(2.0), Some(8.0))));
+        let got = shot(&[(EXPOSURE, own)]);
+        expect_that!((got.shutter, got.aperture), eq((Some(0.125), Some(8.0))));
+        expect_that!((got.make, got.iso, got.taken), eq(&(None, None, None)));
+        // Stops no camera has, too many for a number to hold.
+        for wild in [5000.0f32, -5000.0] {
+            let got = shot(&[
+                settings([12, 0, -32767, 0, i16::MIN, i16::MIN]),
+                (EXPOSURE, [0.0, wild, wild].map(f32::to_le_bytes).concat()),
+            ]);
+            expect_that!(got, eq(&Shot::default()));
+        }
     }
 
     /// Code samples as `decode_blocks` reads them with table `t`, escaping 0xFF bytes;

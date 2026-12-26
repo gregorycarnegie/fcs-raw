@@ -42,7 +42,9 @@ use crate::Black;
 use crate::camera::{self, Image};
 use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::color::{self, Matrix};
-use crate::{Error, Raw, Result};
+use crate::shot::date_after_1970;
+use crate::tiff::Tiff;
+use crate::{Error, Raw, Result, Shot};
 use lines::{Codes, Fault};
 use rayon::prelude::*;
 
@@ -113,6 +115,52 @@ fn sections(bytes: &[u8]) -> Result<Vec<&[u8]>> {
                 .unwrap_or_default())
         })
         .collect()
+}
+
+/// What the file says of the shot: its small JPEG's EXIF, or the property list of the SD9 and
+/// SD10, whose JPEGs have none.
+pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
+    let sections = sections(bytes).ok()?;
+    let exif = sections
+        .iter()
+        .find_map(|s| Tiff::of_jpeg(s.get(SECTION_HEADER..)?));
+    if let Some(tiff) = exif {
+        return Shot::of_tiff(&tiff);
+    }
+    let list = sections.iter().find(|s| s.starts_with(b"SECp"))?;
+    let number = |name| property(list, name)?.parse::<f64>().ok();
+    Some(Shot {
+        make: property(list, "CAMMANUF"),
+        model: property(list, "CAMMODEL"),
+        lens: None, // only a number
+        iso: number("ISO").map(|v| v as u32),
+        shutter: number("EXPTIME").map(|v| v / 1e6),
+        aperture: number("APERTURE"),
+        taken: number("TIME").and_then(|v| date_after_1970(v as u32)),
+    })
+}
+
+/// A value of a property list: after its header, where each name and value starts in the
+/// text, counted in characters; then the text, in UTF-16, each ended by a zero.
+fn property(list: &[u8], name: &str) -> Option<String> {
+    let count = le32(list, 8)? as usize;
+    let text = list.get(24usize.checked_add(count.checked_mul(8)?)?..)?;
+    let units: Vec<u16> = text
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
+        .collect();
+    // Bounded, so that no file makes this slow: a list has some fifty short values.
+    let word = |at: usize| {
+        let rest = units.get(le32(list, at)? as usize..)?;
+        let word = rest.iter().copied().take(64).take_while(|&c| c != 0);
+        Some(String::from_utf16_lossy(&word.collect::<Vec<_>>()))
+    };
+    (0..count.min(1024))
+        .map(|i| 24 + 8 * i)
+        .find(|&at| word(at).is_some_and(|w| w == name))
+        .and_then(|at| word(at + 4))
 }
 
 /// An image section's type and format, as one word.
@@ -914,6 +962,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         warp: None,
         orientation: 1,
         partial: false,
+        shot: Shot::default(),
     })
 }
 
@@ -1124,6 +1173,44 @@ pub(crate) mod tests {
         f.extend(dir);
         f.extend(at.to_le_bytes());
         f
+    }
+
+    #[gtest]
+    fn a_property_list_says_how_a_shot_was_taken() {
+        let pairs = [
+            ("CAMMANUF", "SIGMA"),
+            ("CAMMODEL", "SIGMA SD9"),
+            ("ISO", "100"),
+            ("EXPTIME", "31250"),
+            ("APERTURE", "5.5"),
+            ("TIME", "1050151205"),
+        ];
+        let mut list = b"SECp\0\0\x02\0".to_vec();
+        list.extend((pairs.len() as u32).to_le_bytes());
+        list.extend([0; 12]);
+        let mut text: Vec<u16> = Vec::new();
+        for (name, value) in pairs {
+            for word in [name, value] {
+                list.extend((text.len() as u32).to_le_bytes());
+                text.extend(word.encode_utf16().chain([0]));
+            }
+        }
+        list.extend(text.iter().flat_map(|c| c.to_le_bytes()));
+        let shot = Shot::of(&x3f(&[list]));
+        expect_that!(shot.make.as_deref(), some(eq("SIGMA")));
+        expect_that!(shot.model.as_deref(), some(eq("SIGMA SD9")));
+        expect_that!((shot.iso, shot.lens), eq(&(Some(100), None)));
+        expect_that!(
+            (shot.shutter, shot.aperture),
+            eq((Some(0.03125), Some(5.5)))
+        );
+        expect_that!(shot.taken.as_deref(), some(eq("2003-04-12T12:40:05")));
+        // The small JPEG's EXIF comes first: here a TIFF of one entry, the maker.
+        let mut jpeg = vec![0; SECTION_HEADER];
+        jpeg.extend(b"\xFF\xD8\xFF\xE1\0\x22Exif\0\0II*\0\x08\0\0\0");
+        jpeg.extend(b"\x01\0\x0f\x01\x02\0\x04\0\0\0FOV\0\0\0\0\0");
+        let shot = Shot::of(&x3f(&[jpeg]));
+        expect_that!(shot.make.as_deref(), some(eq("FOV")));
     }
 
     #[gtest]

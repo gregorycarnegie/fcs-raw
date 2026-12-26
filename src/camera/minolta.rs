@@ -43,6 +43,13 @@ fn blocks(bytes: &[u8]) -> Option<(Vec<Block<'_>>, usize)> {
     Some((out, data))
 }
 
+/// The header's TIFF, which holds the EXIF.
+pub(crate) fn exif(bytes: &[u8]) -> Option<Tiff<'_>> {
+    let (blocks, _) = blocks(bytes)?;
+    let (_, ttw) = blocks.iter().find(|(name, _)| name == b"TTW")?;
+    Tiff::new(ttw)
+}
+
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let bad = || "Minolta MRW header is damaged";
     let (blocks, start) = blocks(bytes).ok_or_else(bad)?;

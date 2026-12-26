@@ -16,7 +16,7 @@ use crate::geometry::{self, Rect};
 use crate::raw::{Black, Raw};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
-use crate::{Error, Result};
+use crate::{Error, Result, Shot};
 use colour::{colour, look_and_tone};
 use rayon::prelude::*;
 
@@ -265,6 +265,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             1
         },
         partial: false,
+        shot: Shot::default(),
     };
     if staggered {
         superccd::turn(&mut raw)?;

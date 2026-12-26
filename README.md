@@ -23,6 +23,7 @@ let bytes = std::fs::read("photo.dng")?;    // or .CR3, .NEF, .ARW, .RAF, ...
 let raw = fcs_raw::decode(&bytes)?;  // samples, levels, colour filter, colour matrices
 let image = raw.develop()?;          // 8-bit sRGB; rotate by raw.orientation to display
 let fine = raw.develop16()?;         // the same picture in 16-bit sRGB, for editing
+let taken = &raw.shot;               // make, model, lens, ISO, shutter, aperture, date
 ```
 
 ## What it decodes
@@ -70,6 +71,14 @@ Other pictures open too, as finished images: a JPEG under any name (phones have 
 as `.dng`), Casio's CAM files (the QV-10 series' own coding and the QV-5000SX's JPEG), and
 any file compressed with bzip2. They come back as linear RGB with no colour matrix, which
 develops back to the same picture.
+
+`raw.shot` says how the photo was taken: the camera's make and model as it writes them, the
+lens, ISO, shutter speed, aperture and date, each `None` where the file does not say. They
+come from EXIF or the format's own records (CRW, X3F), and the lens and ISO from Nikon's,
+Canon's, Olympus's, Panasonic's and Phase One's own tags where EXIF lacks them. A lens given
+only by its range reads `18-55mm f/3.5-5.6`, which is all most Nikon DSLRs give besides a
+number. Not read yet: Leaf MOS, ARRI and Light files, and the ISO of Kodak's DCR and KDC and
+Nikon's D1 series.
 
 Damaged files cost only what the damage touches, where a format's pieces decode on their
 own (RW2 strips, compressed RAF stripes, CR3 tiles and planes; a compressed NEF up to its

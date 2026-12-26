@@ -2,10 +2,10 @@
 //! fitted to the embedded preview.
 
 use super::Image;
-use crate::Rgb8;
 use crate::develop::{DEFAULT_TONE_CURVE, demosaic::Cfa, fit};
 use crate::geometry::Rect;
 use crate::raw::{Black, Raw};
+use crate::{Rgb8, Shot};
 use rayon::prelude::*;
 
 /// A 2x2 filter given at the sensor's corner, as seen from `(x, y)`.
@@ -197,6 +197,7 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
             1
         },
         partial: false,
+        shot: Shot::default(),
     };
     let mut taken = Vec::new();
     let mut fit = |raw: &Raw| previews.fit(raw, &mut taken);
