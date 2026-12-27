@@ -349,7 +349,7 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         // Leaf's MOS mark their lossless JPEG 99.
         LOSSLESS_JPEG | 99 => {
             let layout = Layout::of(tiff, raw, w, h, max_pixels)?;
-            match sony::quad_tiles(tiff, &layout, w, h)? {
+            let mut samples = match sony::quad_tiles(tiff, &layout, w, h)? {
                 Some(data) => data,
                 None => dng::read_tiles(
                     tiff,
@@ -364,7 +364,10 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
                     None,
                     None,
                 )?,
-            }
+            };
+            // The DCS 520, 560 and EOS D2000 store theirs companded.
+            (samples, curve_top) = kodak::expanded(tiff, &ifds[0], samples);
+            samples
         }
         NIKON if small => nikon::small(&strips(tiff, raw)?, w, h, make)?,
         NIKON => {
