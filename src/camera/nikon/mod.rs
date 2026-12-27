@@ -391,9 +391,10 @@ pub(crate) fn is_small(tiff: &Tiff, ifd0: &Ifd) -> bool {
         .is_some_and(|(note, ifd)| note.uint(&ifd, NIKON_NEF_COMPRESSION).ok() == Some(SMALL_RAW))
 }
 
-/// A small raw's `w`x`h` pixels as linear RGB. Each two hold their lumas, then the Cb and Cr
-/// they share, 12 bits each: JPEG's YCbCr of white-balanced colour in sRGB's encoding, black
-/// at 0 (measured on a D4S and a D810).
+/// A small raw's `w`x`h` pixels as linear camera RGB, balanced. Each two hold their lumas, then
+/// the Cb and Cr they share, 12 bits each: JPEG's YCbCr, black at 0 (measured on a D4S and a
+/// D810). Only the encoding is sRGB's, not the primaries: beside a D810's full raw of the same
+/// scene, the matrix from its balanced samples to these is the identity within 0.025.
 pub(crate) fn small(data: &[u8], w: usize, h: usize, make: &str) -> Result<Vec<u16>> {
     if !w.is_multiple_of(2) {
         return Err(Error::Unsupported(format!(
