@@ -4,7 +4,7 @@
 //! no colour matrix, neutral balance and no exposure.
 
 use crate::tiff::Tiff;
-use crate::{Black, Error, Raw, Result, Rgb8};
+use crate::{Black, Error, Raw, Result, Rgb8, Shot};
 
 /// True for a JPEG: a start-of-image marker and another marker.
 pub(crate) fn is_jpeg(bytes: &[u8]) -> bool {
@@ -201,23 +201,10 @@ fn greyscale_jpeg(scan: &[u8], width: u16, height: u16, q: &[u8], chroma: bool) 
 
 /// The orientation in a JPEG's EXIF segment, if it has one.
 fn exif_orientation(jpeg: &[u8]) -> Option<u16> {
-    let mut at = 2;
-    while jpeg.get(at) == Some(&0xff) {
-        let marker = *jpeg.get(at + 1)?;
-        let len = usize::from(u16::from_be_bytes([*jpeg.get(at + 2)?, *jpeg.get(at + 3)?]));
-        let payload = jpeg.get(at + 4..at + 2 + len)?;
-        if marker == 0xe1 && payload.starts_with(b"Exif\0\0") {
-            let tiff = Tiff::new(&payload[6..])?;
-            let ifd = tiff.ifd(tiff.first_ifd).ok()?;
-            let o = tiff.uint_or(&ifd, 274, 1).ok()?;
-            return u16::try_from(o).ok().filter(|o| (1..=8).contains(o));
-        }
-        if marker == 0xda {
-            return None;
-        }
-        at += 2 + len;
-    }
-    None
+    let tiff = Tiff::of_jpeg(jpeg)?;
+    let ifd = tiff.ifd(tiff.first_ifd).ok()?;
+    let o = tiff.uint_or(&ifd, 274, 1).ok()?;
+    u16::try_from(o).ok().filter(|o| (1..=8).contains(o))
 }
 
 /// `rgb` (sRGB) as linear samples that develop back to it.
@@ -258,6 +245,7 @@ pub(crate) fn linear(rgb: &Rgb8, orientation: u16) -> Raw {
         warp: None,
         orientation,
         partial: false,
+        shot: Shot::default(),
     }
 }
 

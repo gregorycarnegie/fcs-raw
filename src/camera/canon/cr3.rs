@@ -11,7 +11,7 @@ use crate::camera::{self, Image};
 use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::fit;
 use crate::tiff::Tiff;
-use crate::{Cfa, Error, Raw, Result};
+use crate::{Cfa, Error, Raw, Result, Shot};
 use rayon::prelude::*;
 
 const CANON_UUID: [u8; 16] = [
@@ -532,6 +532,24 @@ fn tile_plane(
     0
 }
 
+/// Canon's metadata boxes: `CMT1` is a TIFF of IFD0's tags, `CMT2` of EXIF's and `CMT3` of
+/// the maker note's.
+fn metadata<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<Tiff<'a>> {
+    let (_, meta) =
+        boxes(child(bytes, b"moov")?).find(|(k, u)| k == b"uuid" && u.starts_with(&CANON_UUID))?;
+    Tiff::new(child(&meta[16..], kind)?)
+}
+
+/// What the metadata boxes say of the shot.
+pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
+    let (exif, main) = (metadata(bytes, b"CMT2")?, metadata(bytes, b"CMT1")?);
+    let first = |tiff: &Tiff| tiff.ifd(tiff.first_ifd).ok();
+    Some(Shot::read(&[
+        (&exif, &first(&exif)?),
+        (&main, &first(&main)?),
+    ]))
+}
+
 /// Decode a CR3, refusing images over `max_pixels`.
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let tracks = tracks(bytes);
@@ -657,14 +675,10 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         let dx = (p & 1) ^ usize::from(h.layout & 1);
         cfa[dy * 2 + dx] = colour;
     }
-    let meta = boxes(child(bytes, b"moov").unwrap_or_default())
-        .find(|(k, u)| k == b"uuid" && u.starts_with(&CANON_UUID))
-        .map(|(_, u)| &u[16..]);
-    let tiff_of = |kind: &[u8; 4]| meta.and_then(|m| child(m, kind)).and_then(Tiff::new);
     let (width, height) = (h.width as u32, h.height as u32);
     let mut area = (0, 0, width, height);
     // The maker note's SensorInfo, as in a CR2.
-    if let Some(note) = tiff_of(b"CMT3")
+    if let Some(note) = metadata(bytes, b"CMT3")
         && let Some(info) = note
             .ifd(note.first_ifd)
             .ok()
@@ -675,7 +689,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area = crate::geometry::active_area(width, height, top, left, bottom + 1, right + 1)
             .unwrap_or(area);
     }
-    let orientation = tiff_of(b"CMT1")
+    let orientation = metadata(bytes, b"CMT1")
         .and_then(|t| t.uint_or(&t.ifd(t.first_ifd).ok()?, ORIENTATION, 1).ok())
         .unwrap_or(1);
     if reach <= area.1 as usize {
@@ -1051,6 +1065,27 @@ pub(crate) mod tests {
         expect_that!(preview(&box_of(PREVIEW_UUID)), some(eq(&jpeg[..])));
         expect_that!(preview(&box_of(CANON_UUID)), none());
         expect_that!(preview(&cr3(0, 14)), none());
+    }
+
+    #[gtest]
+    fn the_metadata_boxes_say_how_it_was_taken() {
+        // Each a TIFF of one entry: the maker, and the ISO.
+        let tiff = |entry: &[u8]| [b"II*\0\x08\0\0\0\x01\0", entry, &[0; 4]].concat();
+        let make = tiff(b"\x0f\x01\x02\0\x04\0\0\0EOS\0");
+        let iso = tiff(b"\x27\x88\x03\0\x01\0\0\0\x20\x03\0\0");
+        let meta = [
+            &CANON_UUID[..],
+            &boxed(b"CMT1", &make),
+            &boxed(b"CMT2", &iso),
+        ]
+        .concat();
+        let other = boxed(b"uuid", &[0; 24]);
+        let moov = boxed(b"moov", &[other, boxed(b"uuid", &meta)].concat());
+        let shot = Shot::of(&[boxed(b"ftyp", b"crx "), moov].concat());
+        expect_that!(
+            (shot.make.as_deref(), shot.iso),
+            eq((Some("EOS"), Some(800)))
+        );
     }
 
     #[gtest]

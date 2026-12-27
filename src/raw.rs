@@ -4,6 +4,7 @@ use crate::develop::color::HueSatMap;
 use crate::develop::demosaic::Cfa;
 use crate::dng::opcodes::Warp;
 use crate::geometry::Rect;
+use crate::shot::Shot;
 use crate::{Error, Result};
 
 /// Refuse absurd dimensions before allocating: the largest pixel-shift cameras are ~400 MP.
@@ -57,6 +58,8 @@ pub struct Raw {
     /// True when the file is damaged and only part of the image could be read: the rest
     /// is filled with zeros, which develop to black. Worth telling the user.
     pub partial: bool,
+    /// The camera and lens, the exposure and when the photo was taken.
+    pub shot: Shot,
 }
 
 impl Raw {

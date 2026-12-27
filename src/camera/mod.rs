@@ -13,8 +13,8 @@ mod kodak;
 mod leaf;
 pub(crate) mod light;
 pub(crate) mod minolta;
-mod nikon;
-mod olympus;
+pub(crate) mod nikon;
+pub(crate) mod olympus;
 mod packing;
 mod panasonic;
 mod pentax;
@@ -197,7 +197,7 @@ fn chain(tiff: &Tiff) -> Result<Vec<Ifd>> {
     Ok(out)
 }
 
-fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
+pub(crate) fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
     let bytes = tiff.bytes_of(ifd, tag)?.unwrap_or_default();
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     Ok(String::from_utf8_lossy(&bytes[..end]).trim().to_owned())
@@ -221,7 +221,7 @@ fn note_preview<'a>(note: &Tiff<'a>, ifd: &Ifd, tag: u16) -> Option<&'a [u8]> {
 
 /// The maker note's directory, for makers that write it as a plain IFD at its offset
 /// with offsets from the start of the file (Canon).
-fn maker_note_ifd(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
+pub(crate) fn maker_note_ifd(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
     tiff.ifd(maker_note(tiff, ifd0)?.0).ok()
 }
 

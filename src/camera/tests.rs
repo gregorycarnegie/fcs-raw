@@ -234,7 +234,7 @@ use googletest::prelude::*;
 use rstest::rstest;
 
 /// A directory of `(tag, kind, count, value)` entries, little-endian.
-pub(super) fn directory(entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
+pub(crate) fn directory(entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
     let mut out = (entries.len() as u16).to_le_bytes().to_vec();
     for &(tag, kind, count, value) in entries {
         out.extend(tag.to_le_bytes());

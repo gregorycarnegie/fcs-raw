@@ -739,6 +739,7 @@ mod tests {
             warp: None,
             orientation: 1,
             partial: false,
+            shot: crate::Shot::default(),
         }
     }
 

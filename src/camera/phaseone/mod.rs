@@ -27,6 +27,7 @@ const WIDTH: u32 = 0x10c;
 const HEIGHT: u32 = 0x10d;
 const FORMAT: u32 = 0x10e;
 const DATA: u32 = 0x10f;
+const LENS: u32 = 0x412;
 const ROWS: u32 = 0x21c;
 const BLACK: u32 = 0x21d;
 
@@ -69,6 +70,13 @@ impl<'a> Directory<'a> {
         let at = BASE.checked_add(at as usize)?;
         self.bytes.get(at..at.checked_add(size as usize)?)
     }
+}
+
+/// The lens's name.
+pub(crate) fn lens(bytes: &[u8]) -> Option<String> {
+    let name = Directory::read(bytes)?.data(LENS)?;
+    let name = String::from_utf8_lossy(name.split(|&b| b == 0).next()?);
+    Some(name.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
@@ -303,6 +311,23 @@ pub(crate) mod tests {
         }
         let raw = decode_within(&iiq(format, &words(&s), 8), 1 << 20).unwrap();
         assert_that!(raw.data[..2], eq(want));
+    }
+
+    #[gtest]
+    fn the_directory_names_the_lens() {
+        // In a TIFF with no directories of its own, whose first is Phase One's own data.
+        let file = |name: &[u8]| {
+            let mut bytes = b"II*\0\0\0\0\0IIIICwaR".to_vec();
+            for v in [12, 1, 0, LENS, 1, name.len() as u32, 36] {
+                bytes.extend(u32::to_le_bytes(v));
+            }
+            [bytes, name.to_vec()].concat()
+        };
+        expect_that!(
+            lens(&file(b"Schneider LS 80mm f/2.8\0\0x")).as_deref(),
+            some(eq("Schneider LS 80mm f/2.8"))
+        );
+        expect_that!(lens(&file(b" \0")), none());
     }
 
     #[gtest]

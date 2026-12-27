@@ -58,6 +58,27 @@ impl<'a> Tiff<'a> {
         Some(tiff)
     }
 
+    /// The TIFF in a JPEG's EXIF segment, if it has one.
+    pub fn of_jpeg(jpeg: &'a [u8]) -> Option<Self> {
+        if !jpeg.starts_with(&[0xFF, 0xD8]) {
+            return None;
+        }
+        let mut at = 2;
+        while let Some(&[0xFF, marker, hi, lo]) = jpeg.get(at..at + 4) {
+            let len = usize::from(u16::from_be_bytes([hi, lo]));
+            if marker == 0xE1
+                && let Some(body) = jpeg.get(at + 4..at + 2 + len)?.strip_prefix(b"Exif\0\0")
+            {
+                return Self::new(body);
+            }
+            if marker == 0xDA {
+                break;
+            }
+            at += 2 + len;
+        }
+        None
+    }
+
     pub fn u16_at(&self, at: usize) -> Option<u16> {
         reads::word(self.bytes, at, 2, self.little).map(|v| v as u16)
     }
