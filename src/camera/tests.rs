@@ -1360,6 +1360,31 @@ fn ycc_tiles_are_placed_and_cut_at_the_image_edge() {
 }
 
 #[gtest]
+fn a_sony_small_raw_is_full_colour() {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    // Two by two grey MCUs of 2x2 luma.
+    let mcus = [1000, 2000, 3000, 4000].map(|y| [y, y + 1, y + 2, y + 3, 16384, 16384]);
+    let strip = encode_sampled(mcus.as_flattened(), 2, 4, 15, Luma::Sony);
+    let mut file = camera_file("SONY", LOSSLESS_JPEG, (4, 4, 15), &strip, |_| {
+        (vec![], vec![])
+    });
+    let photometric = |v| directory(&[(PHOTOMETRIC, 3, 1, v)])[2..14].to_vec();
+    let entry = photometric(CFA);
+    let at = file.windows(12).position(|w| w == entry).unwrap();
+    file[at..at + 12].copy_from_slice(&photometric(YCBCR));
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    expect_that!((raw.width, raw.height, raw.cpp), eq((4, 4, 3)));
+    let red: Vec<u16> = raw.data.iter().step_by(3).copied().collect();
+    let rows = [
+        [1000, 1001, 2000, 2001],
+        [1002, 1003, 2002, 2003],
+        [3000, 3001, 4000, 4001],
+        [3002, 3003, 4002, 4003],
+    ];
+    expect_that!(red, eq(rows.as_flattened()));
+}
+
+#[gtest]
 fn full_colour_samples_develop_without_a_filter() {
     let (w, h) = (4, 2);
     let image = Image {

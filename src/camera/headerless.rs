@@ -905,6 +905,34 @@ mod tests {
     }
 
     #[gtest]
+    fn a_filter_no_header_names_is_taken_to_start_on_red() {
+        // A Raspberry Pi dump of 10-bit samples whose filter order is not known: greens on the
+        // anti-diagonal.
+        let (w, h) = (64usize, 64usize);
+        let mut block = b"BRCM".to_vec();
+        block.resize(32768, 0);
+        block[160..164].copy_from_slice(&80u32.to_le_bytes());
+        for (at, v) in [(208, w), (210, h), (240, 1), (246, 10)] {
+            block[at..at + 2].copy_from_slice(&(v as u16).to_le_bytes());
+        }
+        for y in 0..h {
+            for x in (0..w).step_by(4) {
+                let high = |x: usize| match (y % 2, x % 2) {
+                    (0, 0) => 40 + x / 4,
+                    (1, 1) => 60 + y / 4,
+                    _ => 120 + x / 2 + y / 2,
+                };
+                block.extend((x..x + 4).map(|x| high(x) as u8));
+                block.push(0);
+            }
+        }
+        let file = [&[0xFF, 0xD8], &block[..]].concat();
+        let raw = decode_within(&file, usize::MAX).unwrap();
+        expect_that!((raw.width, raw.height), eq((w, h)));
+        expect_that!(raw.cfa, some(eq(Cfa::bayer([0, 1, 1, 2]))));
+    }
+
+    #[gtest]
     fn frames_fit_the_length_exactly() {
         let len = 3152 * 2340 * 10 / 8;
         for (w, h, stride, bits, packing) in candidates(len, usize::MAX, 0) {

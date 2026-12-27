@@ -1271,6 +1271,23 @@ mod tests {
                 expect_that!(got, near(want, 2e-3));
             }
         }
+        // Lighter than the curve goes is its top.
+        expect_that!(untone([1.2; 3]), each(near(1.0, 1e-3)));
+    }
+
+    #[gtest]
+    fn a_cell_a_twentieth_clipped_or_nearly_black_says_nothing() {
+        let mean = |light: f32, clipped, across: usize| {
+            let cells = Cells {
+                sums: vec![[light * across as f32, 0.0, 0.0]],
+                clipped: vec![clipped],
+            };
+            cells.means(1, across, 1, |c| c)[0]
+        };
+        expect_that!(mean(0.5, 0, 20), some(eq([0.5, 0.0, 0.0])));
+        expect_that!(mean(0.5, 1, 21), some(anything()));
+        expect_that!(mean(0.5, 1, 20), none());
+        expect_that!(mean(0.01, 0, 1), none());
     }
 
     #[gtest]
