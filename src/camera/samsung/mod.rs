@@ -28,12 +28,23 @@ fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
     Some((note, ifd))
 }
 
+/// The levels the note holds under `tag`, without the key added to them.
+pub(crate) fn unmasked(tiff: &Tiff, ifd0: &Ifd, tag: u16) -> Option<Vec<f64>> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    let key = note.get(&ifd, SAMSUNG_KEY).ok()??;
+    let levels = note.get(&ifd, tag).ok()??;
+    Some(
+        levels
+            .iter()
+            .zip(key)
+            .map(|(v, k)| (v - k).max(0.0))
+            .collect(),
+    )
+}
+
 /// Samsung's black per filter position, at the samples' depth.
 pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
-    let (note, ifd) = note(tiff, ifd0)?;
-    let key = four(note.get(&ifd, SAMSUNG_KEY).ok()??)?;
-    let black = four(note.get(&ifd, SAMSUNG_BLACK_LEVEL).ok()??)?;
-    Some(std::array::from_fn(|i| (black[i] - key[i]).max(0.0)))
+    four(unmasked(tiff, ifd0, SAMSUNG_BLACK_LEVEL)?)
 }
 
 /// The maker note's JPEG, 640 or 1616 pixels across where the other directories have only

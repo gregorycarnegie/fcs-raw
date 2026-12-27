@@ -39,6 +39,11 @@ Notable changes to fcs-raw, newest first, in the format of
   the edge of the picture, which tinted them.
 - Pentax PEF, Samsung NX1 and NX500, Epson R-D1, Kodak DCS 520 and 560 and Canon EOS D2000 files
   develop with their own black level. It was read as 0, which left a purple or grey veil.
+- Photos taken with the camera set to black and white develop in colour by the white balance
+  the file states, as most makers' do. Their preview is grey, which left them tinted or with
+  red and blue swapped.
+- Samsung NX300, NX300M, NX2000 and Galaxy NX files no longer come out green and purple: they
+  state another sensor's colour filter, which is now checked against the photo.
 - Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
   RGB. They were read as a mosaic and came out as noise.
 

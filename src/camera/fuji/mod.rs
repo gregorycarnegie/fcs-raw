@@ -6,7 +6,7 @@
 mod raf_lines;
 mod rafc;
 
-use crate::camera::{self, Image};
+use crate::camera::{self, Image, balance};
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result};
@@ -30,6 +30,9 @@ const RAF_BITS: u16 = 0xF003;
 const RAF_OFFSET: u16 = 0xF007;
 const RAF_LENGTH: u16 = 0xF008;
 const RAF_BLACK: u16 = 0xF00A;
+/// The gains of green, red and blue; and in older files' table, of green, red, green and blue.
+const RAF_BALANCE: u16 = 0xF00E;
+const OLD_BALANCE: u16 = 0x2FF0;
 
 const ORIENTATION: u16 = 274;
 
@@ -59,6 +62,15 @@ fn tags(table: &[u8]) -> Vec<(u16, &[u8])> {
         at += 4 + size;
     }
     out
+}
+
+/// The camera's neutral in an older file's table.
+fn old_balance(tags: &[(u16, &[u8])]) -> Option<[f32; 3]> {
+    let (_, v) = tags.iter().find(|(t, _)| *t == OLD_BALANCE)?;
+    let &[g, r, _, b, ..] = v.as_chunks::<2>().0 else {
+        return None;
+    };
+    balance::neutral([r, g, b].map(|v| u16::from_be_bytes(v).into()))
 }
 
 /// A tag holding two big-endian u16s.
@@ -101,7 +113,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         .and_then(|(off, len)| bytes.get(off..off.saturating_add(len).min(bytes.len())))
         .ok_or_else(bad)?;
     let previews: Vec<&[u8]> = preview.into_iter().collect();
-    let fitting = fit::Previews::new(&previews, &[], "Fujifilm");
+    let mut fitting = fit::Previews::new(&previews, &[], "Fujifilm");
+    fitting.as_shot = old_balance(&table);
     let orientation = preview.map_or(1, jpeg_orientation);
     if !matches!(raw.get(..2), Some(b"II" | b"MM")) {
         // The camera's name follows the magic and version.
@@ -161,6 +174,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             ))
         }
     };
+    if let Some([g, r, b, ..]) = tiff.get(&dir, RAF_BALANCE)?.as_deref() {
+        fitting.as_shot = balance::neutral([*r, *g, *b]);
+    }
     // The preview the raw is fitted to decodes alongside it.
     let (data, ()) = rayon::join(samples, || fitting.prefetch());
     let (data, partial) = data?;
@@ -705,6 +721,16 @@ pub(crate) mod tests {
         let cut = decode_within(&file[..file.len() - 40], 1 << 20).unwrap();
         expect_that!(cut.partial, eq(true));
         expect_that!(cut.data[..768], eq(&whole.data[..768]));
+    }
+
+    #[gtest]
+    fn an_older_table_gives_the_balance() {
+        let gains = [0, 100, 0, 200, 0, 100, 0, 50];
+        expect_that!(
+            old_balance(&[(XTRANS, &[1; 8]), (OLD_BALANCE, &gains)]),
+            some(eq([0.5, 1.0, 2.0]))
+        );
+        expect_that!(old_balance(&[(OLD_BALANCE, &gains[..6])]), none());
     }
 
     #[gtest]

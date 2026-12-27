@@ -7,7 +7,7 @@
 
 use crate::camera::canon::cr3_lines::Lines;
 use crate::camera::canon::cr3_wavelet::Level;
-use crate::camera::{self, Image};
+use crate::camera::{self, Image, balance};
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result, Shot};
@@ -539,6 +539,24 @@ fn metadata<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<Tiff<'a>> {
     Tiff::new(child(&meta[16..], kind)?)
 }
 
+/// The camera's neutral from the timed metadata's sample: records of a length, a kind and six
+/// bytes more, of which kind 8 holds more records, of a length, a tag and two bytes more, of
+/// which the maker note's is a TIFF.
+fn timed_balance(sample: &[u8]) -> Option<[f32; 3]> {
+    fn records(mut rest: &[u8], head: usize) -> impl Iterator<Item = (u16, &[u8])> {
+        std::iter::from_fn(move || {
+            let len = u32::from_le_bytes(*rest.first_chunk()?) as usize;
+            let record = rest.get(..len).filter(|r| r.len() >= head)?;
+            rest = &rest[len..];
+            Some((u16::from_le_bytes([record[4], record[5]]), &record[head..]))
+        })
+    }
+    let (_, notes) = records(sample, 12).find(|&(kind, _)| kind == 8)?;
+    let (_, note) = records(notes, 8).find(|&(tag, _)| tag == crate::tiff::tags::MAKER_NOTE)?;
+    let note = Tiff::new(note)?;
+    balance::canon(&note, &note.ifd(note.first_ifd).ok()?)
+}
+
 /// What the metadata boxes say of the shot.
 pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
     let (exif, main) = (metadata(bytes, b"CMT2")?, metadata(bytes, b"CMT1")?);
@@ -588,7 +606,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         .chain(preview(bytes))
         .filter(|s| s.starts_with(&[0xff, 0xd8]))
         .collect();
-    let previews = fit::Previews::new(&previews, &[], "Canon");
+    let mut previews = fit::Previews::new(&previews, &[], "Canon");
+    previews.as_shot = tracks.iter().find_map(|&(_, s)| timed_balance(s));
     // Every plane of every tile is coded apart: all decode in parallel, with the preview
     // the colour is fitted to. A pair of image rows first holds a row of each plane of each
     // tile, one after another.
@@ -1064,6 +1083,32 @@ pub(crate) mod tests {
         expect_that!(preview(&box_of(PREVIEW_UUID)), some(eq(&jpeg[..])));
         expect_that!(preview(&box_of(CANON_UUID)), none());
         expect_that!(preview(&cr3(0, 14)), none());
+    }
+
+    #[gtest]
+    fn the_timed_metadata_gives_the_balance() {
+        // A TIFF whose one directory holds ColorData of 582 shorts, its balance 25 in.
+        let mut note =
+            b"II*\0\x08\0\0\0\x01\0\x01\x40\x03\0\x46\x02\0\0\x1a\0\0\0\0\0\0\0".to_vec();
+        let mut data = [0u16; 582];
+        data[25..29].copy_from_slice(&[2048, 1024, 1024, 1280]);
+        note.extend(data.map(u16::to_le_bytes).as_flattened());
+        let record = |kind: u16, head: usize, body: &[u8]| {
+            let mut out = ((head + body.len()) as u32).to_le_bytes().to_vec();
+            out.extend(kind.to_le_bytes());
+            out.resize(head, 0);
+            out.extend(body);
+            out
+        };
+        let notes = [record(0x8769, 8, b"exif"), record(0x927c, 8, &note)].concat();
+        let sample = [record(1, 12, b"time"), record(8, 12, &notes)].concat();
+        expect_that!(timed_balance(&sample), some(eq([0.5, 1.0, 0.8])));
+        expect_that!(timed_balance(&sample[..sample.len() - 1]), none());
+        // A record too short for its own head ends them.
+        expect_that!(
+            timed_balance(&[&[4, 0, 0, 0][..], &sample].concat()),
+            none()
+        );
     }
 
     #[gtest]

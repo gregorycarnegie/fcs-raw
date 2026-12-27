@@ -36,17 +36,23 @@ fn camera_file(
 /// A CR2: "CR" at byte 8, and its fourth directory's lossless JPEG of 8x4 two-component
 /// samples, one slice 16 wide.
 fn cr2_file() -> Vec<u8> {
+    cr2_filtered(1)
+}
+
+/// [`cr2_file`] whose filter is `filter`.
+fn cr2_filtered(filter: u32) -> Vec<u8> {
     let samples: Vec<u16> = (0..64).map(|i| 1000 + i % 16 * 6).collect();
     let stream = crate::codecs::jpeg::tests::encode(&samples, 8, 2, 12, 1);
     let mut file = b"II*\0\x10\0\0\0CR\x02\0\0\0\0\0".to_vec();
     // Directories at 16, 34, 52 and 70, each pointing at the next; Make and data after.
-    file.extend(directory(&[(MAKE, 2, 6, 112)]));
+    file.extend(directory(&[(MAKE, 2, 6, 124)]));
     file.extend(directory(&[(IMAGE_WIDTH, 4, 1, 1)]));
     file.extend(directory(&[(IMAGE_WIDTH, 4, 1, 1)]));
     file.extend(directory(&[
         (COMPRESSION, 3, 1, OLD_JPEG),
-        (STRIP_OFFSETS, 4, 1, 118),
+        (STRIP_OFFSETS, 4, 1, 130),
         (STRIP_BYTE_COUNTS, 4, 1, stream.len() as u32),
+        (cr2::CR2_FILTER, 4, 1, filter),
     ]));
     for (next_at, next) in [(30, 34u32), (48, 52), (66, 70)] {
         file[next_at..next_at + 4].copy_from_slice(&next.to_le_bytes());
@@ -334,7 +340,7 @@ pub(crate) fn directory(entries: &[(u16, u16, u32, u32)]) -> Vec<u8> {
 
 /// A TIFF whose IFD0 points at an EXIF directory holding `note` (at byte 44) as its
 /// maker note.
-fn with_maker_note(note: &[u8]) -> Vec<u8> {
+pub(crate) fn with_maker_note(note: &[u8]) -> Vec<u8> {
     let mut file = b"II*\0\x08\0\0\0".to_vec();
     file.extend(directory(&[(EXIF_IFD, 4, 1, 26)]));
     file.extend(directory(&[(MAKER_NOTE, 7, note.len() as u32, 44)]));
@@ -605,6 +611,47 @@ fn panasonics_black_is_as_stated_above_its_formats_floor(#[case] format: u32, #[
     assert_that!(raw.active_area, eq((8, 0, 20, 4)));
     let levels = [126.0, 128.0, 128.0, 127.0].map(|v| v + floor);
     assert_that!(raw.black.levels, eq(&levels));
+}
+
+/// By its number, or from the samples, whose greens here are told on the other diagonal.
+#[rstest]
+#[case(1, [0, 1, 1, 2])]
+#[case(3, [1, 2, 0, 1])]
+#[case(2, [1, 0, 2, 1])]
+fn a_cr2_states_its_filter(#[case] filter: u32, #[case] want: [u8; 4]) {
+    let raw = decode_within(&cr2_filtered(filter), 1 << 20).unwrap();
+    assert_eq!(raw.cfa, Some(Cfa::bayer(want)));
+}
+
+/// Which gives way to the samples' own where the camera is known to state another's.
+#[rstest]
+#[case::trusted("SONY", "", [0, 1, 1, 2])]
+#[case::nikons("NIKON", "NIKON D90\0", [0, 1, 1, 2])]
+#[case::a_coolpix("NIKON", "COOLPIX P6000\0", [1, 0, 2, 1])]
+#[case::samsungs("SAMSUNG", "", [1, 0, 2, 1])]
+fn a_stated_filter_is_used(#[case] make: &str, #[case] model: &str, #[case] want: [u8; 4]) {
+    let file = camera_file(make, UNCOMPRESSED, (4, 4, 16), &[0; 32], |at| {
+        let entries = vec![
+            (MODEL, 2, model.len() as u32, at),
+            (CFA_REPEAT_PATTERN_DIM, 3, 2, 2 << 16 | 2),
+            (CFA_PATTERN, 1, 4, 0x0201_0100),
+        ];
+        (entries, model.as_bytes().to_vec())
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!(raw.cfa, Some(Cfa::bayer(want)));
+}
+
+#[rstest]
+#[case([0, 1, 1, 2], true)]
+#[case([2, 1, 1, 0], true)]
+#[case([1, 0, 2, 1], true)]
+#[case([1, 2, 0, 1], true)]
+#[case::greens_in_a_row([1, 1, 0, 2], false)]
+#[case::greens_in_a_column([0, 1, 2, 1], false)]
+#[case::no_blue([0, 1, 1, 0], false)]
+fn a_bayer_filters_greens_are_on_a_diagonal(#[case] cfa: [u8; 4], #[case] is: bool) {
+    assert_eq!(bayer(cfa), is.then_some(cfa));
 }
 
 #[gtest]

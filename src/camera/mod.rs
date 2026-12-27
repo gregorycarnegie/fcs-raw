@@ -4,6 +4,7 @@
 //! colour matrix.
 
 pub(crate) mod arri;
+mod balance;
 pub(crate) mod canon;
 mod finish;
 pub(crate) mod fuji;
@@ -132,7 +133,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         previews.extend(samsung::preview(&tiff, ifd0));
     }
     let thumbnails = thumbnails(&tiff, &ifds);
-    let previews = fit::Previews::new(&previews, &thumbnails, &make);
+    let mut previews = fit::Previews::new(&previews, &thumbnails, &make);
+    previews.as_shot = balance::as_shot(&tiff, &ifds);
     // The preview the colour is fitted to decodes alongside the raw.
     let (image, ()) = rayon::join(
         || {
@@ -498,14 +500,17 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         Some(_) if make.starts_with("NIKON") => nikon::interleaved(&data, w, h),
         _ => data,
     };
+    let stated = cfa_of(tiff, raw).or_else(|| exif_cfa(tiff, ifd0));
+    // Samsung's NX300, NX2000, NX3000 and mini and Nikon's Coolpix P6000 state another
+    // sensor's filter.
+    let doubtful =
+        make.eq_ignore_ascii_case("samsung") || text(tiff, ifd0, MODEL)?.starts_with("COOLPIX");
     let image = Image {
         width: w,
         height: h,
         data,
-        cfa: cfa_of(tiff, raw)
-            .or_else(|| exif_cfa(tiff, ifd0))
-            .map(Cfa::bayer),
-        hint: leaf::filter(tiff, ifd0),
+        cfa: stated.filter(|_| !doubtful).map(Cfa::bayer),
+        hint: leaf::filter(tiff, ifd0).or(stated),
         area,
         crop,
         black,
@@ -581,9 +586,7 @@ fn exif_cfa(tiff: &Tiff, ifd0: &Ifd) -> Option<[u8; 4]> {
 fn bayer(cfa: [u8; 4]) -> Option<[u8; 4]> {
     let mut sorted = cfa;
     sorted.sort_unstable();
-    (sorted == [0, 1, 1, 2] && cfa[0] != cfa[3])
-        .then_some(cfa)
-        .filter(|c| c[0] == c[3] || c[1] == c[2])
+    (sorted == [0, 1, 1, 2] && (cfa[0] == cfa[3] || cfa[1] == cfa[2])).then_some(cfa)
 }
 
 /// A filter written as letters, "RGGB" and the like, as colour indices.

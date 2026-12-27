@@ -68,7 +68,8 @@ dumps (CHDK, Raspberry Pi and others). Four-colour filters
 These files' colour is fitted to the preview inside them, held near a typical camera's
 matrix, which also serves files without a preview: the median of 169 DNGs' own, for Canon,
 Nikon, Sony, Fujifilm and Panasonic averaged with one from their sensors' measured
-sensitivities.
+sensitivities. A photo taken in black and white has a grey preview, so it is balanced by what
+the file states instead, or by its average where it states nothing.
 Hasselblad's own white balance and matrix are used where its files give them.
 Nikon High Efficiency NEFs (HE and HE*) open as the full-size JPEG the camera stores in
 them (8256x5504 on a Z8 or Z9), a finished 8-bit picture; their sensor data is not decoded
