@@ -177,8 +177,14 @@ fn word_of(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<u32> {
 }
 
 /// Black per filter position from the encrypted directory, where cameras up to about 2016 keep
-/// it (with `srf`'s cipher). That directory's offsets count from the start of the file.
+/// it.
 pub(crate) fn private_black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
+    four(private(tiff, ifd0, &[SONY_BLACK_LEVEL, SR2_BLACK_LEVEL])?.1)
+}
+
+/// The first of `tags` in the encrypted directory (with `srf`'s cipher), and its four shorts.
+/// That directory's offsets count from the start of the file.
+pub(crate) fn private(tiff: &Tiff, ifd0: &Ifd, tags: &[u16]) -> Option<(u16, Vec<f64>)> {
     let private = tiff
         .ifd(word_of(tiff, ifd0, DNG_PRIVATE_DATA)? as usize)
         .ok()?;
@@ -192,13 +198,13 @@ pub(crate) fn private_black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
         first_ifd: 0,
     };
     let ifd = inner.ifd(0).ok()?;
-    let black = [SONY_BLACK_LEVEL, SR2_BLACK_LEVEL]
-        .into_iter()
-        .find_map(|tag| ifd.find(tag))
-        .filter(|e| (e.kind, e.count) == (3, 4))?;
-    let at = (inner.u32_at(black.field)? as usize).checked_sub(start)?;
+    let (tag, entry) = tags
+        .iter()
+        .find_map(|&tag| Some((tag, ifd.find(tag)?)))
+        .filter(|(_, e)| matches!((e.kind, e.count), (3 | 8, 4)))?;
+    let at = (inner.u32_at(entry.field)? as usize).checked_sub(start)?;
     let levels = reads::words(&bytes, at, 2, 4, tiff.little)?;
-    four(levels.into_iter().map(f64::from).collect())
+    Some((tag, levels.into_iter().map(f64::from).collect()))
 }
 
 /// Sony's DSLR-A100: its SubIFDs tag points at the column-scanned samples themselves, and

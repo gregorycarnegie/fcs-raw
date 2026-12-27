@@ -1,15 +1,18 @@
 //! Canon's TIFF-based raws: CR2, and the EOS-1D and 1Ds's TIF.
 
 use crate::camera::ycc::ycc_rgb;
-use crate::camera::{Image, maker_note_ifd, masked_black, strips};
+use crate::camera::{Image, maker_note_ifd, masked_black, shifted, strips};
 use crate::codecs::jpeg::{self, lossless_frame};
 use crate::geometry;
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
-use crate::{Error, Result};
+use crate::{Cfa, Error, Result};
 use rayon::prelude::*;
 
 pub(crate) const CR2_SLICES: u16 = 50752;
+/// The filter at the sensor's corner: 1 RGGB, 3 GBRG (measured on 102 files); any other is left
+/// to the preview.
+pub(crate) const CR2_FILTER: u16 = 0xc5e0;
 pub(crate) const CANON_SENSOR_INFO: u16 = 0x00e0;
 /// Where the EOS-1D and 1Ds TIF keep their lossless JPEG, in the maker note.
 pub(crate) const CANON_RAW_DATA: u16 = 0x0081;
@@ -26,7 +29,20 @@ pub(crate) fn image(tiff: &Tiff, chain: &[Ifd], max_pixels: usize) -> Result<Ima
     }
     let stream = strips(tiff, raw)?;
     let slices = tiff.get(raw, CR2_SLICES)?.unwrap_or_default();
-    lossless(tiff, &chain[0], &stream, &slices, max_pixels)
+    let image = lossless(tiff, &chain[0], &stream, &slices, max_pixels)?;
+    let filter = match tiff.uint(raw, CR2_FILTER) {
+        Ok(1) => [0, 1, 1, 2],
+        Ok(3) => [1, 2, 0, 1],
+        _ => return Ok(image),
+    };
+    // Three samples a pixel (sRAW) have no filter.
+    if image.data.len() != image.width * image.height {
+        return Ok(image);
+    }
+    Ok(Image {
+        cfa: Some(Cfa::bayer(shifted(filter, image.area.0, image.area.1))),
+        ..image
+    })
 }
 
 /// The EOS-1D and 1Ds write TIF: the maker note points at a lossless JPEG whose rows are
