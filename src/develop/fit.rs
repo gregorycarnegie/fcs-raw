@@ -108,7 +108,7 @@ pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
 /// White balance for a file without a usable preview: by the camera's neutral `as_shot`, or
 /// else (or for full colour, which may be balanced already) the grey world, balanced so the
-/// image's mean is grey; then `prior`.
+/// image's mean is grey; then `prior`, but for full colour, taken as sRGB (Kodak's YCbCr dumps).
 pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
@@ -125,7 +125,11 @@ pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Op
     }
     let neutral = sum.map(|s| (s / top) as f32);
     Some(Fitted {
-        xyz_to_cam: color::xyz_to_cam_for(prior)?,
+        xyz_to_cam: color::xyz_to_cam_for(if raw.cpp == 3 {
+            &color::IDENTITY
+        } else {
+            prior
+        })?,
         neutral,
         exposure: 0.0,
     })
@@ -361,7 +365,7 @@ fn preview_cells(
     p: &Rgb8,
     (ax, ay, aw, ah): Area,
     (gx, gy): (usize, usize),
-    untone: &(impl Fn(f32) -> f32 + Sync),
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
 ) -> Vec<Option<[f32; 3]>> {
     let linear = linear();
     (0..gy)
@@ -423,7 +427,7 @@ impl Cells {
         gx: usize,
         across: usize,
         down: usize,
-        untone: impl Fn(f32) -> f32,
+        untone: impl Fn([f32; 3]) -> [f32; 3],
     ) -> Vec<Option<[f32; 3]>> {
         self.make(gx);
         let cells = self.sums.into_iter().zip(self.clipped).enumerate();
@@ -431,7 +435,7 @@ impl Cells {
             .map(|(i, (sum, clipped))| {
                 let n = (((i + 1) * across / gx - i * across / gx) * down).max(1);
                 let mean = sum.map(|s| s / n as f32);
-                (clipped * 20 < n && mean.iter().sum::<f32>() > 0.01).then(|| mean.map(&untone))
+                (clipped * 20 < n && mean.iter().sum::<f32>() > 0.01).then(|| untone(mean))
             })
             .collect()
     }
@@ -445,11 +449,12 @@ fn srgb_decode(v: f32) -> f32 {
     }
 }
 
-/// The inverse of the tone curve through `points`, channel by channel.
-fn inverse_tone(points: &[[f32; 2]]) -> impl Fn(f32) -> f32 + use<> {
+/// The inverse, on linear sRGB, of what developing does with the tone curve through `points`: it
+/// is [`color::rgb_tone`]'s, in ProPhoto. Undone channel by channel, a blue sky turns purple.
+fn inverse_tone(points: &[[f32; 2]]) -> impl Fn([f32; 3]) -> [f32; 3] + use<> {
     let table = color::tone_table(points);
     let n = table.len() - 1;
-    move |y: f32| {
+    let undone = move |y: f32| {
         let i = table.partition_point(|&t| t < y).clamp(1, n);
         let (a, b) = (table[i - 1], table[i]);
         let f = if b > a {
@@ -458,6 +463,18 @@ fn inverse_tone(points: &[[f32; 2]]) -> impl Fn(f32) -> f32 + use<> {
             0.0
         };
         (i as f32 - 1.0 + f) / n as f32
+    };
+    let into = color::prophoto_from_srgb();
+    let back = color::inverse(&into).unwrap_or(color::IDENTITY);
+    move |rgb| {
+        let toned = color::apply(&into, rgb);
+        let (lo, hi) = toned
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        let (from, to) = (undone(lo), undone(hi));
+        // Every channel keeps its place between the least and the most.
+        let slope = (to - from) / (hi - lo).max(f32::MIN_POSITIVE);
+        color::apply(&back, toned.map(|v| from + slope * (v - lo)))
     }
 }
 
@@ -493,7 +510,7 @@ impl Seen {
     }
 }
 
-fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) -> Seen {
+fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync)) -> Seen {
     let bars = trim_bars(preview);
     Seen::new((bars.2, bars.3), landscape, |grid| {
         preview_cells(preview, bars, grid, untone)
@@ -502,7 +519,11 @@ fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) 
 
 /// [`seen`] of a preview JPEG. A large one is averaged a few rows at a time as they decode, while
 /// they are in the cache: its pixels are never all in memory.
-fn seen_jpeg(jpeg: &[u8], landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) -> Option<Seen> {
+fn seen_jpeg(
+    jpeg: &[u8],
+    landscape: bool,
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
+) -> Option<Seen> {
     seen_in_bands(jpeg, landscape, untone)
         .or_else(|| Some(seen(&decode_preview(jpeg)?, landscape, untone)))
 }
@@ -511,7 +532,7 @@ fn seen_jpeg(jpeg: &[u8], landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)
 fn seen_in_bands(
     jpeg: &[u8],
     landscape: bool,
-    untone: &(impl Fn(f32) -> f32 + Sync),
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
 ) -> Option<Seen> {
     /// A row of cells, and whether the edges the band has are dark: left, right, top, bottom.
     #[derive(Default)]
@@ -674,15 +695,18 @@ fn prior_of(make: &str) -> &'static Matrix {
     known.map_or(&PRIOR, |(_, matrix)| matrix)
 }
 
-/// How many stops a fitted neutral may be from the one the camera states. Of 1,250 files that
+/// How many times a fitted neutral may be the one the camera states. Of 1,250 files that
 /// state one, all but seven came within half a stop: a DiMAGE 5 whose own preview is green, the
 /// P20+'s four with a wrong filter, and two damaged files.
-const APART: f32 = 0.6;
+const APART: f32 = 1.5;
 
 /// Whether two neutrals are the same white, near enough.
 fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
-    let stops = |c: usize| (a[c] * b[1] / (a[1] * b[c])).log2().abs();
-    stops(0) < APART && stops(2) < APART
+    let near = |c: usize| {
+        let times = a[c] * b[1] / (a[1] * b[c]);
+        times.max(1.0 / times) < APART
+    };
+    near(0) && near(2)
 }
 
 /// How hard the fit leans on its prior, against the camera data's own energy, as few scenes
@@ -1031,6 +1055,13 @@ mod tests {
     }
 
     #[gtest]
+    fn a_neutral_just_apart_is_not_alike() {
+        for far in [[APART, 1.0, 1.0], [1.0, 1.0, APART]] {
+            expect_that!(alike(far, [1.0; 3]), eq(false));
+        }
+    }
+
+    #[gtest]
     fn a_fit_far_from_the_cameras_own_neutral_is_refused() {
         let raw = mosaic(384, 256, scene);
         let shown = [render(&raw, scene, &CAMERA, 0)];
@@ -1227,9 +1258,18 @@ mod tests {
         let points = [[0.0, 0.0], [0.25, 0.5], [1.0, 1.0]];
         let table = color::tone_table(&points);
         let untone = inverse_tone(&points);
-        for x in [0.05f32, 0.25, 0.6, 0.9] {
-            let y = table[(x * (table.len() - 1) as f32) as usize];
-            expect_that!(untone(y), near(x, 2e-3));
+        let into = color::prophoto_from_srgb();
+        let back = color::inverse(&into).unwrap();
+        for rgb in [
+            [0.05, 0.05, 0.05],
+            [0.6, 0.6, 0.6],
+            [0.2, 0.3, 0.6],
+            [0.5, 0.1, 0.3],
+        ] {
+            let toned = color::rgb_tone(&table, color::apply(&into, rgb));
+            for (got, want) in untone(color::apply(&back, toned)).into_iter().zip(rgb) {
+                expect_that!(got, near(want, 2e-3));
+            }
         }
     }
 
@@ -1264,6 +1304,13 @@ mod tests {
         let fitted = unseen(&full, &PRIOR, shot).unwrap();
         expect_that!(fitted.neutral[0], near(0.5, 1e-3));
         expect_that!(fitted.neutral[2], near(0.25, 1e-3));
+        let identity = color::IDENTITY;
+        for (got, want) in matrix(&fitted).iter().zip(&identity) {
+            expect_that!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-2),
+                eq(true)
+            );
+        }
     }
 
     #[gtest]
