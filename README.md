@@ -163,14 +163,14 @@ calls them, apart from the code around them, because Verus checks those files.
 
 `cargo run --release --example compare -- <files>` times decode plus develop, best of
 five, against rawler 0.8. Medians of four runs on one Windows x86-64 machine, December 2026,
-built with `-C target-cpu=x86-64-v3` (fcs-raw took about 10 to 30% longer in a default build):
+built with `-C target-cpu=x86-64-v3` (fcs-raw took up to 30% longer in a default build):
 
 | File | fcs-raw | rawler, all threads | rawler, 1 thread |
 |---|---|---|---|
-| Fujifilm GFX 50R, 51 MP Bayer DNG | 90 ms | 674 ms | 2770 ms |
-| Nikon D810, 36 MP NEF | 38 ms | 715 ms | 1968 ms |
-| Canon EOS 7D, 19 MP Bayer DNG | 16 ms | 310 ms | 1058 ms |
-| Lossy linear DNG, 4.4 MP | 17 ms | 69 ms | 143 ms |
+| Fujifilm GFX 50R, 51 MP Bayer DNG | 98 ms | 700 ms | 2774 ms |
+| Nikon D810, 36 MP NEF | 46 ms | 670 ms | 1968 ms |
+| Canon EOS 7D, 19 MP Bayer DNG | 19 ms | 317 ms | 1052 ms |
+| Lossy linear DNG, 4.4 MP | 17 ms | 74 ms | 143 ms |
 | 8-bit lossless linear DNG, 11 MP | 18 ms | fails | fails |
 
 Against LibRaw 0.22.3, in default builds, as how many times faster fcs-raw is (the geometric
@@ -178,23 +178,23 @@ mean of each format's files):
 
 | Format | Files | Decode + develop, all cores | Decode + develop, 1 thread | Decode, all cores | Decode, 1 thread |
 |---|---|---|---|---|---|
-| IIQ | 4 | 27.8x | 2.28x | 16.1x | 1.57x |
-| NEF | 5 | 22.8x | 1.97x | 20.8x | 2.19x |
-| RW2 | 6 | 21.5x | 2.25x | 11.5x | 2.37x |
-| 3FR | 2 | 19.1x | 1.86x | 14.3x | 1.85x |
-| PEF | 4 | 16.8x | 1.64x | 12.9x | 1.65x |
-| CR2 | 6 | 15.1x | 1.69x | 10.6x | 1.50x |
-| ARW | 6 | 14.6x | 1.72x | 6.6x | 1.30x |
-| DNG | 6 | 14.5x | 1.26x | 9.9x | 1.64x |
-| SRW | 4 | 14.2x | 1.82x | 7.5x | 1.88x |
-| RAF | 6 | 10.9x | 1.50x | 3.2x | 1.01x |
-| ORF | 4 | 10.6x | 2.03x | 7.0x | 2.25x |
-| CR3 | 6 | 9.6x | 1.45x | 2.2x | 0.97x |
-| **All** | **59** | **15.3x** | **1.73x** | **8.1x** | **1.58x** |
+| IIQ | 4 | 25.0x | 2.08x | 18.1x | 1.58x |
+| NEF | 5 | 20.4x | 1.80x | 20.5x | 2.17x |
+| RW2 | 6 | 18.9x | 2.02x | 11.6x | 2.37x |
+| 3FR | 2 | 17.5x | 1.73x | 14.3x | 1.87x |
+| PEF | 4 | 15.7x | 1.52x | 13.5x | 1.68x |
+| CR2 | 6 | 13.8x | 1.58x | 10.3x | 1.50x |
+| DNG | 6 | 13.1x | 1.16x | 9.8x | 1.68x |
+| SRW | 4 | 12.8x | 1.66x | 7.3x | 1.90x |
+| ARW | 6 | 12.8x | 1.55x | 6.4x | 1.33x |
+| RAF | 6 | 10.4x | 1.43x | 2.9x | 0.90x |
+| ORF | 4 | 10.0x | 1.89x | 7.0x | 2.27x |
+| CR3 | 6 | 9.0x | 1.35x | 2.2x | 0.98x |
+| **All** | **59** | **13.9x** | **1.60x** | **8.0x** | **1.57x** |
 
-On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 9 of the 59
-faster: five of the six CR3s, by up to 14%, and three uncompressed X-Trans RAFs and a DJI
-DNG, by 2.4 to 6 times. fcs-raw's decode of a file that is not a DNG includes fitting its
+On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 8 of the 59
+faster: four of the six CR3s, by up to 12%, and three uncompressed X-Trans RAFs and a DJI
+DNG, by 2.9 to 7.8 times. fcs-raw's decode of a file that is not a DNG includes fitting its
 colour to the embedded JPEG, which LibRaw has no need of. Decode and develop
 together, LibRaw is faster on 4 on one thread.
 
