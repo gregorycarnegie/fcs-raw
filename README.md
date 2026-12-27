@@ -54,8 +54,8 @@ opcodes marked optional are skipped, as the DNG specification allows. JPEG XL ti
 floating-point samples are refused too.
 
 Camera makers' formats, each read from its own container and coding: Canon CR2, CR3 and
-CRW; Nikon NEF and NRW; Sony ARW (ARW6 "Compressed RAW 2" included), SR2, ARQ and the
-F828's encrypted SRF; Fujifilm RAF, compressed or not, Bayer, X-Trans and SuperCCD (the
+CRW; Nikon NEF (small RAW included) and NRW; Sony ARW (ARW6 "Compressed RAW 2" included),
+SR2, ARQ and the F828's encrypted SRF; Fujifilm RAF, compressed or not, Bayer, X-Trans and SuperCCD (the
 F700's second photodiodes extend its highlights, which LibRaw drops); Panasonic RW2 and
 Leica RWL; Olympus and OM System ORF and ORI; Pentax PEF; Samsung SRW; Minolta MRW and MDC; Phase One
 and Leaf IIQ (L, S, Sv2 and format 8) and MOS; Hasselblad 3FR and FFF; Kodak DCR and KDC
@@ -227,7 +227,8 @@ and Sony's SRF (`src/camera/sony/srf.rs`) are written from `kodak_radc_load_raw`
 <https://www.dechifro.org/dcraw/>), whose terms restrict only its Foveon code and leave the
 rest "free for all uses"; both give the same samples as those functions.
 Panasonic's RW2 format 8 and Phase One's IIQ Sv2 and
-format 8 were worked out from LibRaw's decoded output alone. LibRaw, rawloader and rawler
+format 8 were worked out from LibRaw's decoded output alone, and Nikon's small RAW from its
+files and rawler's decoded output. LibRaw, rawloader and rawler
 (all LGPL) are consulted for facts about file formats, never copied, and no camera tables
 are taken from them. rawler is a dev-dependency used
 only as a test oracle; the library never links it.

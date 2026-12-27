@@ -14,7 +14,10 @@ mod lines;
 use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::huffman::Huffman;
-use crate::camera::{Image, NIKON, four, maker_note_ifd, note_preview, strips, unpack_guess};
+use crate::camera::ycc::ycc_rgb;
+use crate::camera::{
+    Image, NIKON, Packing, four, maker_note_ifd, note_preview, strips, unpack_as, unpack_guess,
+};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Raw, Result, rendered};
@@ -28,6 +31,10 @@ pub(crate) const NIKON_OLD_HEADER: u16 = 0x8c;
 pub(crate) const NIKON_OLD_HEADER_AT: usize = 2110;
 
 pub(crate) const NIKON_BLACK_LEVEL: u16 = 0x003d;
+
+/// The maker note's NEFCompression, and its value for a small raw (sNEF).
+pub(crate) const NIKON_NEF_COMPRESSION: u16 = 0x0093;
+pub(crate) const SMALL_RAW: u32 = 8;
 
 /// The maker note's directory for its own preview.
 const NIKON_PREVIEW_IFD: u16 = 0x0011;
@@ -355,6 +362,48 @@ pub(crate) fn samples(
         // Without the header Nikon's 34713 holds plain packed samples.
         _ => Ok((unpack_guess(&data, w, h, bits, make)?, false)),
     }
+}
+
+/// Whether a file is a small raw (sNEF), which its directories describe as a 12-bit mosaic.
+pub(crate) fn is_small(tiff: &Tiff, ifd0: &Ifd) -> bool {
+    note(tiff, ifd0)
+        .is_some_and(|(note, ifd)| note.uint(&ifd, NIKON_NEF_COMPRESSION).ok() == Some(SMALL_RAW))
+}
+
+/// A small raw's `w`x`h` pixels as linear RGB. Each two hold their lumas, then the Cb and Cr
+/// they share, 12 bits each: JPEG's YCbCr of white-balanced colour in sRGB's encoding, black
+/// at 0 (measured on a D4S and a D810).
+pub(crate) fn small(data: &[u8], w: usize, h: usize, make: &str) -> Result<Vec<u16>> {
+    if !w.is_multiple_of(2) {
+        return Err(Error::Unsupported(format!(
+            "{make} small RAW of odd width {w} is not supported"
+        )));
+    }
+    // Luma in eighths of a step, and chroma as `ycc_rgb` takes it: centred on 16384, halved.
+    let mut mcus = unpack_as(data, w * 2, h, 12, Packing::Lsb, w * 3, make)?;
+    mcus.par_chunks_exact_mut(4).for_each(|mcu| {
+        mcu[0] *= 8;
+        mcu[1] *= 8;
+        mcu[2] = mcu[2] * 4 + 8192;
+        mcu[3] = mcu[3] * 4 + 8192;
+    });
+    let mut rgb = ycc_rgb(&mcus, w / 2, h, 2).0;
+    // Four times the light keeps the shadows' steps apart in 16 bits. What passes 65535 so is
+    // clipped: the brightest sample of the two files reaches 14092.
+    let linear: Vec<u16> = (0..=u16::MAX)
+        .map(|v| {
+            let v = f32::from(v) / (4095.0 * 8.0);
+            let light = if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            };
+            (light * 4.0 * 65535.0).round() as u16 // saturates
+        })
+        .collect();
+    rgb.par_iter_mut()
+        .for_each(|v| *v = linear[usize::from(*v)]);
+    Ok(rgb)
 }
 
 #[cfg(test)]
