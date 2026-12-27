@@ -15,6 +15,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Changed
 
+- Bayer files develop with a better demosaic: edges keep their colour, with less zipper pattern
+  and coloured noise. Developing takes about a quarter longer.
 - Samsung SRW, Canon CR3 and Nikon NEF files and uncompressed 10-, 12- and 14-bit samples
   decode faster, and every camera format's colour is fitted faster. SRW, CR3 and NEF colour is
   now fitted to a smaller preview in the file, which changes it slightly; the raw samples are
