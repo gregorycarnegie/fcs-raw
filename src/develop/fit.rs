@@ -92,8 +92,9 @@ impl<'a> Previews<'a> {
 /// A raw's cells by the 2x2 filter it was read with and the area they cover.
 pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
-/// White balance by the grey world, for a file without a usable preview: the camera's
-/// channels are taken as sRGB, balanced so the image's mean is grey.
+/// White balance by the grey world, for a file without a usable preview: balanced so the
+/// image's mean is grey, then [`PRIOR`]. Full-colour samples, which it does not describe, are
+/// taken as sRGB.
 pub(crate) fn grey_world(raw: &Raw) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
@@ -107,7 +108,11 @@ pub(crate) fn grey_world(raw: &Raw) -> Option<Fitted> {
     }
     let neutral = sum.map(|s| (s / top) as f32);
     Some(Fitted {
-        xyz_to_cam: color::xyz_to_cam_for(&color::IDENTITY)?,
+        xyz_to_cam: color::xyz_to_cam_for(if raw.cpp == 3 {
+            &color::IDENTITY
+        } else {
+            &PRIOR
+        })?,
         neutral,
         exposure: 0.0,
     })
@@ -590,13 +595,20 @@ const PRIOR: Matrix = [
     [0.011, -0.562, 1.551],
 ];
 
-/// How hard the fit leans on [`PRIOR`], against the camera data's own energy.
-const LEAN: f64 = 0.05;
+/// How hard the fit leans on [`PRIOR`], against the camera data's own energy, as few scenes
+/// hold enough colours to pin a matrix down. Of 1331 raw.pixls.us files, 0.1 brings 338 closer
+/// to their cameras' published matrices than 0.05 did and 93 further away; more still draws
+/// old CCD cameras, least like the prior, off their own colour.
+const LEAN: f64 = 0.1;
+
+/// The most it leans while judging how well a filter or a turn fits: harder, and wrong
+/// filters begin to win (the DC120's, the P20+'s).
+const LEAN_JUDGING: f64 = 0.05;
 
 /// The same for full-colour samples (Canon's sRAW), which are not camera RGB the prior
 /// describes, and whose chroma scale varies by camera: leaning harder held their colour
 /// down to the prior's saturation (measured on 16 cameras' sRAW).
-const LEAN_FULL_COLOUR: f64 = LEAN / 500.0;
+const LEAN_FULL_COLOUR: f64 = 1e-4;
 
 /// The 3x3 system `a x = b`, in f64.
 fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
@@ -620,12 +632,12 @@ fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
 /// The matrix taking camera to target, in two steps: white-balance gains through
 /// [`PRIOR`], which a grey scene still pins down; then every coefficient, leaning on the
 /// balanced prior by [`LEAN`]. Fitted again without the fifth of cells it fits worst
-/// (edges, misregistration); returned with its relative residual.
+/// (edges, misregistration); returned with the relative residual of the fit that judges.
 fn solve(pairs: &[([f32; 3], [f32; 3])], lean: f64) -> Option<(Matrix, f32)> {
     if pairs.len() < 40 {
         return None;
     }
-    let once = |pairs: &[&([f32; 3], [f32; 3])]| -> Option<Matrix> {
+    let once = |pairs: &[&([f32; 3], [f32; 3])], lean: f64| -> Option<Matrix> {
         // Gains g: target_k = sum_c PRIOR[k][c] g_c r_c.
         let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
         for (r, t) in pairs {
@@ -666,20 +678,21 @@ fn solve(pairs: &[([f32; 3], [f32; 3])], lean: f64) -> Option<(Matrix, f32)> {
         (0..3).map(|k| (o[k] - t[k]).powi(2)).sum::<f32>()
     };
     let all: Vec<_> = pairs.iter().collect();
-    let first = once(&all)?;
+    let judging = lean.min(LEAN_JUDGING);
+    let first = once(&all, judging)?;
     let mut ranked: Vec<_> = pairs.iter().map(|p| (err(&first, p), p)).collect();
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
     let kept: Vec<_> = ranked[..ranked.len() * 4 / 5]
         .iter()
         .map(|&(_, p)| p)
         .collect();
-    let m = once(&kept)?;
+    let m = once(&kept, judging)?;
     let energy: f32 = kept
         .iter()
         .map(|(_, t)| t.iter().map(|v| v * v).sum::<f32>())
         .sum();
     let residual: f32 = kept.iter().map(|p| err(&m, p)).sum();
-    Some((m, residual / energy.max(1e-9)))
+    Some((once(&kept, lean)?, residual / energy.max(1e-9)))
 }
 
 /// The matrix taking camera colour to linear sRGB, as [`Raw`] holds colour: the camera's
@@ -865,7 +878,7 @@ mod tests {
         let _ = residual;
         for (row, want) in m.iter().zip(CAMERA) {
             for (got, want) in row.iter().zip(want) {
-                assert_that!(*got, near(want, 0.2));
+                assert_that!(*got, near(want, 0.25));
             }
         }
     }
@@ -987,5 +1000,53 @@ mod tests {
             fitted.neutral,
             elements_are![near(0.5, 1e-3), near(1.0, 1e-3), near(0.25, 1e-3)]
         );
+        let matrix = |f: &Fitted| color::srgb_from_camera(Some(&f.xyz_to_cam));
+        for (got, want) in matrix(&fitted).iter().flatten().zip(PRIOR.iter().flatten()) {
+            expect_that!(*got, near(*want, 1e-2));
+        }
+        // Full colour is not the camera RGB the prior describes.
+        let full = Raw {
+            cpp: 3,
+            cfa: None,
+            data: [200, 400, 100].repeat(raw.width * raw.height),
+            black: Black {
+                levels: vec![0.0; 3],
+                ..raw.black
+            },
+            ..raw
+        };
+        let fitted = grey_world(&full).unwrap();
+        for (got, want) in matrix(&fitted)
+            .iter()
+            .flatten()
+            .zip(color::IDENTITY.iter().flatten())
+        {
+            expect_that!(*got, near(*want, 1e-2));
+        }
+    }
+
+    #[gtest]
+    fn leaning_harder_moves_the_matrix_but_not_the_judgement() {
+        let pairs: Vec<_> = (0..GRID.1)
+            .flat_map(|j| (0..GRID.0).map(move |i| scene(i, j)))
+            .map(|c| (c, color::apply(&CAMERA, c)))
+            .collect();
+        let off = |m: &Matrix| -> f32 {
+            let balanced = color::srgb_from_camera(color::xyz_to_cam_for(m).as_ref());
+            let entries = balanced.iter().flatten().zip(PRIOR.iter().flatten());
+            entries.map(|(a, b)| (a - b).abs()).sum()
+        };
+        let (free, judged) = solve(&pairs, LEAN_JUDGING).unwrap();
+        let (held, judged_too) = solve(&pairs, 10.0).unwrap();
+        expect_that!(judged_too, eq(judged));
+        // Nor does brightness.
+        let bright: Vec<_> = pairs
+            .iter()
+            .map(|(c, t)| (c.map(|v| v * 2.0), t.map(|v| v * 2.0)))
+            .collect();
+        let (_, judged_bright) = solve(&bright, LEAN_JUDGING).unwrap();
+        expect_that!(judged, gt(0.0));
+        expect_that!(judged_bright / judged, near(1.0, 1e-3));
+        expect_that!(off(&held), lt(off(&free) / 2.0));
     }
 }

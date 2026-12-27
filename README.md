@@ -65,6 +65,9 @@ GPR; Light's L16 (LRI, its first camera module in its own daylight calibration; 
 from a sample file, its colour experimental); and headerless sensor
 dumps (CHDK, Raspberry Pi and others). Four-colour filters
 (CMYG, and Sony's red, green, blue and emerald) are developed to RGB before the colour fit.
+These files' colour is fitted to the preview inside them, held near a typical camera's
+matrix (the median of 169 DNGs' own), which also serves files without a preview.
+Hasselblad's own white balance and matrix are used where its files give them.
 Nikon High Efficiency NEFs (HE and HE*) open as the full-size JPEG the camera stores in
 them (8256x5504 on a Z8 or Z9), a finished 8-bit picture; their sensor data is not decoded
 (see the patent note below).

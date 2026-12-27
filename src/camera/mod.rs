@@ -32,6 +32,7 @@ pub(crate) use packing::{
 };
 
 use crate::develop::{DEFAULT_TONE_CURVE, cmyg, fit};
+use crate::dng::colour::{AS_SHOT_NEUTRAL, colour};
 use crate::dng::{self, Layout};
 use crate::geometry::{self, Rect};
 use crate::tiff::tags::*;
@@ -146,7 +147,14 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         || previews.prefetch(),
     );
     let (image, partial) = image?;
-    let raw = finish_fitted(image, &previews, orientation);
+    let mut raw = finish_fitted(image, &previews, orientation);
+    // Hasselblad's files give their colour in DNG's tags; the preview still sets the exposure.
+    if ifd0.has(AS_SHOT_NEUTRAL)
+        && let Ok((matrix, neutral, _)) = colour(&tiff, ifd0)
+    {
+        raw.neutral = neutral;
+        raw.xyz_to_cam = matrix.or(raw.xyz_to_cam);
+    }
     Ok(Raw { partial, ..raw })
 }
 

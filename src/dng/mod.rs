@@ -1,7 +1,7 @@
 //! DNG files (Adobe DNG specification 1.7): the full-resolution image's samples and the
 //! tags needed to develop them. Every read and size is checked: the file is untrusted.
 
-mod colour;
+pub(crate) mod colour;
 mod layout;
 pub(crate) mod opcodes;
 mod superccd;
