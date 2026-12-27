@@ -282,7 +282,9 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         let limit = max_pixels.saturating_sub(w.saturating_mul(8));
         return Err(Error::size(&format!("{make} RAW"), w, h, limit));
     }
+    let compression = tiff.uint_or(raw, COMPRESSION, UNCOMPRESSED)?;
     let ycc = tiff.uint_or(raw, PHOTOMETRIC, 0)? == YCBCR;
+    let small = compression == NIKON && nikon::is_small(tiff, &ifds[0]);
     // A four-colour (CMYG) filter, and how many colours it repeats across.
     let complementary = match tiff.bytes_of(raw, CFA_PATTERN)? {
         Some(p) if !ycc && p.iter().any(|&c| c > 2) => {
@@ -294,7 +296,6 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         _ => None,
     };
     let bits = tiff.uint_or(raw, BITS_PER_SAMPLE, 16)?;
-    let compression = tiff.uint_or(raw, COMPRESSION, UNCOMPRESSED)?;
     let mut pedestal = 0.0; // added to the black level, for samples lifted off zero
     let mut curve_top = None; // the white of samples mapped through a curve
     let mut unit = 1.0; // the samples' scale against the levels the tags give
@@ -352,6 +353,7 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
                 )?,
             }
         }
+        NIKON if small => nikon::small(&strips(tiff, raw)?, w, h, make)?,
         NIKON => {
             let samples;
             (samples, partial) = nikon::samples(tiff, &ifds[0], raw, w, h, bits, make)?;
@@ -458,7 +460,8 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         .into_iter()
         .find_map(|ifd| four(tiff.get(ifd, SONY_BLACK_LEVEL).ok()??))
         .or_else(|| four(tiff.get(raw, BLACK_LEVEL).ok()??))
-        .or_else(|| nikon::black(tiff, ifd0, bits))
+        // The sensor's, which the camera has taken off a small raw.
+        .or_else(|| nikon::black(tiff, ifd0, bits).filter(|_| !small))
         .or_else(|| olympus::black(tiff, ifd0))
         .map(|b| b.map(|v| (v + pedestal) * unit))
         // Sony's YCbCr keeps the sensor's black, given at 14 bits, as a luma pedestal at

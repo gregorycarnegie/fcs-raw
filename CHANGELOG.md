@@ -22,6 +22,11 @@ Notable changes to fcs-raw, newest first, in the format of
   now fitted to a smaller preview in the file, which changes it slightly; the raw samples are
   the same.
 
+### Fixed
+
+- Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
+  RGB. They were read as a mosaic and came out as noise.
+
 ## [0.1.0] - 2026-12-25
 
 First release.
