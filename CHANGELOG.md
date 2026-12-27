@@ -23,6 +23,8 @@ Notable changes to fcs-raw, newest first, in the format of
   decode faster, and every camera format's colour is fitted faster. SRW, CR3 and NEF colour is
   now fitted to a smaller preview in the file, which changes it slightly; the raw samples are
   the same.
+- Canon, Nikon, Sony, Fujifilm and Panasonic files' colour leans on their own maker's sensors
+  as measured in a laboratory. On photos of colour charts the median error falls by a sixth.
 - Colour of camera formats is closer to calibrated. Files without a preview (many CRW, FFF,
   MRW, MOS and DCR) are no longer washed out, Hasselblad's 3FR and FFF use the white balance
   and matrix they hold, and scenes of few colours skew the rest less.

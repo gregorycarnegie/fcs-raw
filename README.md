@@ -66,7 +66,9 @@ from a sample file, its colour experimental); and headerless sensor
 dumps (CHDK, Raspberry Pi and others). Four-colour filters
 (CMYG, and Sony's red, green, blue and emerald) are developed to RGB before the colour fit.
 These files' colour is fitted to the preview inside them, held near a typical camera's
-matrix (the median of 169 DNGs' own), which also serves files without a preview.
+matrix, which also serves files without a preview: the median of 169 DNGs' own, for Canon,
+Nikon, Sony, Fujifilm and Panasonic averaged with one from their sensors' measured
+sensitivities.
 Hasselblad's own white balance and matrix are used where its files give them.
 Nikon High Efficiency NEFs (HE and HE*) open as the full-size JPEG the camera stores in
 them (8256x5504 on a Z8 or Z9), a finished 8-bit picture; their sensor data is not decoded
@@ -232,7 +234,9 @@ and Sony's SRF (`src/camera/sony/srf.rs`) are written from `kodak_radc_load_raw`
 rest "free for all uses"; both give the same samples as those functions.
 Panasonic's RW2 format 8 and Phase One's IIQ Sv2 and
 format 8 were worked out from LibRaw's decoded output alone, and Nikon's small RAW from its
-files and rawler's decoded output. LibRaw, rawloader and rawler
+files and rawler's decoded output. The makers' matrices in `src/develop/fit.rs` are computed
+from the camera sensitivities of rawtoaces-data
+(<https://github.com/AcademySoftwareFoundation/rawtoaces-data>, Apache-2.0). LibRaw, rawloader and rawler
 (all LGPL) are consulted for facts about file formats, never copied, and no camera tables
 are taken from them. rawler is a dev-dependency used
 only as a test oracle; the library never links it.

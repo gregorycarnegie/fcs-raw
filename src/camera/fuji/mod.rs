@@ -7,7 +7,6 @@ mod raf_lines;
 mod rafc;
 
 use crate::camera::{self, Image};
-use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result};
@@ -102,6 +101,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         .and_then(|(off, len)| bytes.get(off..off.saturating_add(len).min(bytes.len())))
         .ok_or_else(bad)?;
     let previews: Vec<&[u8]> = preview.into_iter().collect();
+    let fitting = fit::Previews::new(&previews, &[], "Fujifilm");
     let orientation = preview.map_or(1, jpeg_orientation);
     if !matches!(raw.get(..2), Some(b"II" | b"MM")) {
         // The camera's name follows the magic and version.
@@ -113,7 +113,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         // The F700 stores twice the samples its section's length claims, to the file's end.
         let rest = be32(bytes, 100).and_then(|o| bytes.get(o..)).unwrap_or(raw);
         let (image, wide) = bare(raw, rest, &table, tiles, max_pixels)?;
-        let mut raw = camera::finish(image, &previews, orientation);
+        let mut raw = camera::finish_fitted(image, &fitting, orientation);
         if let Some(wide) = wide {
             widen(&mut raw, wide);
         }
@@ -162,7 +162,6 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         }
     };
     // The preview the raw is fitted to decodes alongside it.
-    let fitting = fit::Previews::new(&previews, &[], &DEFAULT_TONE_CURVE);
     let (data, ()) = rayon::join(samples, || fitting.prefetch());
     let (data, partial) = data?;
     let crop = crop_of(&table, w, h);

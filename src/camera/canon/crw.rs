@@ -3,7 +3,7 @@
 //! kept, stored apart before them.
 
 use crate::camera::{self, Image, Packing};
-use crate::develop::cmyg;
+use crate::develop::{cmyg, fit};
 use crate::shot::date_after_1970;
 use crate::{Error, Raw, Result, Shot, geometry};
 
@@ -167,7 +167,11 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         Some(270) => 8,
         _ => 1,
     };
-    Ok(camera::finish(image, &previews, orientation))
+    Ok(camera::finish_fitted(
+        image,
+        &fit::Previews::new(&previews, &[], "Canon"),
+        orientation,
+    ))
 }
 
 /// The earliest CRWs (the Pro70): no decoder table, the samples 10 bits each, packed most
@@ -197,7 +201,11 @@ fn uncompressed(samples: &[u8], w: usize, h: usize, previews: &[&[u8]]) -> Resul
     };
     let image = cmyg::developed(image, &PATTERN, 2)
         .ok_or_else(|| Error::Unsupported("Canon CRW filter is not supported".into()))?;
-    Ok(camera::finish(image, previews, 1))
+    Ok(camera::finish_fitted(
+        image,
+        &fit::Previews::new(previews, &[], "Canon"),
+        1,
+    ))
 }
 
 /// Whether the file keeps samples' low two bits: the coded stream escapes every 0xFF
