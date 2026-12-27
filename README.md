@@ -170,36 +170,36 @@ built with `-C target-cpu=x86-64-v3` (fcs-raw took up to 30% longer in a default
 
 | File | fcs-raw | rawler, all threads | rawler, 1 thread |
 |---|---|---|---|
-| Fujifilm GFX 50R, 51 MP Bayer DNG | 98 ms | 700 ms | 2774 ms |
-| Nikon D810, 36 MP NEF | 46 ms | 670 ms | 1968 ms |
-| Canon EOS 7D, 19 MP Bayer DNG | 19 ms | 317 ms | 1052 ms |
-| Lossy linear DNG, 4.4 MP | 17 ms | 74 ms | 143 ms |
-| 8-bit lossless linear DNG, 11 MP | 18 ms | fails | fails |
+| Fujifilm GFX 50R, 51 MP Bayer DNG | 101 ms | 701 ms | 2824 ms |
+| Nikon D810, 36 MP NEF | 45 ms | 717 ms | 1977 ms |
+| Canon EOS 7D, 19 MP Bayer DNG | 20 ms | 316 ms | 1068 ms |
+| Lossy linear DNG, 4.4 MP | 17 ms | 71 ms | 145 ms |
+| 8-bit lossless linear DNG, 11 MP | 19 ms | fails | fails |
 
 Against LibRaw 0.22.3, in default builds, as how many times faster fcs-raw is (the geometric
 mean of each format's files):
 
 | Format | Files | Decode + develop, all cores | Decode + develop, 1 thread | Decode, all cores | Decode, 1 thread |
 |---|---|---|---|---|---|
-| IIQ | 4 | 25.0x | 2.08x | 18.1x | 1.58x |
-| NEF | 5 | 20.4x | 1.80x | 20.5x | 2.17x |
-| RW2 | 6 | 18.9x | 2.02x | 11.6x | 2.37x |
-| 3FR | 2 | 17.5x | 1.73x | 14.3x | 1.87x |
-| PEF | 4 | 15.7x | 1.52x | 13.5x | 1.68x |
-| CR2 | 6 | 13.8x | 1.58x | 10.3x | 1.50x |
-| DNG | 6 | 13.1x | 1.16x | 9.8x | 1.68x |
-| SRW | 4 | 12.8x | 1.66x | 7.3x | 1.90x |
-| ARW | 6 | 12.8x | 1.55x | 6.4x | 1.33x |
-| RAF | 6 | 10.4x | 1.43x | 2.9x | 0.90x |
-| ORF | 4 | 10.0x | 1.89x | 7.0x | 2.27x |
-| CR3 | 6 | 9.0x | 1.35x | 2.2x | 0.98x |
-| **All** | **59** | **13.9x** | **1.60x** | **8.0x** | **1.57x** |
+| IIQ | 4 | 24.5x | 2.08x | 15.9x | 1.55x |
+| NEF | 5 | 20.1x | 1.85x | 19.0x | 2.22x |
+| RW2 | 6 | 18.8x | 2.05x | 10.8x | 2.37x |
+| 3FR | 2 | 17.4x | 1.70x | 14.1x | 1.83x |
+| PEF | 4 | 15.5x | 1.52x | 13.1x | 1.67x |
+| CR2 | 6 | 14.3x | 1.60x | 10.8x | 1.55x |
+| ARW | 6 | 13.0x | 1.56x | 6.4x | 1.31x |
+| DNG | 6 | 12.8x | 1.15x | 9.4x | 1.66x |
+| RAF | 6 | 9.8x | 1.42x | 2.8x | 0.90x |
+| ORF | 4 | 9.6x | 1.88x | 6.5x | 2.26x |
+| SRW | 4 | 9.6x | 1.32x | 4.2x | 0.88x |
+| CR3 | 6 | 8.2x | 1.35x | 2.0x | 0.98x |
+| **All** | **59** | **13.4x** | **1.58x** | **7.4x** | **1.49x** |
 
-On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 8 of the 59
-faster: four of the six CR3s, by up to 12%, and three uncompressed X-Trans RAFs and a DJI
-DNG, by 2.9 to 7.8 times. fcs-raw's decode of a file that is not a DNG includes fitting its
-colour to the embedded JPEG, which LibRaw has no need of. Decode and develop
-together, LibRaw is faster on 4 on one thread.
+On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 11 of the 59
+faster: four of the six CR3s, by up to 14%, three of the four SRWs, by up to 2 times, and
+three uncompressed X-Trans RAFs and a DJI DNG, by 2.9 to 7.5 times. fcs-raw's decode of a
+file that is not a DNG includes fitting its colour to the embedded JPEG, which LibRaw has no
+need of. Decode and develop together, LibRaw is faster on 4 on one thread.
 
 The files are a random draw from [raw.pixls.us](https://raw.pixls.us) of 10 MP and over that
 both programs open, a camera at most once a format, on a Ryzen 9 7950X (16 cores) under
