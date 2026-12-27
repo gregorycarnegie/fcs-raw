@@ -14,7 +14,7 @@ mod lines;
 use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::huffman::Huffman;
-use crate::camera::ycc::ycc_rgb;
+use crate::camera::ycc::{self, ycc_rgb};
 use crate::camera::{
     Image, NIKON, Packing, four, maker_note_ifd, note_preview, strips, unpack_as, unpack_guess,
 };
@@ -400,15 +400,10 @@ pub(crate) fn small(data: &[u8], w: usize, h: usize, make: &str) -> Result<Vec<u
             "{make} small RAW of odd width {w} is not supported"
         )));
     }
-    // Luma in eighths of a step, and chroma as `ycc_rgb` takes it: centred on 16384, halved.
+    // In eighths of a step, which centres chroma on 16384 as `ycc_rgb` takes it.
     let mut mcus = unpack_as(data, w * 2, h, 12, Packing::Lsb, w * 3, make)?;
-    mcus.par_chunks_exact_mut(4).for_each(|mcu| {
-        mcu[0] *= 8;
-        mcu[1] *= 8;
-        mcu[2] = mcu[2] * 4 + 8192;
-        mcu[3] = mcu[3] * 4 + 8192;
-    });
-    let mut rgb = ycc_rgb(&mcus, w / 2, h, 2).0;
+    mcus.par_iter_mut().for_each(|v| *v *= 8);
+    let mut rgb = ycc_rgb(&mcus, w / 2, h, 2, &ycc::JPEG).0;
     // Four times the light keeps the shadows' steps apart in 16 bits. What passes 65535 so is
     // clipped: the brightest sample of the two files reaches 14092.
     let linear: Vec<u16> = (0..=u16::MAX)

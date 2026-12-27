@@ -83,7 +83,7 @@ impl<'a> Previews<'a> {
 
     /// Fit `raw`, in any reading of its filter, to the first preview that decodes and fits.
     /// Returned with how far the fit is off, relative to the image's energy. One far from the
-    /// camera's stated neutral is wrong, but for full colour, which is not the sensor's own.
+    /// camera's stated neutral is wrong, but for full colour, which may be balanced already.
     /// `taken` keeps the raw's averages from one reading of its filter to the next.
     pub(crate) fn fit(&self, raw: &Raw, taken: &mut Taken) -> Option<(Fitted, f32)> {
         if raw.cpp == 1 && raw.cfa.is_none() {
@@ -107,8 +107,8 @@ impl<'a> Previews<'a> {
 pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
 /// White balance for a file without a usable preview: by the camera's neutral `as_shot`, or
-/// else the grey world, balanced so the image's mean is grey; then `prior`. Full-colour samples,
-/// which neither describes, are taken as sRGB.
+/// else (or for full colour, which may be balanced already) the grey world, balanced so the
+/// image's mean is grey; then `prior`.
 pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
@@ -125,11 +125,7 @@ pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Op
     }
     let neutral = sum.map(|s| (s / top) as f32);
     Some(Fitted {
-        xyz_to_cam: color::xyz_to_cam_for(if raw.cpp == 3 {
-            &color::IDENTITY
-        } else {
-            prior
-        })?,
+        xyz_to_cam: color::xyz_to_cam_for(prior)?,
         neutral,
         exposure: 0.0,
     })
@@ -572,10 +568,6 @@ fn fit_seen(
     as_shot: Option<[f32; 3]>,
 ) -> Option<(Fitted, f32)> {
     let (gx, gy) = GRID;
-    let (prior, lean) = match raw.cpp {
-        3 => (&PRIOR, LEAN_FULL_COLOUR),
-        _ => (prior, LEAN),
-    };
     let area = crop_area(raw, seen.size.0, seen.size.1);
     let filter = raw.cfa.and_then(|cfa| cfa.as_bayer());
     let swapped = filter.map(|f| f.map(|c| 2 - c));
@@ -609,11 +601,9 @@ fn fit_seen(
                     Some((cell(j * gx + i)?, seen.cells[pj * seen.grid.0 + pi]?))
                 })
                 .collect();
-            match (colourless, raw.cpp) {
-                (false, _) => solve(&pairs, prior, lean),
-                // Full colour is not the camera's own, which `prior` and its neutral are for.
-                (true, 3) => balanced(&pairs, &color::IDENTITY, None),
-                (true, _) => balanced(&pairs, prior, as_shot),
+            match colourless {
+                false => solve(&pairs, prior, LEAN),
+                true => balanced(&pairs, prior, as_shot.filter(|_| raw.cpp == 1)),
             }
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -704,11 +694,6 @@ const LEAN: f64 = 0.1;
 /// The most it leans while judging how well a filter or a turn fits: harder, and wrong
 /// filters begin to win (the DC120's, the P20+'s).
 const LEAN_JUDGING: f64 = 0.05;
-
-/// The same for full-colour samples (Canon's sRAW), which are not camera RGB the prior
-/// describes, and whose chroma scale varies by camera: leaning harder held their colour
-/// down to the prior's saturation (measured on 16 cameras' sRAW).
-const LEAN_FULL_COLOUR: f64 = 1e-4;
 
 /// The 3x3 system `a x = b`, in f64.
 fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
@@ -1018,7 +1003,7 @@ mod tests {
     }
 
     #[gtest]
-    fn a_makers_previews_fit_by_its_matrix_but_not_full_colour() {
+    fn a_makers_previews_fit_by_its_matrix() {
         let mosaic = mosaic(384, 256, scene);
         let full = Raw {
             cpp: 3,
@@ -1037,13 +1022,12 @@ mod tests {
         let sony = Previews::new(&[], &shown, "SONY");
         let seen = seen(&shown[0], true, &inverse_tone(&DEFAULT_TONE_CURVE));
         let by = |raw: &Raw, prior| fit_seen(raw, &seen, &mut Vec::new(), prior, None);
-        let fitted = sony.fit(&mosaic, &mut Vec::new());
-        expect_that!(fitted, some(anything()));
-        expect_that!(fitted, eq(by(&mosaic, &MAKERS[2].1)));
-        expect_that!(fitted, not(eq(by(&mosaic, &PRIOR))));
-        let fitted = sony.fit(&full, &mut Vec::new());
-        expect_that!(fitted, some(anything()));
-        expect_that!(fitted, eq(by(&full, &PRIOR)));
+        for raw in [&mosaic, &full] {
+            let fitted = sony.fit(raw, &mut Vec::new());
+            expect_that!(fitted, some(anything()));
+            expect_that!(fitted, eq(by(raw, &MAKERS[2].1)));
+            expect_that!(fitted, not(eq(by(raw, &PRIOR))));
+        }
     }
 
     #[gtest]
@@ -1139,7 +1123,7 @@ mod tests {
         let cells = (0..GRID.0 * GRID.1).map(|p| scene(p % GRID.0, p / GRID.0));
         let mean = cells.fold([0.0; 3], |a, c| [0, 1, 2].map(|k| a[k] + c[k]));
         same(fit(&raw, 0.0, None).0.neutral, mean);
-        // Three samples a pixel are balanced already, and near enough sRGB.
+        // Three samples a pixel may be balanced already: not by the stated neutral.
         let full = Raw {
             cpp: 3,
             cfa: None,
@@ -1153,11 +1137,7 @@ mod tests {
         let (fitted, _) = fit(&full, 0.0, Some(neutral));
         same(fitted.neutral, [1.0; 3]);
         let to_srgb = color::srgb_from_camera(Some(&fitted.xyz_to_cam));
-        for (got, want) in to_srgb
-            .iter()
-            .flatten()
-            .zip(color::IDENTITY.iter().flatten())
-        {
+        for (got, want) in to_srgb.iter().flatten().zip(PRIOR.iter().flatten()) {
             expect_that!(*got, near(*want, 0.001));
         }
     }
@@ -1270,7 +1250,7 @@ mod tests {
         for (got, want) in matrix(&fitted).iter().flatten().zip(PRIOR.iter().flatten()) {
             expect_that!(*got, near(*want, 1e-2));
         }
-        // Full colour is not the camera RGB the prior describes.
+        // Full colour may be balanced already.
         let full = Raw {
             cpp: 3,
             cfa: None,
@@ -1284,13 +1264,6 @@ mod tests {
         let fitted = unseen(&full, &PRIOR, shot).unwrap();
         expect_that!(fitted.neutral[0], near(0.5, 1e-3));
         expect_that!(fitted.neutral[2], near(0.25, 1e-3));
-        for (got, want) in matrix(&fitted)
-            .iter()
-            .flatten()
-            .zip(color::IDENTITY.iter().flatten())
-        {
-            expect_that!(*got, near(*want, 1e-2));
-        }
     }
 
     #[gtest]

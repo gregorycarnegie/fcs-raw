@@ -1,6 +1,7 @@
 //! Canon's TIFF-based raws: CR2, and the EOS-1D and 1Ds's TIF.
 
-use crate::camera::ycc::ycc_rgb;
+use crate::camera::balance::CANON_COLOR_DATA;
+use crate::camera::ycc::{Chroma, ycc_rgb};
 use crate::camera::{Image, maker_note_ifd, masked_black, shifted, strips};
 use crate::codecs::jpeg::{self, lossless_frame};
 use crate::geometry;
@@ -14,6 +15,10 @@ pub(crate) const CR2_SLICES: u16 = 50752;
 /// to the preview.
 pub(crate) const CR2_FILTER: u16 = 0xc5e0;
 pub(crate) const CANON_SENSOR_INFO: u16 = 0x00e0;
+/// What sRAW's chroma adds to its luma, measured on 16 cameras: those of the 50D's time, and
+/// the 40D and the later ones. It gives the sensor's colour, balanced.
+const SRAW_50D: Chroma = [[0.0, 5.59], [-1.375, -2.865], [7.09, 0.0]];
+const SRAW: Chroma = [[0.0, 1.0], [-0.19, -0.5], [1.0, 0.0]];
 /// Where the EOS-1D and 1Ds TIF keep their lossless JPEG, in the maker note.
 pub(crate) const CANON_RAW_DATA: u16 = 0x0081;
 
@@ -121,7 +126,17 @@ pub(crate) fn lossless(
             }
         });
     if luma > 1 {
-        let (data, w, h) = ycc_rgb(&data, width / comps, height, luma);
+        // The version of its colour data dates a camera: 3 is the 40D, 6 to 9 the 50D to the 60D.
+        // shortcut: only the 40D was measured below 6; check a 1D Mark III's black if one turns up.
+        let version = maker_note_ifd(tiff, ifd0)
+            .and_then(|note| tiff.uint(&note, CANON_COLOR_DATA).ok())
+            .unwrap_or_default();
+        let (chroma, black) = match version {
+            1..=3 => (&SRAW, Some([512.0; 4])),
+            6..=9 => (&SRAW_50D, None),
+            _ => (&SRAW, None),
+        };
+        let (data, w, h) = ycc_rgb(&data, width / comps, height, luma, chroma);
         return Ok(Image {
             width: w,
             height: h,
@@ -130,7 +145,7 @@ pub(crate) fn lossless(
             hint: None,
             area: (0, 0, w as u32, h as u32),
             crop: (0, 0, w as u32, h as u32),
-            black: None,
+            black,
             white: None,
         });
     }

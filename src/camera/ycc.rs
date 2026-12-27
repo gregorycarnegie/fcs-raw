@@ -6,38 +6,34 @@ use crate::tiff::Tiff;
 use crate::{Error, Result};
 use rayon::prelude::*;
 
-/// Canon's sRAW chroma is stored at about a quarter to the full scale of JPEG's, by camera
-/// generation: 2 fits all 16 corpus cameras' previews within a few tenths of their best,
-/// and Sony's as well.
-pub(crate) const CHROMA_GAIN: f32 = 2.0;
+/// What Cb and Cr add to the luma for red, green and blue.
+pub(crate) type Chroma = [[f32; 2]; 3];
+
+/// JPEG's, which Sony's and Nikon's are.
+pub(crate) const JPEG: Chroma = [[0.0, 1.402], [-0.344_136, -0.714_136], [1.772, 0.0]];
 
 /// Subsampled YCbCr MCUs (Canon's sRAW 2x1 luma per MCU, its mRAW and Sony's 2x2), each
 /// MCU's luma then Cb and Cr centred on 16384, as interleaved RGB the size of the luma
 /// plane, chroma repeated over its MCU.
-/// The coefficients are JPEG's with chroma doubled; the preview fit takes up the rest.
 pub(crate) fn ycc_rgb(
     mcus: &[u16],
     cols: usize,
     rows: usize,
     luma: usize,
+    chroma: &Chroma,
 ) -> (Vec<u16>, usize, usize) {
     let (sv, n) = (luma / 2, luma + 2);
     let (w, h) = (cols * 2, rows * sv);
     let mut rgb = vec![0u16; w * h * 3];
     for (i, mcu) in mcus.chunks_exact(n).enumerate() {
         let (r, m) = (i / cols, i % cols);
-        let cb = (f32::from(mcu[luma]) - 16384.0) * CHROMA_GAIN;
-        let cr = (f32::from(mcu[luma + 1]) - 16384.0) * CHROMA_GAIN;
+        let [cb, cr] = [mcu[luma], mcu[luma + 1]].map(|v| f32::from(v) - 16384.0);
+        let lifts = chroma.map(|[b, r]| b * cb + r * cr);
         for (k, &y) in mcu[..luma].iter().enumerate() {
             let y = f32::from(y);
             let px = ((r * sv + k / 2) * w + m * 2 + k % 2) * 3;
-            let out = [
-                y + 1.402 * cr,
-                y - 0.344_136 * cb - 0.714_136 * cr,
-                y + 1.772 * cb,
-            ];
-            for (slot, v) in rgb[px..px + 3].iter_mut().zip(out) {
-                *slot = v.clamp(0.0, 65535.0) as u16;
+            for (slot, lift) in rgb[px..px + 3].iter_mut().zip(lifts) {
+                *slot = (y + lift).clamp(0.0, 65535.0) as u16;
             }
         }
     }

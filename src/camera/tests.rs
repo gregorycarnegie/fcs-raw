@@ -319,7 +319,6 @@ use crate::camera::panasonic::{
 use crate::camera::pentax::{PENTAX_BLACK_LEVEL, PENTAX_HUFFMAN};
 use crate::camera::samsung::{SAMSUNG_BLACK_LEVEL, SAMSUNG_KEY};
 use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH, SR2_OFFSET};
-use crate::camera::ycc::CHROMA_GAIN;
 use crate::codecs::jpeg::lossless_frame;
 use crate::codecs::jpeg_strips::tests::jpeg;
 use crate::dng::colour::COLOR_MATRIX;
@@ -1156,11 +1155,12 @@ fn masked_columns_give_black_per_filter_position() {
 #[gtest]
 fn masked_columns_past_a_bright_edge_give_black() {
     let (w, h) = (40usize, 16usize);
-    // Two bright columns, eight masked, a brighter dark run, then the picture; rows never
-    // written above it.
+    // A column never written, a bright one, eight masked (the outer two lighter), a brighter
+    // dark run, then the picture; rows never written above it.
     let mut data = vec![1000u16; w * h];
     for y in 0..h {
-        data[y * w + 2..][..8].fill(260);
+        data[y * w] = 0;
+        data[y * w + 2..][..8].copy_from_slice(&[268, 260, 260, 260, 260, 260, 260, 268]);
         data[y * w + 10..][..8].fill(300);
     }
     data[..8 * w].fill(0);
@@ -1233,16 +1233,77 @@ fn a_lossless_frame_header_is_read() {
 fn sraw_luma_lands_in_raster_order_with_chroma_shared() {
     // Two 2x2 MCUs side by side: grey, then one with Cr above neutral by 100.
     let mcus = [10, 20, 30, 40, 16384, 16384, 50, 60, 70, 80, 16384, 16484];
-    let (rgb, w, h) = ycc_rgb(&mcus, 2, 1, 4);
+    let (rgb, w, h) = ycc_rgb(&mcus, 2, 1, 4, &crate::camera::ycc::JPEG);
     expect_that!((w, h), eq((4, 2)));
     let red: Vec<u16> = rgb.iter().step_by(3).copied().collect();
     let green: Vec<u16> = rgb.iter().skip(1).step_by(3).copied().collect();
-    let lift = (1.402 * 100.0 * CHROMA_GAIN) as u16;
+    let lift = 140;
     expect_that!(green[..2], eq([10, 20]));
     expect_that!(
         red,
         eq(&[10, 20, 50 + lift, 60 + lift, 30, 40, 70 + lift, 80 + lift])
     );
+}
+
+/// The version of a Canon's colour data gives its sRAW's chroma scale and black.
+#[rstest]
+#[case::the_40d(3, [1200, 881, 1100], Some([512.0; 4]))]
+#[case::the_50d(6, [2118, 289, 1709], None)]
+#[case::the_60d(9, [2118, 289, 1709], None)]
+#[case::the_6d(10, [1200, 881, 1100], None)]
+fn sraw_chroma_goes_by_the_colour_datas_version(
+    #[case] version: u32,
+    #[case] want: [u16; 3],
+    #[case] black: Option<[f32; 4]>,
+) {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    let mcu = [1000, 1000, 1000, 1000, 16484, 16584];
+    let stream = encode_sampled(&mcu, 1, 4, 15, Luma::Canon);
+    let file = with_maker_note(&directory(&[(balance::CANON_COLOR_DATA, 3, 1, version)]));
+    let tiff = Tiff::new(&file).unwrap();
+    let image = cr2::lossless(&tiff, &tiff.ifd(8).unwrap(), &stream, &[], 1 << 20).unwrap();
+    assert_eq!((image.width, image.height, image.black), (2, 2, black));
+    for px in image.data.as_chunks::<3>().0 {
+        assert!(
+            px.iter()
+                .zip(want)
+                .all(|(got, want)| got.abs_diff(want) <= 1),
+            "{px:?}"
+        );
+    }
+}
+
+#[gtest]
+fn only_a_whole_rgb_picture_of_eight_megapixels_or_less_is_a_thumbnail() {
+    let wide = 1 << 12;
+    // One directory: how many it gives, of a picture this large in these samples.
+    let count = |w: u32, h: u32, compression: u32, photometric: u32, samples: u32| {
+        let len = w * h * 3;
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        file.extend(directory(&[
+            (IMAGE_WIDTH, 4, 1, w),
+            (IMAGE_LENGTH, 4, 1, h),
+            (BITS_PER_SAMPLE, 3, 3, 122),
+            (COMPRESSION, 3, 1, compression),
+            (PHOTOMETRIC, 3, 1, photometric),
+            (STRIP_OFFSETS, 4, 1, 128),
+            (SAMPLES_PER_PIXEL, 3, 1, samples),
+            (STRIP_BYTE_COUNTS, 4, 1, len),
+        ]));
+        file.resize(122, 0);
+        file.extend([8, 0, 8, 0, 8, 0]);
+        file.resize(128 + len as usize, 7);
+        let tiff = Tiff::new(&file).unwrap();
+        thumbnails(&tiff, &[tiff.ifd(8).unwrap()]).len()
+    };
+    expect_that!(count(2, 1, UNCOMPRESSED, 2, 3), eq(1));
+    expect_that!(count(wide, 1 << 11, UNCOMPRESSED, 2, 3), eq(1));
+    expect_that!(count(wide, (1 << 11) + 1, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(0, 2, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(2, 0, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(2, 1, LOSSLESS_JPEG, 2, 3), eq(0));
+    expect_that!(count(2, 1, UNCOMPRESSED, 1, 3), eq(0));
+    expect_that!(count(2, 1, UNCOMPRESSED, 2, 4), eq(0));
 }
 
 #[gtest]

@@ -344,7 +344,7 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         LOSSLESS_JPEG if ycc => {
             let layout = Layout::of(tiff, raw, w, h, max_pixels)?;
             let (mcus, luma) = ycc_tiles(tiff, &layout, w, h)?;
-            ycc_rgb(&mcus, w / 2, h / (luma / 2), luma).0
+            ycc_rgb(&mcus, w / 2, h / (luma / 2), luma, &ycc::JPEG).0
         }
         // Leaf's MOS mark their lossless JPEG 99.
         LOSSLESS_JPEG | 99 => {
