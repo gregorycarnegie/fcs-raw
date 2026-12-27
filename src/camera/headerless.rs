@@ -79,6 +79,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             Error::Unrecognized("headerless file's samples show no colour filter".into())
         });
     }
+    // Only the DiMAGE Z2 packs so, and its filter starts on blue.
+    let hint = hint.or((packing == Packing::Msb32).then_some([2, 1, 1, 0]));
     let area = dark_edges(&data, w, h);
     let image = Image {
         width: w,

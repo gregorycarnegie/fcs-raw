@@ -479,6 +479,23 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
     );
 }
 
+/// Black, stated as 32, by the lowest bit the samples use.
+#[rstest]
+#[case::all_twelve(0x0808, 32.0)]
+#[case::twelve_held_high(0x1010, 512.0)]
+#[case::ten_with_halves(0x2020, 2048.0)]
+#[case::ten_held_high(0x4040, 2048.0)]
+fn olympus_black_is_held_as_high_as_the_samples(#[case] sample: u16, #[case] black: f32) {
+    let mut note = b"OLYMP\0\x02\0".to_vec();
+    note.extend(directory(&[(OLYMPUS_BLACK_LEVEL, 3, 1, 32)]));
+    let strip = [sample; 16].map(u16::to_le_bytes).concat();
+    let file = camera_file("OLYMPUS", UNCOMPRESSED, (4, 4, 16), &strip, |at| {
+        exif_note(at, &note)
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!(raw.black.levels, [black; 4]);
+}
+
 #[gtest]
 fn two_fields_are_put_back_in_row_order() {
     // Rows 0, 2, 4, then 1, 3, of two samples each.

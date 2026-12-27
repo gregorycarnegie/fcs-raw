@@ -335,7 +335,17 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
             } else {
                 bits
             };
-            unpack_guess(&data, w, h, bits, make)?
+            let samples = unpack_guess(&data, w, h, bits, make)?;
+            // Olympus's first hold their bits high in the words, but give their black as it was:
+            // the E-1 has 12, the E-10 and E-20 10, though some of their samples end in a half.
+            if make.starts_with("OLYMPUS") {
+                unit = match samples.iter().fold(0, |a, &v| a | v).trailing_zeros() {
+                    0..=3 => 1.0,
+                    4 => 16.0,
+                    _ => 64.0,
+                };
+            }
+            samples
         }
         LOSSLESS_JPEG if let Some(found) = hasselblad::samples(tiff, raw, w, h)? => {
             pedestal = found.1;
