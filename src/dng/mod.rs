@@ -258,6 +258,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         look_table,
         tone_curve,
         exposure,
+        recover_highlights: false,
         warp,
         orientation: if (1..=8).contains(&orientation) {
             orientation as u16

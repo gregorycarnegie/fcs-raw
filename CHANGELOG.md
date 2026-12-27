@@ -12,6 +12,8 @@ Notable changes to fcs-raw, newest first, in the format of
   the photo was taken, as far as the file says.
 - `Raw::develop16_in`: 16-bit development into Display P3 or linear ProPhoto RGB, which keep
   colours sRGB clips.
+- `Raw::recover_highlights`: set it to develop highlights where one or two colours clipped
+  from what the others measured. Off by default.
 
 ### Changed
 

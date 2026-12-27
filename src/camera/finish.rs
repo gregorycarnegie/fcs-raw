@@ -191,6 +191,7 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         look_table: None,
         tone_curve: Some(DEFAULT_TONE_CURVE.to_vec()),
         exposure: 0.0,
+        recover_highlights: false,
         warp: None,
         orientation: if (1..=8).contains(&orientation) {
             orientation as u16

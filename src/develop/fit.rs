@@ -736,6 +736,7 @@ mod tests {
             look_table: None,
             tone_curve: None,
             exposure: 0.0,
+            recover_highlights: false,
             warp: None,
             orientation: 1,
             partial: false,

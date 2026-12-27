@@ -242,6 +242,7 @@ pub(crate) fn linear(rgb: &Rgb8, orientation: u16) -> Raw {
         look_table: None,
         tone_curve: None,
         exposure: 0.0,
+        recover_highlights: false,
         warp: None,
         orientation,
         partial: false,

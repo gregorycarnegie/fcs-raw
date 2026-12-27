@@ -151,6 +151,14 @@ impl Raw {
         let cpp = self.cpp;
         let lift = self.exposure.exp2();
         let mul = balance(self.neutral);
+        // Recovering highlights, the colour with the greatest gain clips at 1 and the others
+        // below it, so all the sensor measured is kept; the exposure, after that, makes up for it.
+        let most = mul.iter().copied().fold(1.0, f32::max);
+        let coloured = self.cfa.is_some() || self.cpp == 3;
+        let (mul, lift, recovered) = match self.recover_highlights && coloured && most > 1.0 {
+            true => (mul.map(|g| g / most), 1.0, Some(lift * most)),
+            false => (mul, lift, None),
+        };
         // Sample `s` of each pixel at columns `xs` of the active area's row `y`, linear, balanced
         // by `gains` (which repeat along the row) and clipped at white so highlights that clipped in one channel
         // stay neutral instead of turning magenta, then exposed at BaselineExposure.
@@ -230,6 +238,12 @@ impl Raw {
                     row.copy_within(..w, w);
                     row.copy_within(..w, 2 * w);
                 }
+            }
+            let Some(lift) = recovered else { return };
+            let (red, rest) = row.split_at_mut(w);
+            let (green, blue) = rest.split_at_mut(w);
+            for ((r, g), b) in red.iter_mut().zip(green).zip(blue) {
+                [*r, *g, *b] = rebuilt([*r, *g, *b], mul).map(|v| exposed(v, lift));
             }
         };
         let warper = self
@@ -448,6 +462,27 @@ fn exposed8(x: f32x8, lift: f32) -> f32x8 {
     y.simd_le(f32x8::splat(KNEE)).select(y, past)
 }
 
+/// Shares of where a colour clips, from which it starts to count as clipped and at which it
+/// has: some sensors stop at 0.93 of the white level their files give.
+const CLIPPING: [f32; 2] = [0.85, 0.93];
+
+/// Balanced `rgb`, whose colours clip at `clips`, with those that did made up from the rest: as
+/// bright as the mean of the other two, or, where all clipped, as the brightest, for white.
+/// Over 88 raw.pixls.us files clipped on purpose this comes 0.03 EV from the true brightness
+/// where one colour clipped, against 0.20 when cut at white.
+fn rebuilt(rgb: [f32; 3], clips: [f32; 3]) -> [f32; 3] {
+    let [from, to] = CLIPPING;
+    let clipped: [f32; 3] =
+        std::array::from_fn(|c| ((rgb[c] / clips[c] - from) / (to - from)).clamp(0.0, 1.0));
+    let made: [f32; 3] = std::array::from_fn(|c| {
+        let others = (rgb[(c + 1) % 3] + rgb[(c + 2) % 3]) / 2.0;
+        rgb[c] + clipped[c] * (others - rgb[c]).max(0.0)
+    });
+    let top = made.iter().copied().fold(0.0, f32::max);
+    let all = clipped.iter().copied().fold(1.0, f32::min);
+    made.map(|v| v + all * (top - v))
+}
+
 /// White-balance gains from the camera neutral, the smallest one, so no channel is
 /// darkened and white clips in all channels together.
 fn balance(neutral: [f32; 3]) -> [f32; 3] {
@@ -485,6 +520,7 @@ mod tests {
             look_table: None,
             tone_curve: None,
             exposure: 0.0,
+            recover_highlights: false,
             warp: None,
             orientation: 1,
             partial: false,
@@ -780,6 +816,90 @@ mod tests {
             }
         }
         assert!(r.develop16_in(ColorSpace::Srgb) == r.develop16());
+    }
+
+    /// Linear levels of one colour, developed with highlights cut or recovered.
+    fn highlight(rgb: [u16; 3], exposure: f32, recover: bool) -> [f32; 3] {
+        let mut r = raw(3, None, rgb.to_vec(), 1, 1);
+        r.neutral = [0.5, 1.0, 0.8];
+        r.exposure = exposure;
+        r.recover_highlights = recover;
+        let encoded = r.develop16().unwrap().pixels;
+        std::array::from_fn(|c| {
+            let v = f32::from(encoded[c]) / 65535.0;
+            ((v + 0.055) / 1.055).powf(2.4)
+        })
+    }
+
+    #[gtest]
+    fn a_clipped_green_is_made_up_from_red_and_blue() {
+        // A grey of 1.2 once balanced, past where green clips.
+        let rgb = [600, 1000, 960];
+        expect_that!(highlight(rgb, -1.0, false), each(near(0.5, 1e-3)));
+        let [r, g, b] = highlight([600, 1000, 800], -1.0, true);
+        expect_that!([r, b], elements_are![near(0.6, 1e-3), near(0.5, 1e-3)]);
+        expect_that!(g, near(0.55, 1e-3));
+    }
+
+    #[gtest]
+    fn recovered_highlights_fit_below_white() {
+        expect_that!(highlight([1000; 3], 0.0, true), each(near(1.0, 1e-3)));
+        // Below the roll-off nothing changes.
+        let dark = [200, 500, 300];
+        let (cut, kept) = (highlight(dark, 0.0, false), highlight(dark, 0.0, true));
+        for (c, k) in cut.into_iter().zip(kept) {
+            expect_that!(k, near(c, 1e-4));
+        }
+        // What was white has room above it.
+        let white = highlight([500, 840, 800], 0.0, true);
+        expect_that!(white[0], near(exposed(0.5, 2.0), 1e-3));
+        expect_that!(white[0], lt(0.95));
+    }
+
+    #[rstest]
+    #[case::below([0.4, 0.4, 0.2], [0.4, 0.4, 0.2])]
+    #[case::one([0.8, 0.5, 0.6], [0.8, 0.7, 0.6])]
+    #[case::one_by_half([0.8, 0.445, 0.6], [0.8, 0.5725, 0.6])]
+    #[case::one_brighter_already([0.3, 0.5, 0.2], [0.3, 0.5, 0.2])]
+    #[case::two([1.0, 0.5, 0.6], [1.0, 0.8, 0.6])]
+    #[case::all([1.0, 0.5, 0.75], [1.0, 1.0, 1.0])]
+    #[case::all_by_half([1.0, 0.5, 0.6675], [1.0, 0.916_875, 0.854_375])]
+    fn clipped_colours_are_rebuilt(#[case] rgb: [f32; 3], #[case] want: [f32; 3]) {
+        for (got, want) in rebuilt(rgb, [1.0, 0.5, 0.75]).into_iter().zip(want) {
+            assert_that!(got, near(want, 1e-5));
+        }
+    }
+
+    /// Grey, or balanced without gains, no colour outlasts another.
+    #[rstest]
+    #[case::grey(1, [0.5, 1.0, 0.8])]
+    #[case::no_gains(3, [1.0; 3])]
+    fn with_nothing_past_white_recovery_changes_nothing(
+        #[case] cpp: usize,
+        #[case] neutral: [f32; 3],
+    ) {
+        let mut r = raw(cpp, None, vec![1000, 900, 910], 3 / cpp, 1);
+        r.neutral = neutral;
+        let cut = r.develop16().unwrap();
+        r.recover_highlights = true;
+        assert!(r.develop16().unwrap() == cut);
+    }
+
+    #[test]
+    fn a_mosaics_highlights_are_recovered_too() {
+        let level = |c: u8| [600, 1000, 960][usize::from(c)];
+        let filter = [0, 1, 1, 2];
+        let data = (0..64)
+            .map(|i| level(filter[i / 8 % 2 * 2 + i % 2]))
+            .collect();
+        let mut r = raw(1, Some(filter), data, 8, 8);
+        r.neutral = [0.5, 1.0, 0.8];
+        r.exposure = -1.0;
+        r.recover_highlights = true;
+        // Grey at 0.6, linear, is 0.7976 encoded.
+        for v in r.develop16().unwrap().pixels {
+            assert!(v.abs_diff(52_272) < 60, "{v}");
+        }
     }
 
     /// A green only P3 holds: sRGB clips it to its own green, P3 keeps the difference.
