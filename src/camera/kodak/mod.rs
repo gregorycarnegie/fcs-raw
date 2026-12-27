@@ -14,6 +14,20 @@ pub(crate) const KODAK_CURVE: u16 = 0x90d;
 /// The black measured at the sensor's top, then its bottom.
 pub(crate) const KODAK_BLACK_LEVELS: [u16; 2] = [0x3ef, 0x3f0];
 
+/// Which white balance the camera was set to, and what a neutral reads in red, green and blue
+/// under the first: daylight, then tungsten, fluorescent, flash, custom and automatic.
+pub(crate) const KODAK_WHITE_BALANCE: u16 = 0x3fc;
+pub(crate) const KODAK_NEUTRALS: u16 = 0x848;
+
+/// The balance of the DCS cameras as gains.
+pub(crate) fn gains(tiff: &Tiff, ifd0: &Ifd) -> Option<[f64; 3]> {
+    let ifd = own_directory(tiff, ifd0)?;
+    let set = tiff.uint(&ifd, KODAK_WHITE_BALANCE).ok()?;
+    let tag = KODAK_NEUTRALS + u16::try_from(set).ok().filter(|&set| set < 6)?;
+    let neutral: [f64; 3] = tiff.get(&ifd, tag).ok()??.try_into().ok()?;
+    Some(neutral.map(|n| 1.0 / n))
+}
+
 fn own_directory(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
     tiff.ifd(tiff.uint(ifd0, KODAK_IFD).ok()? as usize).ok()
 }

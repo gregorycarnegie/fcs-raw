@@ -36,7 +36,7 @@ pub(crate) struct Previews<'a> {
     thumbnails: &'a [Rgb8],
     /// The maker's typical matrix.
     pub(crate) prior: &'static Matrix,
-    /// The camera's neutral as the file states it, for a preview without colour.
+    /// The camera's neutral as the file states it, for a preview without colour or none.
     pub(crate) as_shot: Option<[f32; 3]>,
     /// Each preview averaged for a raw that is taller than wide, and for one that is not.
     seen: Vec<[OnceLock<Option<Seen>>; 2]>,
@@ -82,8 +82,8 @@ impl<'a> Previews<'a> {
     }
 
     /// Fit `raw`, in any reading of its filter, to the first preview that decodes and fits.
-    /// Returned with how far the fit is off, relative
-    /// to the image's energy.
+    /// Returned with how far the fit is off, relative to the image's energy. One far from the
+    /// camera's stated neutral is wrong, but for full colour, which is not the sensor's own.
     /// `taken` keeps the raw's averages from one reading of its filter to the next.
     pub(crate) fn fit(&self, raw: &Raw, taken: &mut Taken) -> Option<(Fitted, f32)> {
         if raw.cpp == 1 && raw.cfa.is_none() {
@@ -98,6 +98,7 @@ impl<'a> Previews<'a> {
                 self.prior,
                 self.as_shot,
             )
+            .filter(|(f, _)| raw.cpp == 3 || self.as_shot.is_none_or(|n| alike(f.neutral, n)))
         })
     }
 }
@@ -105,15 +106,18 @@ impl<'a> Previews<'a> {
 /// A raw's cells by the 2x2 filter it was read with and the area they cover.
 pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
-/// White balance by the grey world, for a file without a usable preview: balanced so the
-/// image's mean is grey, then `prior`. Full-colour samples, which it does not describe, are
-/// taken as sRGB.
-pub(crate) fn grey_world(raw: &Raw, prior: &Matrix) -> Option<Fitted> {
+/// White balance for a file without a usable preview: by the camera's neutral `as_shot`, or
+/// else the grey world, balanced so the image's mean is grey; then `prior`. Full-colour samples,
+/// which neither describes, are taken as sRGB.
+pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
     let mut sum = [0.0f64; 3];
     for c in cells.iter().flatten() {
         (0..3).for_each(|k| sum[k] += f64::from(c[k]));
+    }
+    if let Some(neutral) = as_shot.filter(|_| raw.cpp == 1) {
+        sum = neutral.map(f64::from);
     }
     let top = sum.iter().copied().fold(0.0, f64::max);
     if top <= 0.0 || sum.iter().any(|&s| s <= 0.0) {
@@ -680,6 +684,17 @@ fn prior_of(make: &str) -> &'static Matrix {
     known.map_or(&PRIOR, |(_, matrix)| matrix)
 }
 
+/// How many stops a fitted neutral may be from the one the camera states. Of 1,250 files that
+/// state one, all but seven came within half a stop: a DiMAGE 5 whose own preview is green, the
+/// P20+'s four with a wrong filter, and two damaged files.
+const APART: f32 = 0.6;
+
+/// Whether two neutrals are the same white, near enough.
+fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
+    let stops = |c: usize| (a[c] * b[1] / (a[1] * b[c])).log2().abs();
+    stops(0) < APART && stops(2) < APART
+}
+
 /// How hard the fit leans on its prior, against the camera data's own energy, as few scenes
 /// hold enough colours to pin a matrix down. Of 1331 raw.pixls.us files, 0.1 brings 338 closer
 /// to their cameras' published matrices than 0.05 did and 93 further away; more still draws
@@ -1032,6 +1047,26 @@ mod tests {
     }
 
     #[gtest]
+    fn a_fit_far_from_the_cameras_own_neutral_is_refused() {
+        let raw = mosaic(384, 256, scene);
+        let shown = [render(&raw, scene, &CAMERA, 0)];
+        let fits = |raw: &Raw, as_shot| {
+            let mut previews = Previews::new(&[], &shown, "");
+            previews.as_shot = as_shot;
+            previews.fit(raw, &mut Vec::new())
+        };
+        let plain = fits(&raw, None);
+        let [r, g, b] = plain.unwrap().0.neutral;
+        let off = |stops: [f32; 2]| Some([r * stops[0].exp2(), g, b * stops[1].exp2()]);
+        for near in [[0.5, -0.5], [-0.5, 0.5]] {
+            expect_that!(fits(&raw, off(near)), eq(plain));
+        }
+        for far in [[0.7, 0.0], [-0.7, 0.0], [0.0, 0.7], [0.0, -0.7]] {
+            expect_that!(fits(&raw, off(far)), none());
+        }
+    }
+
+    #[gtest]
     fn averages_kept_from_other_readings_of_the_filter_fit_the_same() {
         let mut raw = mosaic(384, 256, scene);
         raw.black.repeat = (2, 2);
@@ -1219,9 +1254,14 @@ mod tests {
     }
 
     #[gtest]
-    fn grey_world_balances_the_mean_to_grey() {
+    fn without_a_preview_the_mean_or_the_cameras_balance_is_grey() {
         let raw = mosaic(384, 256, |_, _| [0.2, 0.4, 0.1]);
-        let fitted = grey_world(&raw, &PRIOR).unwrap();
+        let shot = Some([0.25, 0.5, 0.4]);
+        expect_that!(
+            unseen(&raw, &PRIOR, shot).unwrap().neutral,
+            eq([0.5, 1.0, 0.8])
+        );
+        let fitted = unseen(&raw, &PRIOR, None).unwrap();
         expect_that!(
             fitted.neutral,
             elements_are![near(0.5, 1e-3), near(1.0, 1e-3), near(0.25, 1e-3)]
@@ -1241,7 +1281,9 @@ mod tests {
             },
             ..raw
         };
-        let fitted = grey_world(&full, &PRIOR).unwrap();
+        let fitted = unseen(&full, &PRIOR, shot).unwrap();
+        expect_that!(fitted.neutral[0], near(0.5, 1e-3));
+        expect_that!(fitted.neutral[2], near(0.25, 1e-3));
         for (got, want) in matrix(&fitted)
             .iter()
             .flatten()

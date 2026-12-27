@@ -27,7 +27,7 @@ mod sony;
 pub(crate) mod tests;
 mod ycc;
 
-pub(crate) use finish::{finish, finish_fitted, finish_with, masked_black, shifted};
+pub(crate) use finish::{finish, finish_fitted, masked_black, shifted};
 pub(crate) use packing::{
     Packing, looks_like_noise, rough_score, unpack_as, unpack_choose, unpack_guess,
 };
@@ -173,8 +173,8 @@ pub(crate) fn thumbnails(tiff: &Tiff, ifds: &[Ifd]) -> Vec<Rgb8> {
                 field(IMAGE_WIDTH, 0)? as usize,
                 field(IMAGE_LENGTH, 0)? as usize,
             );
-            // At most a megapixel: a thumbnail, not some RGB main image.
-            if !rgb || w == 0 || h == 0 || w * h > 1 << 20 {
+            // At most eight megapixels (Phase One's iXM has five): not some RGB main image.
+            if !rgb || w == 0 || h == 0 || w.saturating_mul(h) > 1 << 23 {
                 return None;
             }
             let bytes = strips(tiff, ifd).ok()?;
@@ -500,17 +500,17 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         .or(curve_top)
         .map(|v| v * unit)
         .filter(|_| !ycc); // the sensor's, not that of YCbCr developed from it
-    // Nikon's CMYG Coolpix (the E5700) store the even rows, then the odd.
-    // shortcut: keyed on make, seen on one camera; read it from the samples if another differs.
-    let data = match complementary {
-        Some(_) if make.starts_with("NIKON") => nikon::interleaved(&data, w, h),
-        _ => data,
+    // Nikon's older Coolpix (the E5400, E5700, E8400 and E8800) store the even rows, then the odd.
+    // shortcut: keyed on the name, as all four do; read it from the samples if another differs.
+    let model = text(tiff, ifd0, MODEL)?;
+    let data = match make.starts_with("NIKON") && model.starts_with('E') {
+        true => nikon::interleaved(&data, w, h),
+        false => data,
     };
     let stated = cfa_of(tiff, raw).or_else(|| exif_cfa(tiff, ifd0));
     // Samsung's NX300, NX2000, NX3000 and mini and Nikon's Coolpix P6000 state another
     // sensor's filter.
-    let doubtful =
-        make.eq_ignore_ascii_case("samsung") || text(tiff, ifd0, MODEL)?.starts_with("COOLPIX");
+    let doubtful = make.eq_ignore_ascii_case("samsung") || model.starts_with("COOLPIX");
     let image = Image {
         width: w,
         height: h,

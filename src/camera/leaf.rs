@@ -43,6 +43,15 @@ pub(crate) fn filter(tiff: &Tiff, ifd0: &Ifd) -> Option<[u8; 4]> {
     colours?.try_into().ok()
 }
 
+/// A Leaf back's white balance as gains of red, green and blue, from what a neutral reads: its
+/// green, red, green and blue, a line each.
+pub(crate) fn gains(tiff: &Tiff, ifd0: &Ifd) -> Option<[f64; 3]> {
+    let text = std::str::from_utf8(entry(tiff, ifd0, b"NeutObj_neutrals")?).ok()?;
+    let mut read = text.trim_end_matches('\0').lines().map(|l| l.parse().ok());
+    let [g, r, _, b]: [f64; 4] = [read.next()??, read.next()??, read.next()??, read.next()??];
+    Some([g / r, 1.0, g / b])
+}
+
 /// A Leaf back's rotation of the image (degrees, as text) as an EXIF orientation.
 pub(crate) fn rotation(tiff: &Tiff, ifd0: &Ifd) -> Option<u32> {
     let text = entry(tiff, ifd0, b"ImgProf_rotation_angle")?;

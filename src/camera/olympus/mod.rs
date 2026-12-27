@@ -18,6 +18,7 @@ use std::collections::VecDeque;
 use wide::i32x8;
 
 pub(crate) const OLYMPUS_CAMERA_SETTINGS: u16 = 0x2020;
+pub(crate) const OLYMPUS_THUMBNAIL: u16 = 0x100;
 pub(crate) const OLYMPUS_IMAGE_PROCESSING: u16 = 0x2040;
 pub(crate) const OLYMPUS_PREVIEW_START: u16 = 0x101;
 pub(crate) const OLYMPUS_PREVIEW_LENGTH: u16 = 0x102;
@@ -564,15 +565,26 @@ pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
         .find_map(|tag| four(note.get(&ifd, tag).ok()??))
 }
 
-/// Olympus's preview JPEG, which CameraSettings places.
+/// Olympus's preview JPEG, which CameraSettings places, or else the note's thumbnail (the C and
+/// SP series have no more).
 pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
     let (note, ifd) = note_of(tiff, ifd0)?;
-    let settings = sub_directory(&note, &ifd, OLYMPUS_CAMERA_SETTINGS)?;
-    let at = note.uint(&settings, OLYMPUS_PREVIEW_START).ok()? as usize;
-    let len = note.uint(&settings, OLYMPUS_PREVIEW_LENGTH).ok()? as usize;
-    note.bytes
-        .get(at..at.checked_add(len)?)
-        .filter(|j| j.starts_with(&[0xFF, 0xD8]))
+    let is_jpeg = |j: &&[u8]| j.starts_with(&[0xFF, 0xD8]);
+    let placed = || {
+        let settings = sub_directory(&note, &ifd, OLYMPUS_CAMERA_SETTINGS)?;
+        // From the note's start, where it counts offsets so, but often past its end.
+        let start = match note.bytes.len() == tiff.bytes.len() {
+            true => 0,
+            false => camera::maker_note(tiff, ifd0)?.0,
+        };
+        let at = start.checked_add(note.uint(&settings, OLYMPUS_PREVIEW_START).ok()? as usize)?;
+        let len = note.uint(&settings, OLYMPUS_PREVIEW_LENGTH).ok()? as usize;
+        tiff.bytes.get(at..at.checked_add(len)?).filter(is_jpeg)
+    };
+    placed().or_else(|| {
+        let thumbnail = note.bytes_of(&ifd, OLYMPUS_THUMBNAIL).ok()??;
+        Some(thumbnail).filter(is_jpeg)
+    })
 }
 
 #[cfg(test)]

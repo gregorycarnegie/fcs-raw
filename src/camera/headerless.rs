@@ -94,7 +94,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         crop: (0, 0, area.2, area.3),
         white: Some(white),
     };
-    Ok(camera::finish(image, &[], 1))
+    // The Raspberry Pi's samples follow their own picture.
+    let picture = bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes);
+    Ok(camera::finish(image, picture.as_slice(), 1))
 }
 
 /// The Raspberry Pi camera's JPEG with its sensor's samples appended: a block from "BRCM"

@@ -309,7 +309,8 @@ use crate::camera::nikon::{
 };
 use crate::camera::olympus::{
     EPSON_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS,
-    OLYMPUS_IMAGE_PROCESSING, OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
+    OLYMPUS_IMAGE_PROCESSING, OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_THUMBNAIL,
+    OLYMPUS_VALID_BITS,
 };
 use crate::camera::panasonic::{
     PANA_BITS, PANA_BLACK, PANA_BORDERS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_DATA, PANA_FORMAT,
@@ -420,6 +421,19 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
         some(eq([1020.0, 1016.0, 1012.0, 1008.0]))
     );
     expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
+    // The preview may lie past the note's own end, and counts from its start all the same.
+    let settings = directory(&[
+        (OLYMPUS_PREVIEW_START, 4, 1, 60),
+        (OLYMPUS_PREVIEW_LENGTH, 4, 1, 4),
+    ]);
+    let short = [
+        b"OLYMPUS\0II\x03\0",
+        &directory(&[(OLYMPUS_CAMERA_SETTINGS, 13, 1, 30)])[..],
+        &settings,
+    ];
+    let file = [with_maker_note(&short.concat()), jpeg.to_vec()].concat();
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
     // The same under OM System's name, whose directory starts four bytes later.
     let mut later = b"OM SYSTEM\0\0\0II\x04\0".to_vec();
     later.extend(directory(&[(OLYMPUS_IMAGE_PROCESSING, 13, 1, 34)]));
@@ -454,6 +468,16 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
         some(eq([63.0, 64.0, 65.0, 66.0]))
     );
     expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
+    // Without one, the thumbnail.
+    let mut note = b"OLYMP\0\x02\0".to_vec();
+    note.extend(directory(&[(OLYMPUS_THUMBNAIL, 7, 5, 70)]));
+    note.extend([0xFF, 0xD8, 0xFF, 0xD9, 0]);
+    let file = with_maker_note(&note);
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(
+        olympus::preview(&tiff, &ifd0),
+        some(eq(&[0xFF, 0xD8, 0xFF, 0xD9, 0][..]))
+    );
 }
 
 #[gtest]
@@ -1130,6 +1154,48 @@ fn masked_columns_give_black_per_filter_position() {
 }
 
 #[gtest]
+fn masked_columns_past_a_bright_edge_give_black() {
+    let (w, h) = (40usize, 16usize);
+    // Two bright columns, eight masked, a brighter dark run, then the picture; rows never
+    // written above it.
+    let mut data = vec![1000u16; w * h];
+    for y in 0..h {
+        data[y * w + 2..][..8].fill(260);
+        data[y * w + 10..][..8].fill(300);
+    }
+    data[..8 * w].fill(0);
+    expect_that!(masked_black(&data, w, (20, 8, 20, 8)), some(eq([260.0; 4])));
+    // Masked rows at the edge are trusted before such columns.
+    data[..8 * w].fill(512);
+    expect_that!(masked_black(&data, w, (20, 8, 20, 8)), some(eq([512.0; 4])));
+    // Five are too few.
+    let mut data = vec![1000u16; w * h];
+    (0..h).for_each(|y| data[y * w + 2..][..5].fill(260));
+    expect_that!(masked_black(&data, w, (20, 0, 20, 16)), none());
+}
+
+/// Nikon's older Coolpix store the even rows, then the odd.
+#[rstest]
+#[case("NIKON", "E8800\0", [1, 3, 2, 4])]
+#[case("NIKON", "NIKON D90\0", [1, 2, 3, 4])]
+#[case("SONY", "E8800\0", [1, 2, 3, 4])]
+fn an_older_coolpix_keeps_its_rows_in_two_fields(
+    #[case] make: &str,
+    #[case] model: &str,
+    #[case] want: [u16; 4],
+) {
+    let strip = [1u16, 2, 3, 4]
+        .map(|v| [v.to_le_bytes(); 4].concat())
+        .concat();
+    let file = camera_file(make, UNCOMPRESSED, (4, 4, 16), &strip, |at| {
+        let entries = vec![(MODEL, 2, model.len() as u32, at)];
+        (entries, model.as_bytes().to_vec())
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!([0, 1, 2, 3].map(|y| raw.data[y * 4]), want);
+}
+
+#[gtest]
 fn masked_rows_serve_when_no_columns_are() {
     let (w, h) = (12usize, 20usize);
     let mut data = vec![900u16; w * h];
@@ -1229,7 +1295,7 @@ fn full_colour_samples_develop_without_a_filter() {
         black: None,
         white: None,
     };
-    let raw = finish_with(image, &[], &[], 1);
+    let raw = finish(image, &[], 1);
     expect_that!((raw.cpp, raw.cfa.is_none()), eq((3, true)));
     expect_that!(raw.white[0], eq(2300.0));
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
@@ -1248,7 +1314,7 @@ fn a_filters_four_black_levels_repeat_two_by_two() {
         black: Some([1.0, 2.0, 3.0, 4.0]),
         white: None,
     };
-    let raw = finish_with(image, &[], &[], 1);
+    let raw = finish(image, &[], 1);
     let at = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3)].map(|(y, x)| raw.black.at(y, x, 0, 1));
     expect_that!(at, eq([1.0, 2.0, 3.0, 4.0, 2.0]));
 }
