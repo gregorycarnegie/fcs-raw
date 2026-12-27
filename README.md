@@ -183,23 +183,23 @@ mean of each format's files):
 |---|---|---|---|---|---|
 | IIQ | 4 | 24.5x | 2.08x | 15.9x | 1.55x |
 | NEF | 5 | 20.1x | 1.85x | 19.0x | 2.22x |
-| RW2 | 6 | 18.8x | 2.05x | 10.8x | 2.37x |
 | 3FR | 2 | 17.4x | 1.70x | 14.1x | 1.83x |
+| RW2 | 6 | 17.2x | 2.01x | 9.3x | 2.13x |
 | PEF | 4 | 15.5x | 1.52x | 13.1x | 1.67x |
 | CR2 | 6 | 14.3x | 1.60x | 10.8x | 1.55x |
 | ARW | 6 | 13.0x | 1.56x | 6.4x | 1.31x |
 | DNG | 6 | 12.8x | 1.15x | 9.4x | 1.66x |
+| SRW | 4 | 12.4x | 1.63x | 7.0x | 1.83x |
 | RAF | 6 | 9.8x | 1.42x | 2.8x | 0.90x |
 | ORF | 4 | 9.6x | 1.88x | 6.5x | 2.26x |
-| SRW | 4 | 9.6x | 1.32x | 4.2x | 0.88x |
 | CR3 | 6 | 8.2x | 1.35x | 2.0x | 0.98x |
-| **All** | **59** | **13.4x** | **1.58x** | **7.4x** | **1.49x** |
+| **All** | **59** | **13.5x** | **1.60x** | **7.5x** | **1.55x** |
 
-On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 11 of the 59
-faster: four of the six CR3s, by up to 14%, three of the four SRWs, by up to 2 times, and
-three uncompressed X-Trans RAFs and a DJI DNG, by 2.9 to 7.5 times. fcs-raw's decode of a
-file that is not a DNG includes fitting its colour to the embedded JPEG, which LibRaw has no
-need of. Decode and develop together, LibRaw is faster on 4 on one thread.
+On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 8 of the 59
+faster: four of the six CR3s, by up to 14%, and three uncompressed X-Trans RAFs and a DJI
+DNG, by 2.9 to 7.5 times. fcs-raw's decode of a file that is not a DNG includes fitting its
+colour to the embedded JPEG, which LibRaw has no need of. Decode and develop
+together, LibRaw is faster on 4 on one thread.
 
 The files are a random draw from [raw.pixls.us](https://raw.pixls.us) of 10 MP and over that
 both programs open, a camera at most once a format, on a Ryzen 9 7950X (16 cores) under
