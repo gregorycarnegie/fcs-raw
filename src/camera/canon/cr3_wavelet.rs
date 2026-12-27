@@ -218,102 +218,184 @@ pub fn odd_row(high: &[i32], above: &[i32], below: &[i32], out: &mut [i32])
 
 /// Low rows of a [`Level`] done together.
 #[cfg(not(verus_only))]
-const RUN: usize = 16;
+pub const RUN: usize = 8;
 
-/// Runs of low rows to a job at least: every job has buffers of its own to make.
+/// Work space that jobs hand on to one another: made anew for each, a job's time goes in waiting
+/// for the allocator that every core asks at once.
 #[cfg(not(verus_only))]
-const JOB: usize = 8;
+#[derive(Default)]
+pub struct Spare(std::sync::Mutex<Vec<[Vec<i32>; 3]>>);
 
-/// One level of 2-D synthesis, rows then columns.
 #[cfg(not(verus_only))]
-#[derive(Debug)]
-pub struct Level<'a> {
-    /// LL, HL, LH and HH.
-    bands: [&'a [i32]; 4],
-    /// How wide the low-pass and the high-pass rows are.
-    widths: (usize, usize),
-    left: bool,
-    /// The samples it gives: columns and rows.
-    size: (usize, usize),
+impl Spare {
+    pub fn with(&self, job: impl FnOnce(&mut [Vec<i32>; 3])) {
+        let held = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mine = held().pop().unwrap_or_default();
+        job(&mut mine);
+        held().push(mine);
+    }
+}
+
+/// The rows of a band that a level goes back to: the last it did, and the next, only looked at.
+#[cfg(not(verus_only))]
+const KEPT: usize = 2;
+
+/// Rows of a band, of which the first may have been let go.
+#[cfg(not(verus_only))]
+#[derive(Default)]
+pub struct Rows {
+    width: usize,
+    /// The number of the first row held.
+    first: usize,
+    /// The number after the last.
+    pub end: usize,
+    /// The rows, after `free` values.
+    data: Vec<i32>,
+    free: usize,
 }
 
 #[cfg(not(verus_only))]
-impl<'a> Level<'a> {
-    /// `None` when a band holds fewer rows than the level reads or the output is empty or too
-    /// large to address.
-    pub fn new(
-        bands: [&'a [i32]; 4],
-        (lw, hw): (usize, usize),
-        left: bool,
-        (ow, m): (usize, usize),
-    ) -> Option<Self> {
-        let (top, bottom) = (m.div_ceil(2), m / 2);
-        let sizes = [(top, lw), (top, hw), (bottom, lw), (bottom, hw)];
-        for (band, (rows, width)) in bands.iter().zip(sizes) {
-            if band.len() < rows.checked_mul(width)? {
-                return None;
-            }
+impl Rows {
+    pub fn new(width: usize) -> Self {
+        Self {
+            width,
+            data: vec![0; KEPT * width],
+            free: KEPT * width,
+            ..Self::default()
         }
-        (ow.checked_mul(m)? > 0).then_some(Self {
-            bands,
-            widths: (lw, hw),
+    }
+
+    pub fn row(&self, i: usize) -> &[i32] {
+        &self.data[self.free + (i - self.first) * self.width..][..self.width]
+    }
+
+    pub fn push(&mut self, row: &[i32]) {
+        self.data.extend_from_slice(row);
+        self.end += 1;
+    }
+
+    /// `n` more rows, of zeros.
+    fn more(&mut self, n: usize) -> &mut [i32] {
+        let held = self.data.len();
+        self.data.resize(held + n * self.width, 0);
+        self.end += n;
+        &mut self.data[held..]
+    }
+
+    /// Let go of the rows before `i`.
+    pub fn forget(&mut self, i: usize) {
+        let n = i.clamp(self.first, self.end) - self.first;
+        self.first += n;
+        self.free += n * self.width;
+    }
+
+    /// Go on to the rows of `ahead`, which follow these, and leave it to read on.
+    pub fn take(&mut self, ahead: &mut Rows) {
+        self.forget(self.end.saturating_sub(KEPT));
+        let held = &self.data[self.free..];
+        ahead.free -= held.len();
+        ahead.data[ahead.free..][..held.len()].copy_from_slice(held);
+        ahead.first = self.first;
+        std::mem::swap(self, ahead);
+        ahead.free = KEPT * self.width;
+        ahead.data.resize(ahead.free, 0);
+        (ahead.first, ahead.end) = (self.end, self.end);
+    }
+}
+
+/// One level of 2-D synthesis, rows then columns, as its bands' rows come in.
+#[cfg(not(verus_only))]
+pub struct Level {
+    /// LL, HL, LH and HH.
+    pub bands: [Rows; 4],
+    left: bool,
+    /// The samples it gives: columns and rows.
+    size: (usize, usize),
+    /// The low rows done.
+    pub done: usize,
+}
+
+#[cfg(not(verus_only))]
+impl Level {
+    /// Of low-pass and high-pass rows of these widths, giving `ow` x `m` samples.
+    pub fn new((lw, hw): (usize, usize), left: bool, (ow, m): (usize, usize)) -> Self {
+        Self {
+            bands: [lw, hw, lw, hw].map(Rows::new),
             left,
             size: (ow, m),
-        })
+            done: 0,
+        }
     }
 
-    /// The samples, row after row.
-    pub fn samples(&self) -> Vec<i32> {
-        let mut out = vec![0; self.size.0 * self.size.1];
-        out.par_chunks_mut(2 * RUN * self.size.0)
-            .with_min_len(JOB)
+    /// Up to which low row the rows held let it go: each needs the next, of every band.
+    pub fn ready(&self) -> usize {
+        let (top, bottom) = (self.size.1.div_ceil(2), self.size.1 / 2);
+        let [ll, hl, lh, hh] = self.bands.each_ref().map(|b| b.end);
+        let (low, high) = (ll.min(hl), lh.min(hh));
+        let end = match low >= top && high >= bottom {
+            true => top,
+            false => low.min(high).saturating_sub(1),
+        };
+        end.max(self.done)
+    }
+
+    /// The low rows before `end` are done: let go of what the next do not need.
+    pub fn finish(&mut self, end: usize) {
+        self.done = end;
+        let bands = self.bands.iter_mut();
+        bands.for_each(|b| b.forget(end.saturating_sub(1)));
+    }
+
+    /// The samples the low rows `ready` give, onto the end of `out`.
+    pub fn samples(
+        &mut self,
+        spare: &Spare,
+        scale: &(impl Fn(usize, usize, &mut [i32]) + Sync),
+        out: &mut Rows,
+    ) {
+        let (ow, m) = self.size;
+        let (done, end) = (self.done, self.ready());
+        out.more((2 * end).min(m) - (2 * done).min(m))
+            .par_chunks_mut(2 * RUN * ow)
             .enumerate()
-            .for_each_init(
-                || self.buffer(),
-                |buffer, (c, out)| self.run(buffer, c * RUN, out),
-            );
-        out
-    }
-
-    /// The samples into `rows`, each through `store`: generic, as a call for each is slow.
-    pub fn store(&self, mut rows: Vec<&mut [u16]>, store: impl Fn(i32) -> u16 + Sync) {
-        let ow = self.size.0;
-        rows.truncate(self.size.1);
-        rows.par_chunks_mut(2 * RUN)
-            .with_min_len(JOB)
-            .enumerate()
-            .for_each_init(
-                || (self.buffer(), vec![0; 2 * RUN * ow]),
-                |(buffer, lines), (c, rows)| {
-                    let lines = &mut lines[..rows.len() * ow];
-                    self.run(buffer, c * RUN, lines);
-                    for (row, line) in rows.iter_mut().zip(lines.chunks_exact(ow)) {
-                        row.iter_mut().zip(line).for_each(|(o, &v)| *o = store(v));
-                    }
-                },
-            );
-    }
-
-    /// Room for [`Level::run`] to work in.
-    fn buffer(&self) -> Vec<i32> {
-        vec![0; (2 * RUN + 4) * self.size.0]
+            .for_each(|(c, out)| {
+                spare.with(|[buffer, ..]| self.run(buffer, done + c * RUN, scale, out));
+            });
+        self.finish(end);
     }
 
     /// The output rows of low rows `first` on, up to `RUN` of them, as many as fill `out`.
-    fn run(&self, buffer: &mut [i32], first: usize, out: &mut [i32]) {
-        let ([ll, hl, lh, hh], (lw, hw), (ow, m)) = (self.bands, self.widths, self.size);
+    /// `scale` dequantises a row, given the number of its band and its own.
+    pub fn run(
+        &self,
+        buffer: &mut Vec<i32>,
+        first: usize,
+        scale: &impl Fn(usize, usize, &mut [i32]),
+        out: &mut [i32],
+    ) {
+        let ((lw, hw), (ow, m)) = ((self.bands[0].width, self.bands[1].width), self.size);
         let (top, bottom) = (m.div_ceil(2), m / 2);
+        buffer.resize((2 * RUN + 4) * ow + lw + hw, 0);
+        let (coefficients, buffer) = buffer.split_at_mut(lw + hw);
+        let (l, h) = coefficients.split_at_mut(lw);
+        let mut across = |low: usize, high: usize, i: usize, out: &mut [i32]| {
+            for (band, row) in [(low, &mut *l), (high, &mut *h)] {
+                row.copy_from_slice(self.bands[band].row(i));
+                scale(band, i, row);
+            }
+            line(l, h, self.left, out);
+        };
         // The rows' own synthesis: the low ones from `first`, one past the run, and the high
         // ones from `above`.
         let (lows, rest) = buffer.split_at_mut((RUN + 1) * ow);
         let (highs, after) = rest.split_at_mut((RUN + 2) * ow);
         let count = out.len().div_ceil(2 * ow);
         for (i, out) in (first..top.min(first + count + 1)).zip(lows.chunks_exact_mut(ow)) {
-            line(&ll[i * lw..][..lw], &hl[i * hw..][..hw], self.left, out);
+            across(0, 1, i, out);
         }
         let above = first.saturating_sub(1);
         for (i, out) in (above..bottom.min(first + count + 1)).zip(highs.chunks_exact_mut(ow)) {
-            line(&lh[i * lw..][..lw], &hh[i * hw..][..hw], self.left, out);
+            across(2, 3, i, out);
         }
         let low = |i: usize| &lows[(i - first) * ow..][..ow];
         let high = |i: usize| &highs[(i - above) * ow..][..ow];
