@@ -15,19 +15,26 @@ pub(crate) mod srf;
 
 use crate::bits::huffman::Huffman;
 use crate::bits::rows::Fault;
-use crate::camera::{Image, strips};
+use crate::camera::{Image, SONY_BLACK_LEVEL, four, strips};
 use crate::codecs::jpeg::{self, lossless_frame};
 use crate::dng::Layout;
 use crate::tiff::tags::*;
-use crate::tiff::{Ifd, Tiff};
+use crate::tiff::{Ifd, Tiff, reads};
 use crate::{Error, Result};
 use lines::sony_columns;
 use rayon::prelude::*;
 
 pub(crate) const SONY_CURVE: u16 = 0x7010;
 
-/// Where the DSLR-A100 keeps Minolta's MRW blocks.
+/// Where the DSLR-A100 keeps Minolta's MRW blocks, and later cameras their private directory.
 pub(crate) const DNG_PRIVATE_DATA: u16 = 0xc634;
+
+/// The private directory's offset, length and key of a second one, which is encrypted.
+pub(crate) const SR2_OFFSET: u16 = 0x7200;
+pub(crate) const SR2_LENGTH: u16 = 0x7201;
+pub(crate) const SR2_KEY: u16 = 0x7221;
+/// The DSC-R1's black level, in the place of [`SONY_BLACK_LEVEL`].
+pub(crate) const SR2_BLACK_LEVEL: u16 = 0x7300;
 
 /// The column-scanned format's code, measured from corpus files as Nikon's were: JPEG
 /// categories under a canonical code with every bit inverted. The all-zero code never
@@ -159,17 +166,47 @@ pub(crate) fn quad_tiles(
     Ok(Some(data))
 }
 
+/// Four BYTEs holding a word in the file's byte order.
+fn word_of(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<u32> {
+    let bytes = tiff.bytes_of(ifd, tag).ok()??.try_into().ok()?;
+    Some(if tiff.little {
+        u32::from_le_bytes(bytes)
+    } else {
+        u32::from_be_bytes(bytes)
+    })
+}
+
+/// Black per filter position from the encrypted directory, where cameras up to about 2016 keep
+/// it (with `srf`'s cipher). That directory's offsets count from the start of the file.
+pub(crate) fn private_black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
+    let private = tiff
+        .ifd(word_of(tiff, ifd0, DNG_PRIVATE_DATA)? as usize)
+        .ok()?;
+    let start = tiff.uint(&private, SR2_OFFSET).ok()? as usize;
+    let len = tiff.uint(&private, SR2_LENGTH).ok()? as usize;
+    let mut bytes = tiff.bytes.get(start..)?.get(..len)?.to_vec();
+    srf::unlock(&mut bytes, word_of(tiff, &private, SR2_KEY)?);
+    let inner = Tiff {
+        bytes: &bytes,
+        little: tiff.little,
+        first_ifd: 0,
+    };
+    let ifd = inner.ifd(0).ok()?;
+    let black = [SONY_BLACK_LEVEL, SR2_BLACK_LEVEL]
+        .into_iter()
+        .find_map(|tag| ifd.find(tag))
+        .filter(|e| (e.kind, e.count) == (3, 4))?;
+    let at = (inner.u32_at(black.field)? as usize).checked_sub(start)?;
+    let levels = reads::words(&bytes, at, 2, 4, tiff.little)?;
+    four(levels.into_iter().map(f64::from).collect())
+}
+
 /// Sony's DSLR-A100: its SubIFDs tag points at the column-scanned samples themselves, and
 /// DNGPrivateData at Minolta's blocks ("\0MRI", then named blocks, little-endian lengths),
 /// whose "\0PRD" holds an 8-byte version and then the sensor's height and width.
 pub(crate) fn a100(tiff: &Tiff, ifd0: &Ifd, max_pixels: usize) -> Result<Image> {
     let none = "SONY file has no raw image fcs-raw can find";
-    // Four BYTEs holding a pointer in the file's byte order.
-    let at = match tiff.bytes_of(ifd0, DNG_PRIVATE_DATA)? {
-        Some(&[a, b, c, d]) if tiff.little => u32::from_le_bytes([a, b, c, d]),
-        Some(&[a, b, c, d]) => u32::from_be_bytes([a, b, c, d]),
-        _ => return Err(none.into()),
-    } as usize;
+    let at = word_of(tiff, ifd0, DNG_PRIVATE_DATA).ok_or(none)? as usize;
     let blocks = tiff
         .bytes
         .get(at..)

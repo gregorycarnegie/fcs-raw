@@ -376,7 +376,9 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
             curve_top = Some(16383.0);
             arw6::decode(&strips(tiff, raw)?, w, h)?
         }
+        // Packed samples keep the top 12 of the 14 bits the levels are given at.
         SONY if strips(tiff, raw)?.len() == w * h / 2 * 3 => {
+            unit = 0.25;
             unpack_guess(&strips(tiff, raw)?, w, h, bits, make)?
         }
         SONY => {
@@ -462,6 +464,8 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         .or_else(|| four(tiff.get(raw, BLACK_LEVEL).ok()??))
         // The sensor's, which the camera has taken off a small raw.
         .or_else(|| nikon::black(tiff, ifd0, bits).filter(|_| !small))
+        .or_else(|| nikon::coolpix_black(tiff, ifd0, raw, w * h))
+        .or_else(|| sony::private_black(tiff, ifd0))
         .or_else(|| olympus::black(tiff, ifd0))
         .map(|b| b.map(|v| (v + pedestal) * unit))
         // Sony's YCbCr keeps the sensor's black, given at 14 bits, as a luma pedestal at

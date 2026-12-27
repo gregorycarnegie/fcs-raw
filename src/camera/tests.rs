@@ -250,7 +250,8 @@ use super::*;
 use crate::camera::finish::filter_of;
 use crate::camera::leaf::{LEAF_DATA, unfold_rows};
 use crate::camera::nikon::{
-    NIKON_BLACK_LEVEL, NIKON_COMPRESSION_HEADER, NIKON_NEF_COMPRESSION, SMALL_RAW, interleaved,
+    NIKON_BLACK_LEVEL, NIKON_COLOR_BALANCE, NIKON_COMPRESSION_HEADER, NIKON_NEF_COMPRESSION,
+    NRW_COLOR_BALANCE, SMALL_RAW, interleaved,
 };
 use crate::camera::olympus::{
     OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS, OLYMPUS_IMAGE_PROCESSING,
@@ -260,7 +261,7 @@ use crate::camera::panasonic::{
     PANA_BITS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_FORMAT, PANA_HEIGHT, PANA_WIDTH,
 };
 use crate::camera::pentax::PENTAX_HUFFMAN;
-use crate::camera::sony::DNG_PRIVATE_DATA;
+use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH, SR2_OFFSET};
 use crate::camera::ycc::CHROMA_GAIN;
 use crate::codecs::jpeg::lossless_frame;
 use crate::codecs::jpeg_strips::tests::jpeg;
@@ -1118,4 +1119,69 @@ fn a_plain_maker_note_is_a_directory_where_it_lies() {
     let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
     let note = crate::camera::maker_note_ifd(&tiff, &ifd0).unwrap();
     assert_eq!(tiff.uint(&note, 0x96).unwrap(), 7);
+}
+
+/// Where cameras up to about 2016 (`SONY_BLACK_LEVEL`) and the DSC-R1 keep it, at 14 bits.
+#[rstest::rstest]
+#[case::arw(SONY_BLACK_LEVEL, 3, 0, 16, [800.0, 801.0, 802.0, 803.0])]
+#[case::packed_to_12_bits(SONY_BLACK_LEVEL, 3, 0, 12, [200.0, 200.25, 200.5, 200.75])]
+#[case::r1(SR2_BLACK_LEVEL, 3, 0, 16, [800.0, 801.0, 802.0, 803.0])]
+#[case::not_shorts(SONY_BLACK_LEVEL, 4, 0, 16, [0.0; 4])]
+#[case::cut_short(SONY_BLACK_LEVEL, 3, 1, 16, [0.0; 4])]
+fn sonys_black_is_read_from_its_encrypted_directory(
+    #[case] tag: u16,
+    #[case] kind: u16,
+    #[case] past_end: u32,
+    #[case] bits: u32,
+    #[case] want: [f32; 4],
+) {
+    let strip = vec![5; (8 * 4 * bits / 8) as usize];
+    let compression = if bits == 12 { SONY } else { UNCOMPRESSED };
+    let file = camera_file("SONY", compression, (8, 4, bits), &strip, |at| {
+        // A plain directory of 42 bytes, then the encrypted one: one entry, and its values
+        // 18 bytes in, though their offset counts from the start of the file.
+        let start = at + 42;
+        let mut locked = directory(&[(tag, kind, 4, start + 18)]);
+        locked.extend([800u16, 801, 802, 803].map(u16::to_le_bytes).as_flattened());
+        srf::unlock(&mut locked, 0x1234_5678);
+        let mut bytes = directory(&[
+            (SR2_OFFSET, 4, 1, start),
+            (SR2_LENGTH, 4, 1, locked.len() as u32 + past_end),
+            (SR2_KEY, 7, 4, 0x1234_5678),
+        ]);
+        bytes.extend(locked);
+        (vec![(DNG_PRIVATE_DATA, 1, 4, at)], bytes)
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!(raw.black.levels, want);
+}
+
+/// Its notes give 200 at 12 bits or 3208 at 16; samples are packed or fill 16-bit words.
+#[rstest::rstest]
+#[case(NRW_COLOR_BALANCE, b"NRW 0104", 32, 200, 12, 200.0)]
+#[case(NRW_COLOR_BALANCE, b"NRW 0101", 32, 200, 16, 3200.0)]
+#[case(NIKON_COLOR_BALANCE, b"0500", 54, 3208, 16, 3208.0)]
+#[case(NIKON_COLOR_BALANCE, b"0502", 56, 3208, 12, 200.5)]
+#[case::another_layout(NRW_COLOR_BALANCE, b"NRW 0100", 32, 200, 12, 0.0)]
+#[case::a_dslrs(NIKON_COLOR_BALANCE, b"0217", 54, 3208, 12, 0.0)]
+fn a_coolpixs_black_is_among_its_colour_balance(
+    #[case] tag: u16,
+    #[case] version: &[u8],
+    #[case] at: usize,
+    #[case] value: u16,
+    #[case] stored: u32,
+    #[case] want: f32,
+) {
+    let mut balance = [0; 64];
+    balance[..version.len()].copy_from_slice(version);
+    balance[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    let mut note = b"Nikon\0\x02\0\0\0II*\0\x08\0\0\0".to_vec();
+    note.extend(directory(&[(tag, 7, 64, 26)]));
+    note.extend(balance);
+    let strip = vec![5; (8 * 4 * stored / 8) as usize];
+    let file = camera_file("NIKON", UNCOMPRESSED, (8, 4, 12), &strip, |at| {
+        exif_note(at, &note)
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!(raw.black.levels, [want; 4]);
 }
