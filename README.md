@@ -184,7 +184,7 @@ mean of each format's files):
 | IIQ | 4 | 24.5x | 2.08x | 15.9x | 1.55x |
 | NEF | 5 | 20.1x | 1.85x | 19.0x | 2.22x |
 | 3FR | 2 | 17.4x | 1.70x | 14.1x | 1.83x |
-| RW2 | 6 | 17.2x | 2.01x | 9.3x | 2.13x |
+| RW2 | 6 | 17.9x | 2.04x | 10.1x | 2.31x |
 | PEF | 4 | 15.5x | 1.52x | 13.1x | 1.67x |
 | CR2 | 6 | 14.3x | 1.60x | 10.8x | 1.55x |
 | ARW | 6 | 13.0x | 1.56x | 6.4x | 1.31x |
@@ -193,7 +193,7 @@ mean of each format's files):
 | RAF | 6 | 9.8x | 1.42x | 2.8x | 0.90x |
 | ORF | 4 | 9.6x | 1.88x | 6.5x | 2.26x |
 | CR3 | 6 | 8.2x | 1.35x | 2.0x | 0.98x |
-| **All** | **59** | **13.5x** | **1.60x** | **7.5x** | **1.55x** |
+| **All** | **59** | **13.5x** | **1.60x** | **7.6x** | **1.56x** |
 
 On all cores fcs-raw is faster on every file. On one thread LibRaw decodes 8 of the 59
 faster: four of the six CR3s, by up to 14%, and three uncompressed X-Trans RAFs and a DJI
