@@ -1,7 +1,9 @@
-//! Bayer demosaicing by Malvar, He and Cutler, "High-quality linear interpolation for
-//! demosaicing of Bayer-patterned color images" (ICASSP 2004): bilinear interpolation
-//! corrected by the gradient of the colour that was sampled. Fixed 5x5 linear filters, so
-//! it vectorises well; edges reflect the image, keeping the filter pattern in step.
+//! Bayer demosaicing by colour difference along the row and along the column. Each direction's
+//! green less red or blue is Hamilton and Adams's (US patent 5629734, 1997); the two are smoothed
+//! along their own direction and weighed by the inverse of their squared gradients, after
+//! Pekkucuksen and Altunbasak, "Gradient based threshold free color filter array interpolation"
+//! (ICIP 2010), with a shorter reach. No choice is made between them, so it vectorises well;
+//! edges reflect the image, keeping the filter pattern in step.
 //!
 //! Other patterns (X-Trans) are demosaiced by colour difference: green from its nearest
 //! samples, then red and blue as green plus the nearby difference from green.
@@ -109,7 +111,7 @@ impl Window {
 }
 
 /// The rows a demosaic keeps between one row and the next.
-pub struct Lines([Window; 2]);
+pub struct Lines([Window; 3]);
 
 impl Lines {
     /// Forget the rows held: other columns are next.
@@ -137,8 +139,8 @@ pub fn by_difference(plane: &[f32], width: usize, height: usize, cfa: &Cfa) -> V
 /// Demosaic `plane` (`width` x `height`, values in [0, 1]) under the 2x2 filter `cfa`
 /// (0 red, 1 green, 2 blue, row by row) into interleaved RGB clamped to [0, 1].
 #[cfg(test)]
-pub fn malvar(plane: &[f32], width: usize, height: usize, cfa: [u8; 4]) -> Vec<f32> {
-    let m = Malvar::new(
+pub fn directional(plane: &[f32], width: usize, height: usize, cfa: [u8; 4]) -> Vec<f32> {
+    let m = Directional::new(
         width,
         height,
         cfa,
@@ -295,7 +297,11 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
 
     pub fn lines(&self) -> Lines {
         // Of the plane, and of green with the plane's difference from it after it.
-        Lines([Window::new(11, self.width), Window::new(7, 2 * self.width)])
+        Lines([
+            Window::new(11, self.width),
+            Window::new(7, 2 * self.width),
+            Window::new(0, 0),
+        ])
     }
 
     /// The `want` samples' `value` within `radius` of (`y`, `x`), weighted by inverse squared
@@ -388,7 +394,7 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
     }
 
     /// Row `y`'s red, then its green, then its blue.
-    pub fn row(&self, y: usize, Lines([plane, green]): &mut Lines, out: &mut [f32]) {
+    pub fn row(&self, y: usize, Lines([plane, green, _]): &mut Lines, out: &mut [f32]) {
         let (width, last) = (self.width, self.height - 1);
         for near in y.saturating_sub(3)..=(y + 3).min(last) {
             for row in near.saturating_sub(2)..=(near + 2).min(last) {
@@ -438,25 +444,29 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
     }
 }
 
-// Which of Malvar's sums a channel takes, in `row`'s eight-wide loop.
-const ROW: usize = 0;
-const COL: usize = 1;
-const CENTRE: usize = 2;
-const GREEN: usize = 3;
-const OPPOSITE: usize = 4;
+/// The least a direction's squared gradients count as: flat areas and noise favour neither.
+const LEVEL: f32 = 1e-4;
 
-/// Malvar's demosaic a row at a time, from the plane's rows as `fill` fills the columns asked
-/// for of them.
-pub struct Malvar<F> {
+/// The Bayer demosaic a row at a time, from the plane's rows as `fill` fills the columns asked
+/// for of them. Its steps run a little past the columns they need, whole vectors throughout.
+pub struct Directional<F> {
     fill: F,
     width: usize,
     height: usize,
     cfa: [u8; 4],
 }
 
-impl<F: Fn(usize, Range<usize>, &mut [f32])> Malvar<F> {
+impl<F: Fn(usize, Range<usize>, &mut [f32])> Directional<F> {
+    /// Rows and columns kept on every side: one more than are read, an even number keeping the
+    /// pattern in step.
+    const PAD: usize = 6;
+
+    /// How much longer a kept row is than the columns asked for: [`Self::PAD`] either side, and
+    /// room for the vectors that run past them.
+    const LONGER: usize = 20;
+
     pub fn new(width: usize, height: usize, cfa: [u8; 4], fill: F) -> Self {
-        Malvar {
+        Directional {
             fill,
             width,
             height,
@@ -466,133 +476,160 @@ impl<F: Fn(usize, Range<usize>, &mut [f32])> Malvar<F> {
 
     /// For any columns: [`Lines::reset`] says when others are next.
     pub fn lines(&self) -> Lines {
-        Lines([Window::new(5, 0), Window::new(1, 0)])
+        Lines([Window::new(6, 0), Window::new(5, 0), Window::new(3, 0)])
     }
 
-    /// The columns `xs` and two on either side of row `y - 2` of the plane, reflected where
-    /// outside the image. Reflecting about the edge pixel keeps every padded pixel's filter
-    /// colour that of its position.
+    /// Whether row `y` starts with green.
+    fn green_first(&self, y: usize) -> bool {
+        self.cfa[(y & 1) * 2] == 1
+    }
+
+    /// The columns `xs` and [`Self::PAD`] on either side of row `y - PAD` of the plane, reflected
+    /// where outside the image. Reflecting about the edge pixels keeps every padded pixel's
+    /// filter colour that of its position.
     fn padded(&self, y: usize, xs: &Range<usize>, out: &mut [f32]) {
-        // Both count from two before the first.
+        // Both count from `PAD` before the first.
         let reflect = |i: usize, n: usize| -> usize {
-            let (i, n) = (i as isize - 2, n as isize);
-            let r = if i < 0 {
-                -i
-            } else if i >= n {
-                2 * n - 2 - i
-            } else {
-                i
-            };
-            r.clamp(0, n - 1) as usize
+            let period = (2 * (n - 1)).max(1);
+            let i = (i + Self::PAD * period - Self::PAD) % period;
+            i.min(period - i)
         };
-        let (from, to) = (xs.start.saturating_sub(2), (xs.end + 2).min(self.width));
-        let inside = &mut out[from + 2 - xs.start..][..to - from];
-        (self.fill)(reflect(y, self.height), from..to, inside);
-        for i in [0, 1, xs.len() + 2, xs.len() + 3] {
-            let x = xs.start + i;
-            if x < 2 || x >= self.width + 2 {
-                out[i] = out[reflect(x, self.width) + 2 - xs.start];
-            }
+        let columns = xs.start.saturating_sub(Self::PAD)..(xs.end + Self::PAD).min(self.width);
+        let from = columns.start + Self::PAD - xs.start;
+        let to = from + columns.len();
+        (self.fill)(reflect(y, self.height), columns, &mut out[from..to]);
+        for i in (0..from).chain(to..xs.len() + 2 * Self::PAD) {
+            out[i] = out[reflect(xs.start + i, self.width) + Self::PAD - xs.start];
+        }
+    }
+
+    /// Green less the other colour of a row, along it, then green less the other colour of each
+    /// column, along that: one of the two sampled, the other from the pixels either side,
+    /// corrected by how the sampled one curves. `rows` are the plane's from two above.
+    fn apart(green_first: bool, rows: [&[f32]; 5], out: &mut [f32]) {
+        let (across, down) = out.split_at_mut(rows[0].len());
+        let sign = if green_first { -0.25 } else { 0.25 };
+        let sign =
+            f32x8::from([0, 1, 2, 3, 4, 5, 6, 7].map(|l| if l % 2 == 0 { sign } else { -sign }));
+        for x in (2..across.len() - 9).step_by(8) {
+            // Everything the eight read, one bounds check a row.
+            let near = rows.map(|row| row[x - 2..].first_chunk::<12>().unwrap_or(&[0.0; 12]));
+            let v = |down: usize, across: usize| eight(near[down], across);
+            let apart =
+                |beside: f32x8, far: f32x8| sign * (f32x8::splat(2.0) * (beside - v(2, 2)) - far);
+            let row = apart(v(2, 1) + v(2, 3), v(2, 0) + v(2, 4));
+            let column = apart(v(1, 2) + v(3, 2), v(0, 2) + v(4, 2));
+            across[x..x + 8].copy_from_slice(&row.to_array());
+            down[x..x + 8].copy_from_slice(&column.to_array());
+        }
+    }
+
+    /// Green less the sampled colour at a row's red or blue pixels: along the row and along the
+    /// column, each smoothed that way and weighed by the other's gradients nearby. `rows` are
+    /// [`Self::apart`]'s from two above; room for the gradients follows in `out`.
+    fn difference(rows: [&[f32]; 5], out: &mut [f32]) {
+        let width = out.len() / 3;
+        let (out, gradients) = out.split_at_mut(width);
+        let (steep_across, steep_down) = gradients.split_at_mut(width);
+        let rows = rows.map(|row| row.split_at(width));
+        // Those the eight at `x` read of a row, from the one before.
+        fn near(row: &[f32], x: usize) -> &[f32; 10] {
+            row[x - 1..].first_chunk().unwrap_or(&[0.0; 10])
+        }
+        let square = |v: f32x8| v * v;
+        for x in (3..width - 9).step_by(8) {
+            let across = [1, 2, 3].map(|k| near(rows[k].0, x));
+            let down = rows.map(|row| near(row.1, x));
+            let a = across.map(|row| square(eight(row, 2) - eight(row, 0)));
+            let d = [1, 2, 3].map(|k| square(eight(down[k + 1], 1) - eight(down[k - 1], 1)));
+            steep_across[x..x + 8].copy_from_slice(&(a[0] + a[1] + a[2]).to_array());
+            steep_down[x..x + 8].copy_from_slice(&(d[0] + d[1] + d[2]).to_array());
+        }
+        let (half, quarter) = (f32x8::splat(0.5), f32x8::splat(0.25));
+        for x in (4..width - 9).step_by(8) {
+            let [a, d] = [&*steep_across, &*steep_down].map(|steep| {
+                let steep = near(steep, x);
+                eight(steep, 0) + eight(steep, 1) + eight(steep, 2) + f32x8::splat(LEVEL)
+            });
+            let here = near(rows[2].0, x);
+            let [above, down, below] = [1, 2, 3].map(|k| eight(near(rows[k].1, x), 1));
+            let row = half * eight(here, 1) + quarter * (eight(here, 0) + eight(here, 2));
+            let column = half * down + quarter * (above + below);
+            let v = (d * row + a * column) / (a + d);
+            out[x..x + 8].copy_from_slice(&v.to_array());
         }
     }
 
     /// The red of row `y`'s columns `xs`, then their green, then their blue. `xs` starts at an
     /// even column.
-    pub fn row(&self, y: usize, xs: Range<usize>, Lines([lines, _]): &mut Lines, out: &mut [f32]) {
-        if lines.width != xs.len() + 4 {
-            lines.reset(xs.len() + 4);
+    pub fn row(&self, y: usize, xs: Range<usize>, lines: &mut Lines, out: &mut [f32]) {
+        let Lines([plane, apart, difference]) = lines;
+        let kept = xs.len() + Self::LONGER;
+        if plane.width != kept {
+            plane.reset(kept);
+            apart.reset(2 * kept);
+            difference.reset(3 * kept);
         }
-        for near in y..y + 5 {
-            lines.need(near, |out| self.padded(near, &xs, out));
-        }
-        let rows: [&[f32]; 5] = std::array::from_fn(|k| lines.row(y + k));
-        let (width, cfa) = (xs.len(), self.cfa);
-        let (red, rest) = out.split_at_mut(width);
-        let (green, blue) = rest.split_at_mut(width);
-        let done = width / 8 * 8;
-        // Eight pixels at a time, every lane working both sites' sums as the loop below
-        // does, then taking its own: a row's sites alternate by column, from an even one.
-        let sources = [0, 1].map(|p| {
-            let colour = cfa[(y & 1) * 2 + p];
-            if colour == 1 {
-                if cfa[(y & 1) * 2 + (1 - p)] == 0 {
-                    [ROW, CENTRE, COL]
-                } else {
-                    [COL, CENTRE, ROW]
+        // Rows are kept by their number from `PAD` above the image.
+        let y = y + Self::PAD;
+        // Each step asks for rows only when it runs: those a kept row was made from may be gone.
+        for near in y - 1..=y + 1 {
+            difference.need(near, |out| {
+                for row in near - 2..=near + 2 {
+                    apart.need(row, |out| {
+                        for row in row - 2..=row + 2 {
+                            plane.need(row, |out| self.padded(row, &xs, out));
+                        }
+                        let rows = std::array::from_fn(|k| plane.row(row + k - 2));
+                        Self::apart(self.green_first(row), rows, out);
+                    });
                 }
-            } else if colour == 0 {
-                [CENTRE, GREEN, OPPOSITE]
-            } else {
-                [OPPOSITE, GREEN, CENTRE]
-            }
-        });
-        let even =
-            f32x8::from([0, 1, 2, 3, 4, 5, 6, 7].map(|l| if l % 2 == 0 { -1.0 } else { 1.0 }))
-                .simd_lt(f32x8::ZERO);
-        let outs = red
-            .as_chunks_mut::<8>()
-            .0
-            .iter_mut()
-            .zip(green.as_chunks_mut::<8>().0)
-            .zip(blue.as_chunks_mut::<8>().0);
-        for (chunk, ((r, g), b)) in outs.enumerate() {
+                Self::difference(std::array::from_fn(|k| apart.row(near + k - 2)), out);
+            });
+        }
+        let samples = plane.row(y);
+        let [above, here, below] = [y - 1, y, y + 1].map(|y| difference.row(y));
+        let first = self.green_first(y);
+        let greens = f32x8::from(std::array::from_fn::<f32, 8, _>(|l| {
+            if (l % 2 == 0) == first { -1.0 } else { 1.0 }
+        }))
+        .simd_lt(f32x8::ZERO);
+        let (red, rest) = out.split_at_mut(xs.len());
+        let (green, blue) = rest.split_at_mut(xs.len());
+        // The colour the row samples beside green, and the other.
+        let (own, other) = if self.cfa[(y & 1) * 2 + usize::from(first)] == 0 {
+            (red, blue)
+        } else {
+            (blue, red)
+        };
+        let (half, quarter) = (f32x8::splat(0.5), f32x8::splat(0.25));
+        let outs = own
+            .chunks_mut(8)
+            .zip(green.chunks_mut(8))
+            .zip(other.chunks_mut(8));
+        for (k, ((own, green), other)) in outs.enumerate() {
+            let x = k * 8 + Self::PAD;
+            let centre = eight(samples, x);
             // Everything the eight read, one bounds check a row.
-            let near = rows.map(|row| row[chunk * 8..].first_chunk::<12>().unwrap_or(&[0.0; 12]));
-            let v = |dy: isize, dx: isize| eight(near[(dy + 2) as usize], (dx + 2) as usize);
-            let s = f32x8::splat;
-            let centre = v(0, 0);
-            let cross_far = v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2);
-            let diagonal = v(-1, -1) + v(-1, 1) + v(1, -1) + v(1, 1);
-            // An eighth is exact: multiplying by it is dividing by 8.
-            let along_row =
-                (s(5.0) * centre + s(4.0) * (v(0, -1) + v(0, 1)) - (v(0, -2) + v(0, 2)) - diagonal
-                    + s(0.5) * (v(-2, 0) + v(2, 0)))
-                    * s(0.125);
-            let along_col =
-                (s(5.0) * centre + s(4.0) * (v(-1, 0) + v(1, 0)) - (v(-2, 0) + v(2, 0)) - diagonal
-                    + s(0.5) * (v(0, -2) + v(0, 2)))
-                    * s(0.125);
-            let cross = v(-1, 0) + v(1, 0) + v(0, -1) + v(0, 1);
-            let green = (s(4.0) * centre + s(2.0) * cross - cross_far) * s(0.125);
-            let opposite = (s(6.0) * centre + s(2.0) * diagonal - s(1.5) * cross_far) * s(0.125);
-            let sums = [along_row, along_col, centre, green, opposite];
-            for (k, o) in [r, g, b].into_iter().enumerate() {
-                let pick = even.select(sums[sources[0][k]], sums[sources[1][k]]);
-                *o = crate::develop::color::clamp8(pick, 0.0, 1.0).to_array();
+            let [above, here, below] = [above, here, below]
+                .map(|row| row[x - 1..].first_chunk::<10>().unwrap_or(&[0.0; 10]));
+            let g = centre + eight(here, 1);
+            let diagonal = eight(above, 0) + eight(above, 2) + eight(below, 0) + eight(below, 2);
+            let along_row = centre - half * (eight(here, 0) + eight(here, 2));
+            let along_column = centre - half * (eight(above, 1) + eight(below, 1));
+            // At green, and at the row's other colour.
+            for (out, at_green, at_own) in [
+                (own, along_row, centre),
+                (green, centre, g),
+                (other, along_column, g - quarter * diagonal),
+            ] {
+                let v = greens.select(at_green, at_own);
+                let v = crate::develop::color::clamp8(v, 0.0, 1.0).to_array();
+                match out.as_mut_array::<8>() {
+                    Some(out) => *out = v,
+                    None => out.copy_from_slice(&v[..out.len()]),
+                }
             }
-        }
-        for x in done..width {
-            let v = |dy: isize, dx: isize| rows[(dy + 2) as usize][(x + 2).wrapping_add_signed(dx)];
-            let centre = v(0, 0);
-            let cross_far = v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2);
-            let diagonal = v(-1, -1) + v(-1, 1) + v(1, -1) + v(1, 1);
-            let colour = cfa[(y & 1) * 2 + (x & 1)];
-            let rgb = if colour == 1 {
-                // Green: the other two from the row's and the column's neighbours.
-                let along_row =
-                    (5.0 * centre + 4.0 * (v(0, -1) + v(0, 1)) - (v(0, -2) + v(0, 2)) - diagonal
-                        + 0.5 * (v(-2, 0) + v(2, 0)))
-                        / 8.0;
-                let along_col =
-                    (5.0 * centre + 4.0 * (v(-1, 0) + v(1, 0)) - (v(-2, 0) + v(2, 0)) - diagonal
-                        + 0.5 * (v(0, -2) + v(0, 2)))
-                        / 8.0;
-                if cfa[(y & 1) * 2 + ((x + 1) & 1)] == 0 {
-                    [along_row, centre, along_col]
-                } else {
-                    [along_col, centre, along_row]
-                }
-            } else {
-                let cross = v(-1, 0) + v(1, 0) + v(0, -1) + v(0, 1);
-                let green = (4.0 * centre + 2.0 * cross - cross_far) / 8.0;
-                let opposite = (6.0 * centre + 2.0 * diagonal - 1.5 * cross_far) / 8.0;
-                if colour == 0 {
-                    [centre, green, opposite]
-                } else {
-                    [opposite, green, centre]
-                }
-            };
-            [red[x], green[x], blue[x]] = rgb.map(|c| c.clamp(0.0, 1.0));
         }
     }
 }
@@ -673,7 +710,7 @@ mod tests {
         let (width, height) = size;
         let rgb = [0.6, 0.3, 0.1];
         let cfa = PATTERNS[pattern];
-        let out = malvar(&mosaic(rgb, width, height, cfa), width, height, cfa);
+        let out = directional(&mosaic(rgb, width, height, cfa), width, height, cfa);
         assert_that!(out.len(), eq(width * height * 3));
         // The filters' weights sum to one, so a flat field is reproduced exactly; the
         // tiniest images reflect onto themselves and are only held in range.
@@ -692,7 +729,7 @@ mod tests {
         let (width, height) = (6, 6);
         let cfa = PATTERNS[0];
         let plane: Vec<f32> = (0..width * height).map(|i| (i % 7) as f32 / 7.0).collect();
-        let out = malvar(&plane, width, height, cfa);
+        let out = directional(&plane, width, height, cfa);
         for (i, &v) in plane.iter().enumerate() {
             let colour = cfa[((i / width) & 1) * 2 + ((i % width) & 1)] as usize;
             expect_that!(out[i * 3 + colour], near(v, 1e-6));
@@ -702,14 +739,14 @@ mod tests {
     #[rstest]
     fn linear_ramps_are_reproduced_away_from_the_edges(#[values(0, 1, 2, 3)] pattern: usize) {
         // Each channel its own plane a + bx + cy, slopes distinct and non-zero in both
-        // directions: Malvar's symmetric filters reproduce any plane exactly, so a tap
+        // directions: the symmetric filters reproduce any plane exactly, so a tap
         // moved to the wrong side shows wherever the slope along it is non-zero.
         let planes = [
             (0.2, 0.011, 0.023),
             (0.3, 0.031, -0.013),
             (0.6, -0.017, 0.007),
         ];
-        let (width, height) = (11, 9);
+        let (width, height) = (19, 15);
         let cfa = PATTERNS[pattern];
         let value = |c: usize, x: usize, y: usize| {
             let (a, b, d) = planes[c];
@@ -721,9 +758,9 @@ mod tests {
                 value(usize::from(cfa[(y & 1) * 2 + (x & 1)]), x, y)
             })
             .collect();
-        let out = malvar(&plane, width, height, cfa);
-        for y in 2..height - 2 {
-            for x in 2..width - 2 {
+        let out = directional(&plane, width, height, cfa);
+        for y in 5..height - 5 {
+            for x in 5..width - 5 {
                 for c in 0..3 {
                     assert_that!(out[(y * width + x) * 3 + c], near(value(c, x, y), 1e-5));
                 }
@@ -733,21 +770,118 @@ mod tests {
 
     #[test]
     fn padding_reflects_about_the_edge_pixels() {
-        // A 5x3 plane numbered row by row; two reflected pixels on every side.
+        // A 5x3 plane numbered row by row; six reflected pixels on every side, more than there are.
         let plane: Vec<f32> = (0..15).map(|v| v as f32).collect();
-        let m = Malvar::new(5, 3, PATTERNS[0], |y, xs: Range<usize>, row: &mut [f32]| {
+        let m = Directional::new(5, 3, PATTERNS[0], |y, xs: Range<usize>, row: &mut [f32]| {
             row.copy_from_slice(&plane[y * 5..][xs])
         });
         let row = |r: usize| {
-            let mut out = vec![0.0; 9];
+            let mut out = vec![0.0; 17];
             m.padded(r, &(0..5), &mut out);
             out
         };
-        assert_that!(row(2), eq(&[2.0, 1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 3.0, 2.0]));
-        // Row -2 reflects to row 2, row -1 to row 1, and row 3 (past the bottom) to row 1.
-        assert_that!(row(0)[2..7], eq(&plane[10..15]));
-        assert_that!(row(1)[2..7], eq(&plane[5..10]));
-        assert_that!(row(5)[2..7], eq(&plane[5..10]));
+        let columns = [2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2];
+        let rows = [2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0];
+        for (r, from) in rows.into_iter().enumerate() {
+            assert_that!(row(r), eq(&columns.map(|x| (from * 5 + x) as f32)));
+        }
+    }
+
+    /// Every row made once, and none longer than it need be.
+    #[gtest]
+    fn rows_are_made_once() {
+        let (width, height) = (21, 40);
+        let made = std::cell::Cell::new(0);
+        let m = Directional::new(width, height, PATTERNS[0], |_, _, row: &mut [f32]| {
+            made.set(made.get() + 1);
+            row.fill(0.5);
+        });
+        let mut lines = m.lines();
+        all_rows(width, height, |y, row| m.row(y, 0..width, &mut lines, row));
+        // The image's, and the five it reads above and below it.
+        expect_that!(made.get(), eq(height + 10));
+        expect_that!(lines.0[0].width, eq(width + 20));
+    }
+
+    proptest! {
+        /// The method as its formulas have it, a pixel at a time.
+        #[test]
+        fn every_pixel_is_what_the_formulas_give(pattern in 0usize..4, seed in any::<u32>()) {
+            const W: isize = 19;
+            const H: isize = 13;
+            let mut s = seed | 1;
+            let plane: Vec<f32> = (0..W * H)
+                .map(|_| {
+                    s ^= s << 13;
+                    s ^= s >> 17;
+                    s ^= s << 5;
+                    0.3 + (s % 1001) as f32 / 4000.0
+                })
+                .collect();
+            let cfa = PATTERNS[pattern];
+            let colour = |y: isize, x: isize| cfa[((y & 1) * 2 + (x & 1)) as usize];
+            let mirror = |i: isize, n: isize| if i.abs() < n { i.abs() } else { 2 * n - 2 - i };
+            let v = |y: isize, x: isize| plane[(mirror(y, H) * W + mirror(x, W)) as usize];
+            // Green less the other colour along (`dy`, `dx`).
+            let apart = |y: isize, x: isize, (dy, dx): (isize, isize)| {
+                let mean = |k: isize| (v(y - k * dy, x - k * dx) + v(y + k * dy, x + k * dx)) / 2.0;
+                let other = mean(1) + (v(y, x) - mean(2)) / 2.0;
+                if colour(y, x) == 1 { v(y, x) - other } else { other - v(y, x) }
+            };
+            let steep = |y: isize, x: isize, along: (isize, isize)| {
+                let step = |y: isize, x: isize| {
+                    apart(y + along.0, x + along.1, along) - apart(y - along.0, x - along.1, along)
+                };
+                let near = (0..9).map(|i| step(y + i / 3 - 1, x + i % 3 - 1).powi(2));
+                near.sum::<f32>() + 1e-4
+            };
+            let difference = |y: isize, x: isize| {
+                let [row, column] = [(0, 1), (1, 0)].map(|(dy, dx)| {
+                    let beside = apart(y - dy, x - dx, (dy, dx)) + apart(y + dy, x + dx, (dy, dx));
+                    let smooth = apart(y, x, (dy, dx)) / 2.0 + beside / 4.0;
+                    (smooth, 1.0 / steep(y, x, (dy, dx)))
+                });
+                (row.0 * row.1 + column.0 * column.1) / (row.1 + column.1)
+            };
+            let out = directional(&plane, W as usize, H as usize, cfa);
+            for (i, px) in out.as_chunks::<3>().0.iter().enumerate() {
+                let (y, x) = (i as isize / W, i as isize % W);
+                let mean = |at: &[(isize, isize)]| {
+                    at.iter().map(|(dy, dx)| difference(y + dy, x + dx)).sum::<f32>()
+                        / at.len() as f32
+                };
+                let mut want = [v(y, x); 3];
+                if colour(y, x) == 1 {
+                    want[usize::from(colour(y, x + 1))] -= mean(&[(0, -1), (0, 1)]);
+                    want[usize::from(colour(y + 1, x))] -= mean(&[(-1, 0), (1, 0)]);
+                } else {
+                    want[1] += difference(y, x);
+                    want[usize::from(colour(y + 1, x + 1))] =
+                        want[1] - mean(&[(-1, -1), (-1, 1), (1, -1), (1, 1)]);
+                }
+                for c in 0..3 {
+                    prop_assert!((px[c] - want[c].clamp(0.0, 1.0)).abs() < 1e-4);
+                }
+            }
+        }
+    }
+
+    #[rstest]
+    fn a_sharp_grey_edge_stays_grey(
+        #[values(0, 1, 2, 3)] pattern: usize,
+        #[values(false, true)] upright: bool,
+    ) {
+        // Dark to light between two columns or two rows, in which only one direction is smooth.
+        let (width, height) = (24, 24);
+        let grey = |i: usize| {
+            let along = if upright { i % width } else { i / width };
+            if along < 11 { 0.2 } else { 0.8 }
+        };
+        let plane: Vec<f32> = (0..width * height).map(grey).collect();
+        let out = directional(&plane, width, height, PATTERNS[pattern]);
+        for (i, px) in out.as_chunks::<3>().0.iter().enumerate() {
+            assert_that!(*px, each(near(grey(i), 1e-3)));
+        }
     }
 
     proptest! {
@@ -765,12 +899,12 @@ mod tests {
                     (s % 1001) as f32 / 1000.0
                 })
                 .collect();
-            let out = malvar(&plane, width, height, PATTERNS[pattern]);
+            let out = directional(&plane, width, height, PATTERNS[pattern]);
             prop_assert!(out.iter().all(|v| (0.0..=1.0).contains(v)));
             // Any columns alone are what they are among the rest.
             let from = from % width / 2 * 2;
             let to = from + 1 + count % (width - from);
-            let m = Malvar::new(width, height, PATTERNS[pattern], |y, xs: Range<usize>, row: &mut [f32]| {
+            let m = Directional::new(width, height, PATTERNS[pattern], |y, xs: Range<usize>, row: &mut [f32]| {
                 row.copy_from_slice(&plane[y * width..][xs])
             });
             let (mut lines, mut part) = (m.lines(), vec![0.0; (to - from) * 3]);

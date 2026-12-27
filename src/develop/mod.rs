@@ -207,7 +207,7 @@ impl Raw {
             }
         };
         let bayer = self.cfa.and_then(|cfa| cfa.as_bayer());
-        let malvar = bayer.map(|b| demosaic::Malvar::new(aw, ah, b, mosaic));
+        let directional = bayer.map(|b| demosaic::Directional::new(aw, ah, b, mosaic));
         let difference = match (self.cfa, bayer) {
             (Some(cfa), None) => {
                 let row = |y: usize, out: &mut [f32]| mosaic(y, 0..aw, out);
@@ -215,7 +215,7 @@ impl Raw {
             }
             _ => None,
         };
-        let lines = || match (&malvar, &difference) {
+        let lines = || match (&directional, &difference) {
             (Some(m), _) => Some(m.lines()),
             (_, Some(d)) => Some(d.lines()),
             _ => None,
@@ -225,7 +225,7 @@ impl Raw {
         type Lines = Option<demosaic::Lines>;
         let fill = |y: usize, xs: Range<usize>, lines: &mut Lines, row: &mut [f32]| {
             let w = xs.len();
-            match (&malvar, &difference, lines) {
+            match (&directional, &difference, lines) {
                 (Some(m), _, Some(lines)) => m.row(y, xs, lines, row),
                 (_, Some(d), Some(lines)) => d.row(y, lines, row),
                 _ if cpp == 3 => {

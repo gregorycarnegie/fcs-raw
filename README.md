@@ -212,9 +212,9 @@ guessed place, and is kept only where the piece before it arrives at the same st
 ## Licence and provenance
 
 MIT OR Apache-2.0. fcs-raw is a clean-room implementation: written from the DNG, TIFF and
-JPEG specifications and the published demosaicing literature (Malvar, He and Cutler,
-2004). The VC-5 decoder is ported from GoPro's GPR SDK (<https://github.com/gopro/gpr>,
-copyright 2018 GoPro Inc, Apache-2.0 OR MIT), its codebook included. The X3F (Sigma
+JPEG specifications and the published demosaicing literature (Hamilton and Adams, 1997;
+Pekkucuksen and Altunbasak, 2010). The VC-5 decoder is ported from GoPro's GPR SDK
+(<https://github.com/gopro/gpr>, copyright 2018 GoPro Inc, Apache-2.0 OR MIT), its codebook included. The X3F (Sigma
 Foveon) decoder is ported from the Kalpanika X3F tools (<https://github.com/Kalpanika/x3f>,
 copyright 2015 Roland Karlsson, Erik Karlsson and Mark Roden, BSD-style licence, its
 notice kept in `src/camera/sigma/mod.rs`). The CR3 (Canon CRX) decoder is written from the libcrx format
