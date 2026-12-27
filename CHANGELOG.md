@@ -44,6 +44,10 @@ Notable changes to fcs-raw, newest first, in the format of
   red and blue swapped.
 - Samsung NX300, NX300M, NX2000 and Galaxy NX files no longer come out green and purple: they
   state another sensor's colour filter, which is now checked against the photo.
+- Fujifilm's EXR compacts (F550 to F900, HS20 to HS33, X10, X-S1, XF1), the X100, and X-T5 and
+  X-M5 files cropped to 16:9 develop with the black level they state. It was read from outside
+  the picture, which left them washed out in the wrong colours. X-Pro1 files no longer come out
+  pale and banded: how their samples are packed is read from the file.
 - Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
   RGB. They were read as a mosaic and came out as noise.
 

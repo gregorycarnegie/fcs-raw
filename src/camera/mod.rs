@@ -29,7 +29,7 @@ mod ycc;
 
 pub(crate) use finish::{finish, finish_fitted, finish_with, masked_black, shifted};
 pub(crate) use packing::{
-    Packing, looks_like_noise, rough_score, unpack_among, unpack_as, unpack_choose, unpack_guess,
+    Packing, looks_like_noise, rough_score, unpack_as, unpack_choose, unpack_guess,
 };
 
 use crate::develop::{cmyg, fit};

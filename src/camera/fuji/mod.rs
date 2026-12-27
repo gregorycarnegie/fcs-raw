@@ -27,6 +27,9 @@ const RAF_DIRECTORY: u16 = 0xF000;
 const RAF_WIDTH: u16 = 0xF001;
 const RAF_HEIGHT: u16 = 0xF002;
 const RAF_BITS: u16 = 0xF003;
+/// How samples are packed: 1 most significant bit first in little-endian 32-bit words, 0 least
+/// significant first (measured on 30 files).
+const RAF_PACKING: u16 = 0xF006;
 const RAF_OFFSET: u16 = 0xF007;
 const RAF_LENGTH: u16 = 0xF008;
 const RAF_BLACK: u16 = 0xF00A;
@@ -152,8 +155,6 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         .ok_or("Fujifilm RAW data lies outside the file")?;
     let xtrans = table.iter().any(|(t, _)| *t == XTRANS);
     let short = samples.len() < w * h * bits as usize / 8;
-    // Packed samples: most significant first in little-endian 32-bit words, but least
-    // significant first in some 12-bit files (X-Pro1), so the two are compared.
     let samples = || -> Result<(Vec<u16>, bool)> {
         if short && samples.starts_with(b"IS") {
             compressed_layout(&table, xtrans)?;
@@ -163,9 +164,12 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
                 "Fujifilm RAF data is compressed in a way fcs-raw does not read".into(),
             ))
         } else if samples.len() < w * h * 2 && matches!(bits, 12 | 14) {
-            let candidates = [camera::Packing::Msb32, camera::Packing::Lsb]
-                .map(|p| (p, crate::geometry::row_bytes(w, bits as usize).unwrap_or(0)));
-            let data = camera::unpack_among(samples, w, h, bits, "Fujifilm", &candidates, false)?;
+            let packing = match tiff.uint_or(&dir, RAF_PACKING, 0)? {
+                1 => camera::Packing::Msb32,
+                _ => camera::Packing::Lsb,
+            };
+            let stride = crate::geometry::row_bytes(w, bits as usize).unwrap_or(0);
+            let data = camera::unpack_as(samples, w, h, bits, packing, stride, "Fujifilm")?;
             Ok((data, false))
         } else {
             Ok((
@@ -181,9 +185,10 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let (data, ()) = rayon::join(samples, || fitting.prefetch());
     let (data, partial) = data?;
     let crop = crop_of(&table, w, h);
-    let black = camera::masked_black(&data, w, crop).or_else(|| {
-        let v = tiff.get(&dir, RAF_BLACK).ok()??;
-        Some([*v.first()?, *v.get(1)?, *v.get(2)?, *v.get(3)?].map(|b| b as f32))
+    // As stated: beyond the crop may lie more of the picture, or zeros (F550EXR, X-T5 at 16:9).
+    let black = tiff.get(&dir, RAF_BLACK)?.and_then(|mut v| {
+        v.truncate(4);
+        camera::four(v)
     });
     // X-Trans: the 6x6 pattern from the sensor's corner, stored last cell first.
     let cfa = table.iter().find(|(t, _)| *t == XTRANS).and_then(|(_, p)| {
@@ -195,7 +200,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         height: h,
         data,
         cfa,
-        hint: None,
+        hint: filter(&table).and_then(|f| camera::bayer(f.try_into().ok()?)),
         area: (0, 0, w as u32, h as u32),
         crop,
         black,
@@ -203,6 +208,18 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     };
     let raw = camera::finish_fitted(image, &fitting, orientation);
     Ok(Raw { partial, ..raw })
+}
+
+/// The filter the table states, from the sensor's corner and stored last cell first. Each
+/// cell's low two bits name its colour; 1 and 3 are both green.
+fn filter(table: &[(u16, &[u8])]) -> Option<Vec<u8>> {
+    let (_, l) = table.iter().find(|(t, _)| *t == LAYOUT)?;
+    Some(
+        l.iter()
+            .rev()
+            .map(|&c| if c & 3 == 3 { 1 } else { c & 3 })
+            .collect(),
+    )
 }
 
 /// The compressor fixes where the colours lie: one X-Trans arrangement, or a Bayer pattern
@@ -217,15 +234,7 @@ fn compressed_layout(table: &[(u16, &[u8])], xtrans: bool) -> Result<()> {
                 .eq(rafc::XTRANS.iter().flatten().map(|&c| c as u8))
         })
     } else {
-        // Each cell's low two bits name its colour; 1 and 3 are both green.
-        find(LAYOUT).is_none_or(|l| {
-            let colours: Vec<u8> = l
-                .iter()
-                .rev()
-                .map(|&c| if c & 3 == 3 { 1 } else { c & 3 })
-                .collect();
-            matches!(colours.as_slice(), [0, 1, 1, 2] | [2, 1, 1, 0])
-        })
+        filter(table).is_none_or(|f| matches!(f.as_slice(), [0, 1, 1, 2] | [2, 1, 1, 0]))
     };
     if fits {
         Ok(())
@@ -670,43 +679,95 @@ pub(crate) mod tests {
         assert_that!(image.white, some(eq(2047.0 - 100.0)));
     }
 
-    /// A RAF holding rafc's two-stripe, 780x18 compressed test stream.
-    fn compressed_raf() -> Vec<u8> {
-        let stream = rafc::tests::compressed(14, false, None);
-        let entry = |tag: u16, value: u32| {
-            [
-                tag.to_le_bytes().as_slice(),
-                &4u16.to_le_bytes(),
-                &1u32.to_le_bytes(),
-                &value.to_le_bytes(),
-            ]
-            .concat()
+    /// A RAF without a preview: its header `table`, and its raw section's `entries` and samples.
+    fn raf(table: &[u8], entries: &[(u16, u32)], samples: &[u8]) -> Vec<u8> {
+        let count = entries.len() as u16 + 2;
+        let at = 26 + 2 + 12 * u32::from(count) + 4;
+        let places = [(RAF_OFFSET, at), (RAF_LENGTH, samples.len() as u32)];
+        let directory = |entries: &[(u16, u32)]| {
+            let mut out = (entries.len() as u16).to_le_bytes().to_vec();
+            for (tag, value) in entries {
+                out.extend(tag.to_le_bytes());
+                out.extend([4, 0, 1, 0, 0, 0]);
+                out.extend(value.to_le_bytes());
+            }
+            out.extend([0; 4]);
+            out
         };
-        let mut tiff = b"II*\0\x08\0\0\0".to_vec();
-        tiff.extend([1, 0]);
-        tiff.extend(entry(RAF_DIRECTORY, 26));
-        tiff.extend([0; 4]);
-        tiff.extend([5, 0]);
-        for (tag, v) in [
-            (RAF_WIDTH, 780),
-            (RAF_HEIGHT, 18),
-            (RAF_BITS, 14),
-            (RAF_OFFSET, 92),
-        ] {
-            tiff.extend(entry(tag, v));
-        }
-        tiff.extend(entry(RAF_LENGTH, stream.len() as u32));
-        tiff.extend([0; 4]);
-        tiff.extend(&stream);
+        let tiff = [
+            b"II*\0\x08\0\0\0",
+            &directory(&[(RAF_DIRECTORY, 26)])[..],
+            &directory(&[entries, &places].concat()),
+            samples,
+        ]
+        .concat();
         let mut file = MAGIC.to_vec();
         file.resize(84, b'0');
-        // No preview; an empty tag table at 108; the raw section after it.
-        for v in [0u32, 0, 108, 4, 112, tiff.len() as u32] {
+        let raw_at = 108 + table.len() as u32;
+        for v in [0, 0, 108, table.len() as u32, raw_at, tiff.len() as u32] {
             file.extend(v.to_be_bytes());
         }
-        file.extend([0; 4]);
-        file.extend(tiff);
-        file
+        [&file, table, &tiff].concat()
+    }
+
+    /// A RAF holding rafc's two-stripe, 780x18 compressed test stream.
+    fn compressed_raf() -> Vec<u8> {
+        let size = [(RAF_WIDTH, 780), (RAF_HEIGHT, 18), (RAF_BITS, 14)];
+        raf(&[0; 4], &size, &rafc::tests::compressed(14, false, None))
+    }
+
+    /// Black, filter and packing are as stated, not told from samples whose margin is empty.
+    #[rstest::rstest]
+    #[case::words_from_the_top(Some(1), false)]
+    #[case::bits_from_the_bottom(Some(0), false)]
+    #[case::unstated(None, false)]
+    #[case::a_sample_to_a_word(Some(0), true)]
+    fn samples_read_as_the_file_states(#[case] packing: Option<u32>, #[case] apart: bool) {
+        // Right of eight empty columns, greens alike and red and blue apart.
+        let want: Vec<u16> = (0..64)
+            .map(|p| match (p % 16, (p / 16 % 2) * 2 + p % 2) {
+                (0..8, _) => 0,
+                (_, 0) => 3000,
+                (_, 3) => 900,
+                _ => 2000 + p % 16 * 40,
+            })
+            .collect();
+        let samples: Vec<u8> = if apart {
+            want.iter().flat_map(|v| v.to_le_bytes()).collect()
+        } else if packing == Some(1) {
+            let pairs = want.as_chunks::<2>().0.iter();
+            let bytes = pairs.flat_map(|&[a, b]| [a >> 4, (a & 15) << 4 | b >> 8, b & 255]);
+            let bytes: Vec<u8> = bytes.map(|b| b as u8).collect();
+            let words = bytes.as_chunks::<4>().0.iter();
+            words.flat_map(|&[a, b, c, d]| [d, c, b, a]).collect()
+        } else {
+            let pairs = want.as_chunks::<2>().0.iter();
+            let bytes = pairs.flat_map(|&[a, b]| [a & 255, a >> 8 | (b & 15) << 4, b >> 4]);
+            bytes.map(|b| b as u8).collect()
+        };
+        // The crop from row 0 and column 8, 4 rows of 8; the filter BGGR, its last cell first.
+        let mut table = vec![0, 0, 0, 3];
+        for (tag, value) in [
+            (CROP_ORIGIN, [0, 0, 0, 8]),
+            (CROP_SIZE, [0, 4, 0, 8]),
+            (LAYOUT, [8, 9, 11, 10]),
+        ] {
+            table.extend(tag.to_be_bytes());
+            table.extend([0, 4]);
+            table.extend(value);
+        }
+        let mut entries = vec![(RAF_WIDTH, 16), (RAF_HEIGHT, 4), (RAF_BITS, 12)];
+        entries.extend(packing.map(|p| (RAF_PACKING, p)));
+        entries.push((RAF_BLACK, 256));
+        let raw = decode_within(&raf(&table, &entries, &samples), 1 << 20).unwrap();
+        assert_eq!(raw.data, want);
+        assert_eq!(raw.crop, (8, 0, 8, 4));
+        assert_eq!(raw.black.levels, [256.0; 4]);
+        assert_eq!(raw.cfa, Some(Cfa::bayer([2, 1, 1, 0])));
+        // Too few to be uncompressed.
+        let cut = raf(&table, &entries, &samples[..95]);
+        let error = decode_within(&cut, 1 << 20).unwrap_err().to_string();
+        assert!(error.contains("is compressed"), "{error}");
     }
 
     #[gtest]

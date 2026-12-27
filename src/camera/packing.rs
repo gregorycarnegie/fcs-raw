@@ -207,7 +207,7 @@ pub(crate) fn unpack_choose(
 
 /// The samples in whichever of `candidates` (packing and row stride) reads most like an
 /// image, refusing samples that look like noise if `refuse_noise`.
-pub(crate) fn unpack_among(
+fn unpack_among(
     bytes: &[u8],
     w: usize,
     h: usize,
