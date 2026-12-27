@@ -2,14 +2,19 @@
 //! TIFF with the EXIF), then the samples, big-endian at the sensor's full size.
 
 use crate::camera::headerless::expand8;
-use crate::camera::{self, Image, Packing};
-use crate::tiff::Tiff;
+use crate::camera::{self, Image, Packing, balance, maker_note_ifd};
+use crate::develop::fit;
+use crate::tiff::{Ifd, Tiff};
 use crate::{Cfa, Error, Raw, Result};
 
 const MAGIC: &[u8] = b"\0MRM";
 const ORIENTATION: u16 = 274;
 const JPEG_OFFSET: u16 = 0x201;
 const JPEG_LENGTH: u16 = 0x202;
+/// The maker note's preview: where it starts and its length, or itself.
+const PREVIEW_START: u16 = 0x88;
+const PREVIEW_LENGTH: u16 = 0x89;
+const PREVIEW: u16 = 0x81;
 
 pub(crate) fn is_mrw(bytes: &[u8]) -> bool {
     bytes.starts_with(MAGIC)
@@ -48,6 +53,31 @@ pub(crate) fn exif(bytes: &[u8]) -> Option<Tiff<'_>> {
     let (blocks, _) = blocks(bytes)?;
     let (_, ttw) = blocks.iter().find(|(name, _)| name == b"TTW")?;
     Tiff::new(ttw)
+}
+
+/// The preview, from the header's TIFF: the maker note's, else IFD0's. The cameras overwrite its
+/// first byte (with 0 or 2), so it comes with that put back.
+fn preview(ttw: &Tiff, ifd0: &Ifd) -> Option<Vec<u8>> {
+    let placed = |ifd: &Ifd, start, len| {
+        let [at, len] = [start, len].map(|tag| ttw.uint(ifd, tag).ok().map(|v| v as usize));
+        ttw.bytes.get(at?..at?.checked_add(len?)?)
+    };
+    let noted = maker_note_ifd(ttw, ifd0).and_then(|note| {
+        placed(&note, PREVIEW_START, PREVIEW_LENGTH)
+            .or_else(|| ttw.bytes_of(&note, PREVIEW).ok().flatten())
+    });
+    let jpeg = noted.or_else(|| placed(ifd0, JPEG_OFFSET, JPEG_LENGTH))?;
+    (jpeg.get(1..3)? == [0xD8, 0xFF]).then(|| [&[0xFF], &jpeg[1..]].concat())
+}
+
+/// The camera's neutral, from the gains of the filter's four positions after four bytes that
+/// give their scale.
+fn as_shot(wbg: &[u8], filter: [u8; 4]) -> Option<[f32; 3]> {
+    let mut gains = [0.0; 3];
+    for (k, c) in filter.into_iter().enumerate() {
+        gains[usize::from(c)] = be16(wbg, 4 + 2 * k)? as f64;
+    }
+    balance::neutral(gains)
 }
 
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
@@ -94,20 +124,13 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let ttw = find(b"TTW").and_then(Tiff::new);
     let ifd0 = ttw.as_ref().and_then(|t| t.ifd(t.first_ifd).ok());
     let (orientation, preview) = match (&ttw, &ifd0) {
-        (Some(t), Some(ifd)) => {
-            let jpeg = match (t.uint(ifd, JPEG_OFFSET), t.uint(ifd, JPEG_LENGTH)) {
-                (Ok(at), Ok(len)) => t
-                    .bytes
-                    .get(at as usize..(at as usize).saturating_add(len as usize))
-                    .filter(|j| j.starts_with(&[0xFF, 0xD8])),
-                _ => None,
-            };
-            (t.uint_or(ifd, ORIENTATION, 1).unwrap_or(1), jpeg)
-        }
+        (Some(t), Some(ifd)) => (t.uint_or(ifd, ORIENTATION, 1).unwrap_or(1), preview(t, ifd)),
         _ => (1, None),
     };
-    let previews: Vec<&[u8]> = preview.into_iter().collect();
-    Ok(camera::finish(image, &previews, orientation))
+    let preview = preview.as_deref();
+    let mut previews = fit::Previews::new(preview.as_slice(), &[], "");
+    previews.as_shot = find(b"WBG").zip(hint).and_then(|(w, f)| as_shot(w, f));
+    Ok(camera::finish_fitted(image, &previews, orientation))
 }
 
 /// The RD-175's MDC: no header this reads, known by its length. After 512 bytes come its
@@ -186,6 +209,7 @@ pub(crate) mod tests {
     }
 
     use super::*;
+    use crate::camera::tests::{directory, with_maker_note};
     use googletest::prelude::*;
 
     /// An MRW header with a PRD block for `w` x `h` samples in `layout`.
@@ -252,6 +276,42 @@ pub(crate) mod tests {
         expect_that!(raw.data[..4], eq([0xABC, 0x123, 0xABC, 0x123]));
         // The crop PRD gives, from the corner.
         expect_that!(raw.crop, eq((0, 0, 4, 4)));
+    }
+
+    #[gtest]
+    fn the_previews_first_byte_is_put_back() {
+        let whole = [0xFF, 0xD8, 0xFF, 0xDB];
+        // The header's TIFF with the note at 44, then the preview the note places or holds.
+        let noted = |entries: &[(u16, u16, u32, u32)], jpeg: [u8; 4]| {
+            let file = [with_maker_note(&directory(entries)), jpeg.to_vec(), vec![0]].concat();
+            let ttw = Tiff::new(&file).unwrap();
+            preview(&ttw, &ttw.ifd(8).unwrap())
+        };
+        let placed = [(PREVIEW_START, 4, 1, 74), (PREVIEW_LENGTH, 4, 1, 4)];
+        let held = [(PREVIEW, 7, 5, 62)];
+        let longer = [0xFF, 0xD8, 0xFF, 0xDB, 0];
+        expect_that!(noted(&placed, [2, 0xD8, 0xFF, 0xDB]), some(eq(&whole)));
+        expect_that!(noted(&held, [0, 0xD8, 0xFF, 0xDB]), some(eq(&longer)));
+        expect_that!(noted(&held, whole), some(eq(&longer)));
+        expect_that!(noted(&held, [0xFF, 0, 0xFF, 0xDB]), none());
+        // IFD0's, where the note has none.
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        file.extend(directory(&[
+            (JPEG_OFFSET, 4, 1, 38),
+            (JPEG_LENGTH, 4, 1, 4),
+        ]));
+        file.extend(whole);
+        let ttw = Tiff::new(&file).unwrap();
+        expect_that!(preview(&ttw, &ttw.ifd(8).unwrap()), some(eq(&whole)));
+    }
+
+    #[gtest]
+    fn the_balance_is_in_the_filters_order() {
+        let block = |gains: [u16; 4]| [vec![2; 4], gains.map(u16::to_be_bytes).concat()].concat();
+        let want = || some(eq([0.5, 1.0, 0.8]));
+        expect_that!(as_shot(&block([512, 256, 256, 320]), [0, 1, 1, 2]), want());
+        expect_that!(as_shot(&block([256, 320, 512, 256]), [1, 2, 0, 1]), want());
+        expect_that!(as_shot(&[2; 11], [0, 1, 1, 2]), none());
     }
 
     #[gtest]

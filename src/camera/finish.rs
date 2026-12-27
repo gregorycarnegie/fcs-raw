@@ -2,10 +2,10 @@
 //! fitted to the embedded preview.
 
 use super::Image;
+use crate::Shot;
 use crate::develop::{DEFAULT_TONE_CURVE, demosaic::Cfa, fit};
 use crate::geometry::Rect;
 use crate::raw::{Black, Raw};
-use crate::{Rgb8, Shot};
 use rayon::prelude::*;
 
 /// A 2x2 filter given at the sensor's corner, as seen from `(x, y)`.
@@ -17,7 +17,9 @@ pub(crate) fn shifted(cfa: [u8; 4], x: u32, y: u32) -> [u8; 4] {
 /// Black per filter position from the masked columns left of `area` (or the rows above
 /// it). Which of them are masked is read from the samples, not the maker note's borders,
 /// which some cameras set past the first exposed columns: the run of columns from the edge
-/// that stay at the darkest level, less one at each end where the sensor bleeds.
+/// that stay at the darkest level, less one at each end where the sensor bleeds. Where the edge
+/// itself is bright (the EOS-1D Mark III, the Digital Rebel), the first such run past it. Lines
+/// of zeros were never written.
 pub(crate) fn masked_black(data: &[u16], width: usize, (ax, ay, aw, ah): Rect) -> Option<[f32; 4]> {
     let (ax, ay, aw, ah) = (ax as usize, ay as usize, aw as usize, ah as usize);
     let mean = |pixels: &mut dyn Iterator<Item = usize>| {
@@ -30,19 +32,22 @@ pub(crate) fn masked_black(data: &[u16], width: usize, (ax, ay, aw, ah): Rect) -
     let row_means: Vec<f64> = (0..ay)
         .map(|y| mean(&mut (ax..ax + aw).step_by(4).map(|x| y * width + x)))
         .collect();
-    let dark_run = |means: &[f64]| {
-        let lo = means.iter().copied().fold(f64::INFINITY, f64::min);
-        let n = means
-            .iter()
-            .take_while(|&&m| m <= lo + (lo * 0.02).max(16.0))
-            .count();
-        (n >= 6).then(|| 1..n - 1)
+    let dark_run = |means: &[f64], past_edge: bool| {
+        let written = means.iter().copied().filter(|&m| m > 0.0);
+        let lo = written.fold(f64::INFINITY, f64::min);
+        let dark = |m: f64| m > 0.0 && m <= lo + (lo * 0.02).max(16.0);
+        let mut at = 0;
+        means.chunk_by(|&a, &b| dark(a) == dark(b)).find_map(|run| {
+            let start = at;
+            at += run.len();
+            (dark(run[0]) && run.len() >= 6 && (start == 0 || past_edge)).then(|| start + 1..at - 1)
+        })
     };
-    let (cols, rows) = if let Some(cols) = dark_run(&col_means) {
-        (cols, ay..ay + ah)
-    } else {
-        (ax..ax + aw, dark_run(&row_means)?)
-    };
+    let (cols, rows) = [false, true].into_iter().find_map(|past_edge| {
+        dark_run(&col_means, past_edge)
+            .map(|cols| (cols, ay..ay + ah))
+            .or_else(|| Some((ax..ax + aw, dark_run(&row_means, past_edge)?)))
+    })?;
     let mut sum = [0u64; 4];
     let mut n = [0u64; 4];
     for y in rows {
@@ -126,21 +131,11 @@ pub(crate) fn filter_of(image: &Image) -> [u8; 4] {
 /// The finished [`Raw`]: levels, filter and colour, of a make without a matrix of its own in
 /// `fit`.
 pub(crate) fn finish(image: Image, previews: &[&[u8]], orientation: u32) -> Raw {
-    finish_with(image, previews, &[], orientation)
-}
-
-/// As [`finish`], fitting to `thumbnails` (decoded RGB) where no JPEG preview fits.
-pub(crate) fn finish_with(
-    image: Image,
-    previews: &[&[u8]],
-    thumbnails: &[Rgb8],
-    orientation: u32,
-) -> Raw {
-    let previews = fit::Previews::new(previews, thumbnails, "");
+    let previews = fit::Previews::new(previews, &[], "");
     finish_fitted(image, &previews, orientation)
 }
 
-/// As [`finish_with`], to previews gathered (and perhaps decoded) already.
+/// As [`finish`], to previews gathered (and perhaps decoded) already.
 pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation: u32) -> Raw {
     // Three samples a pixel are full colour (Canon's sRAW), with no filter to find.
     let cpp = if image.data.len() == image.width * image.height * 3 {
@@ -230,7 +225,7 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
     }
     if let Some(f) = fitted
         .map(|(f, _)| f)
-        .or_else(|| fit::grey_world(&raw, previews.prior))
+        .or_else(|| fit::unseen(&raw, previews.prior, previews.as_shot))
     {
         raw.xyz_to_cam = Some(f.xyz_to_cam);
         raw.neutral = f.neutral;

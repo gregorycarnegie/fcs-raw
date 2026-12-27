@@ -3,7 +3,7 @@
 //! names, and was checked against the balance of the preview on 1,000 files: within 2% at the
 //! median for every maker.
 
-use super::{maker_note_ifd, nikon, olympus, pentax, samsung, sony};
+use super::{kodak, leaf, maker_note_ifd, nikon, olympus, pentax, samsung, sony};
 use crate::tiff::tags::KDC_IFD;
 use crate::tiff::{Ifd, Tiff};
 
@@ -13,12 +13,17 @@ pub(crate) const CANON_COLOR_DATA: u16 = 0x4001;
 pub(crate) const CANON_MULTI_EXPOSURE: u16 = 0x4021;
 pub(crate) const NIKON_BALANCE: u16 = 0x000c;
 pub(crate) const PANA_BALANCE: [u16; 3] = [0x24, 0x25, 0x26];
+/// The Digilux 2's, which gives no green: 256.
+pub(crate) const PANA_RED_BLUE: [u16; 2] = [0x11, 0x12];
 pub(crate) const PENTAX_BALANCE: u16 = 0x201;
 pub(crate) const SAMSUNG_BALANCE: u16 = 0xa021;
 pub(crate) const SONY_BALANCE: u16 = 0x7313;
 pub(crate) const SONY_BALANCE_GRBG: u16 = 0x7303;
 pub(crate) const OLYMPUS_BALANCE: u16 = 0x100;
 pub(crate) const OLYMPUS_RED_BLUE: [u16; 2] = [0x1017, 0x1018];
+/// The white balance a Kodak KDC was set to: 1 fluorescent, 2 tungsten, 3 daylight, 6 shade,
+/// each with its gains, or automatic.
+pub(crate) const KDC_WHITE_BALANCE: u16 = 0xfa0d;
 pub(crate) const KDC_BALANCE: u16 = 0xfa25;
 
 /// The camera's neutral, green at one, under the gains of red, green and blue.
@@ -33,14 +38,20 @@ fn rggb(v: &[f64]) -> Option<[f64; 3]> {
 }
 
 /// The neutral a TIFF-based file states, from its directories (IFD0 first) and maker note.
-/// shortcut: none for Canon's CRW and PowerShot CR2, Nikon's Coolpix, Minolta, Epson, Leaf and
-/// Phase One, whose black-and-white photos balance by their average; add one when it matters.
+/// shortcut: none for Canon's CRW and PowerShot CR2, Nikon's Coolpix and Epson, whose
+/// black-and-white photos balance by their average; add one when it matters.
 pub(crate) fn as_shot(tiff: &Tiff, ifds: &[Ifd]) -> Option<[f32; 3]> {
     let ifd0 = ifds.first()?;
     let get = |tiff: &Tiff, ifd: &Ifd, tag| tiff.get(ifd, tag).ok().flatten();
     let gains = if tiff.u16_at(2) == Some(0x55) {
-        let [r, g, b] = PANA_BALANCE.map(|tag| tiff.uint(ifd0, tag).ok());
-        [r?, g?, b?].map(f64::from)
+        let gain = |tag| tiff.uint(ifd0, tag).ok();
+        match PANA_BALANCE.map(gain) {
+            [Some(r), Some(g), Some(b)] => [r, g, b].map(f64::from),
+            _ => {
+                let [r, b] = PANA_RED_BLUE.map(gain);
+                [r?, 256, b?].map(f64::from)
+            }
+        }
     } else if let Some((note, ifd)) = nikon::note(tiff, ifd0) {
         let v = get(&note, &ifd, NIKON_BALANCE)?;
         [*v.first()?, 1.0, *v.get(1)?]
@@ -68,9 +79,18 @@ pub(crate) fn as_shot(tiff: &Tiff, ifds: &[Ifd]) -> Option<[f32; 3]> {
         rggb(&v)?
     } else if let Some(neutral) = maker_note_ifd(tiff, ifd0).and_then(|note| canon(tiff, &note)) {
         return Some(neutral);
+    } else if let Some(gains) = leaf::gains(tiff, ifd0).or_else(|| kodak::gains(tiff, ifd0)) {
+        gains
     } else {
         let kdc = tiff.ifd(tiff.uint(ifd0, KDC_IFD).ok()? as usize).ok()?;
-        get(tiff, &kdc, KDC_BALANCE)?.try_into().ok()?
+        let tag = match tiff.uint_or(&kdc, KDC_WHITE_BALANCE, 0) {
+            Ok(1) => 0xfa28,
+            Ok(2) => 0xfa27,
+            Ok(3) => 0xfa29,
+            Ok(6) => 0xfa2a,
+            _ => KDC_BALANCE,
+        };
+        get(tiff, &kdc, tag)?.try_into().ok()?
     };
     neutral(gains)
 }
@@ -189,15 +209,70 @@ mod tests {
             read(&[b"IIU\0\x08\0\0\0", &panasonic[..]].concat(), None),
             some(eq(NEUTRAL))
         );
-        // Kodak's own directory, at 26, and its three rationals, at 44.
-        let kodak = [
-            &b"II*\0\x08\0\0\0"[..],
-            &directory(&[(KDC_IFD, 4, 1, 26)]),
-            &directory(&[(KDC_BALANCE, 5, 3, 44)]),
-            &[2u32, 1, 1, 1, 5, 4].map(u32::to_le_bytes).concat(),
-        ];
-        expect_that!(read(&kodak.concat(), None), some(eq(NEUTRAL)));
+        // Older ones give red and blue alone.
+        let [red, blue] = PANA_RED_BLUE;
+        let older = directory(&[(red, 3, 1, 512), (blue, 3, 1, 320)]);
+        expect_that!(
+            read(&[b"IIU\0\x08\0\0\0", &older[..]].concat(), None),
+            some(eq(NEUTRAL))
+        );
         expect_that!(noted(b"", &[(1, 3, 1, 1)], &[]), none());
+    }
+
+    /// A Kodak's own directory, at 26: what it was set to, and the balance under `tag`, at 56.
+    fn kodak(own: u16, (set_tag, set): (u16, u32), tag: u16, value: [u32; 6]) -> Vec<u8> {
+        [
+            &b"II*\0\x08\0\0\0"[..],
+            &directory(&[(own, 4, 1, 26)]),
+            &directory(&[(set_tag, 3, 1, set), (tag, 5, 3, 56)]),
+            &value.map(u32::to_le_bytes).concat(),
+        ]
+        .concat()
+    }
+
+    #[rstest::rstest]
+    #[case(0, KDC_BALANCE)]
+    #[case(1, 0xfa28)]
+    #[case(2, 0xfa27)]
+    #[case(3, 0xfa29)]
+    #[case(6, 0xfa2a)]
+    fn a_kdcs_balance_is_the_one_it_was_set_to(#[case] set: u32, #[case] tag: u16) {
+        let gains = [2, 1, 1, 1, 5, 4];
+        let file = |set| kodak(KDC_IFD, (KDC_WHITE_BALANCE, set), tag, gains);
+        assert_eq!(read(&file(set), None), Some(NEUTRAL));
+        assert_eq!(read(&file((set + 1) % 7), None), None);
+    }
+
+    /// What a neutral reads, not what it is gained.
+    #[rstest::rstest]
+    #[case(0, 0x848, Some(NEUTRAL))]
+    #[case(5, 0x84d, Some(NEUTRAL))]
+    #[case(4, 0x84d, None)]
+    #[case(6, 0x84e, None)]
+    fn a_dcs_states_its_neutral(
+        #[case] set: u32,
+        #[case] tag: u16,
+        #[case] want: Option<[f32; 3]>,
+    ) {
+        let (own, set_tag) = (crate::camera::kodak::KODAK_IFD, 0x3fc);
+        let file = kodak(own, (set_tag, set), tag, [1, 2, 1, 1, 4, 5]);
+        assert_eq!(read(&file, None), want);
+    }
+
+    #[gtest]
+    fn a_leafs_neutral_is_a_line_each_of_green_red_green_and_blue() {
+        let file = |text: &[u8]| {
+            let mut entry = [&b"PKTS\0\0\0\x01NeutObj_neutrals"[..], &[0; 24]].concat();
+            entry.extend((text.len() as u32).to_be_bytes());
+            entry.extend(text);
+            let at = directory(&[(leaf::LEAF_DATA, 7, entry.len() as u32, 26)]);
+            [b"II*\0\x08\0\0\0", &at[..], &entry].concat()
+        };
+        expect_that!(
+            read(&file(b"4000\n2000\n4000\n3200\0"), None),
+            some(eq(NEUTRAL))
+        );
+        expect_that!(read(&file(b"4000\n2000\n4000\0"), None), none());
     }
 
     #[gtest]

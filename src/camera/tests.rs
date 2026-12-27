@@ -309,7 +309,8 @@ use crate::camera::nikon::{
 };
 use crate::camera::olympus::{
     EPSON_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS,
-    OLYMPUS_IMAGE_PROCESSING, OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
+    OLYMPUS_IMAGE_PROCESSING, OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_THUMBNAIL,
+    OLYMPUS_VALID_BITS,
 };
 use crate::camera::panasonic::{
     PANA_BITS, PANA_BLACK, PANA_BORDERS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_DATA, PANA_FORMAT,
@@ -318,7 +319,6 @@ use crate::camera::panasonic::{
 use crate::camera::pentax::{PENTAX_BLACK_LEVEL, PENTAX_HUFFMAN};
 use crate::camera::samsung::{SAMSUNG_BLACK_LEVEL, SAMSUNG_KEY};
 use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH, SR2_OFFSET};
-use crate::camera::ycc::CHROMA_GAIN;
 use crate::codecs::jpeg::lossless_frame;
 use crate::codecs::jpeg_strips::tests::jpeg;
 use crate::dng::colour::COLOR_MATRIX;
@@ -420,6 +420,19 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
         some(eq([1020.0, 1016.0, 1012.0, 1008.0]))
     );
     expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
+    // The preview may lie past the note's own end, and counts from its start all the same.
+    let settings = directory(&[
+        (OLYMPUS_PREVIEW_START, 4, 1, 60),
+        (OLYMPUS_PREVIEW_LENGTH, 4, 1, 4),
+    ]);
+    let short = [
+        b"OLYMPUS\0II\x03\0",
+        &directory(&[(OLYMPUS_CAMERA_SETTINGS, 13, 1, 30)])[..],
+        &settings,
+    ];
+    let file = [with_maker_note(&short.concat()), jpeg.to_vec()].concat();
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
     // The same under OM System's name, whose directory starts four bytes later.
     let mut later = b"OM SYSTEM\0\0\0II\x04\0".to_vec();
     later.extend(directory(&[(OLYMPUS_IMAGE_PROCESSING, 13, 1, 34)]));
@@ -454,6 +467,33 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
         some(eq([63.0, 64.0, 65.0, 66.0]))
     );
     expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
+    // Without one, the thumbnail.
+    let mut note = b"OLYMP\0\x02\0".to_vec();
+    note.extend(directory(&[(OLYMPUS_THUMBNAIL, 7, 5, 70)]));
+    note.extend([0xFF, 0xD8, 0xFF, 0xD9, 0]);
+    let file = with_maker_note(&note);
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(
+        olympus::preview(&tiff, &ifd0),
+        some(eq(&[0xFF, 0xD8, 0xFF, 0xD9, 0][..]))
+    );
+}
+
+/// Black, stated as 32, by the lowest bit the samples use.
+#[rstest]
+#[case::all_twelve(0x0808, 32.0)]
+#[case::twelve_held_high(0x1010, 512.0)]
+#[case::ten_with_halves(0x2020, 2048.0)]
+#[case::ten_held_high(0x4040, 2048.0)]
+fn olympus_black_is_held_as_high_as_the_samples(#[case] sample: u16, #[case] black: f32) {
+    let mut note = b"OLYMP\0\x02\0".to_vec();
+    note.extend(directory(&[(OLYMPUS_BLACK_LEVEL, 3, 1, 32)]));
+    let strip = [sample; 16].map(u16::to_le_bytes).concat();
+    let file = camera_file("OLYMPUS", UNCOMPRESSED, (4, 4, 16), &strip, |at| {
+        exif_note(at, &note)
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!(raw.black.levels, [black; 4]);
 }
 
 #[gtest]
@@ -1130,6 +1170,49 @@ fn masked_columns_give_black_per_filter_position() {
 }
 
 #[gtest]
+fn masked_columns_past_a_bright_edge_give_black() {
+    let (w, h) = (40usize, 16usize);
+    // A column never written, a bright one, eight masked (the outer two lighter), a brighter
+    // dark run, then the picture; rows never written above it.
+    let mut data = vec![1000u16; w * h];
+    for y in 0..h {
+        data[y * w] = 0;
+        data[y * w + 2..][..8].copy_from_slice(&[268, 260, 260, 260, 260, 260, 260, 268]);
+        data[y * w + 10..][..8].fill(300);
+    }
+    data[..8 * w].fill(0);
+    expect_that!(masked_black(&data, w, (20, 8, 20, 8)), some(eq([260.0; 4])));
+    // Masked rows at the edge are trusted before such columns.
+    data[..8 * w].fill(512);
+    expect_that!(masked_black(&data, w, (20, 8, 20, 8)), some(eq([512.0; 4])));
+    // Five are too few.
+    let mut data = vec![1000u16; w * h];
+    (0..h).for_each(|y| data[y * w + 2..][..5].fill(260));
+    expect_that!(masked_black(&data, w, (20, 0, 20, 16)), none());
+}
+
+/// Nikon's older Coolpix store the even rows, then the odd.
+#[rstest]
+#[case("NIKON", "E8800\0", [1, 3, 2, 4])]
+#[case("NIKON", "NIKON D90\0", [1, 2, 3, 4])]
+#[case("SONY", "E8800\0", [1, 2, 3, 4])]
+fn an_older_coolpix_keeps_its_rows_in_two_fields(
+    #[case] make: &str,
+    #[case] model: &str,
+    #[case] want: [u16; 4],
+) {
+    let strip = [1u16, 2, 3, 4]
+        .map(|v| [v.to_le_bytes(); 4].concat())
+        .concat();
+    let file = camera_file(make, UNCOMPRESSED, (4, 4, 16), &strip, |at| {
+        let entries = vec![(MODEL, 2, model.len() as u32, at)];
+        (entries, model.as_bytes().to_vec())
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_eq!([0, 1, 2, 3].map(|y| raw.data[y * 4]), want);
+}
+
+#[gtest]
 fn masked_rows_serve_when_no_columns_are() {
     let (w, h) = (12usize, 20usize);
     let mut data = vec![900u16; w * h];
@@ -1167,16 +1250,77 @@ fn a_lossless_frame_header_is_read() {
 fn sraw_luma_lands_in_raster_order_with_chroma_shared() {
     // Two 2x2 MCUs side by side: grey, then one with Cr above neutral by 100.
     let mcus = [10, 20, 30, 40, 16384, 16384, 50, 60, 70, 80, 16384, 16484];
-    let (rgb, w, h) = ycc_rgb(&mcus, 2, 1, 4);
+    let (rgb, w, h) = ycc_rgb(&mcus, 2, 1, 4, &crate::camera::ycc::JPEG);
     expect_that!((w, h), eq((4, 2)));
     let red: Vec<u16> = rgb.iter().step_by(3).copied().collect();
     let green: Vec<u16> = rgb.iter().skip(1).step_by(3).copied().collect();
-    let lift = (1.402 * 100.0 * CHROMA_GAIN) as u16;
+    let lift = 140;
     expect_that!(green[..2], eq([10, 20]));
     expect_that!(
         red,
         eq(&[10, 20, 50 + lift, 60 + lift, 30, 40, 70 + lift, 80 + lift])
     );
+}
+
+/// The version of a Canon's colour data gives its sRAW's chroma scale and black.
+#[rstest]
+#[case::the_40d(3, [1200, 881, 1100], Some([512.0; 4]))]
+#[case::the_50d(6, [2118, 289, 1709], None)]
+#[case::the_60d(9, [2118, 289, 1709], None)]
+#[case::the_6d(10, [1200, 881, 1100], None)]
+fn sraw_chroma_goes_by_the_colour_datas_version(
+    #[case] version: u32,
+    #[case] want: [u16; 3],
+    #[case] black: Option<[f32; 4]>,
+) {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    let mcu = [1000, 1000, 1000, 1000, 16484, 16584];
+    let stream = encode_sampled(&mcu, 1, 4, 15, Luma::Canon);
+    let file = with_maker_note(&directory(&[(balance::CANON_COLOR_DATA, 3, 1, version)]));
+    let tiff = Tiff::new(&file).unwrap();
+    let image = cr2::lossless(&tiff, &tiff.ifd(8).unwrap(), &stream, &[], 1 << 20).unwrap();
+    assert_eq!((image.width, image.height, image.black), (2, 2, black));
+    for px in image.data.as_chunks::<3>().0 {
+        assert!(
+            px.iter()
+                .zip(want)
+                .all(|(got, want)| got.abs_diff(want) <= 1),
+            "{px:?}"
+        );
+    }
+}
+
+#[gtest]
+fn only_a_whole_rgb_picture_of_eight_megapixels_or_less_is_a_thumbnail() {
+    let wide = 1 << 12;
+    // One directory: how many it gives, of a picture this large in these samples.
+    let count = |w: u32, h: u32, compression: u32, photometric: u32, samples: u32| {
+        let len = w * h * 3;
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        file.extend(directory(&[
+            (IMAGE_WIDTH, 4, 1, w),
+            (IMAGE_LENGTH, 4, 1, h),
+            (BITS_PER_SAMPLE, 3, 3, 122),
+            (COMPRESSION, 3, 1, compression),
+            (PHOTOMETRIC, 3, 1, photometric),
+            (STRIP_OFFSETS, 4, 1, 128),
+            (SAMPLES_PER_PIXEL, 3, 1, samples),
+            (STRIP_BYTE_COUNTS, 4, 1, len),
+        ]));
+        file.resize(122, 0);
+        file.extend([8, 0, 8, 0, 8, 0]);
+        file.resize(128 + len as usize, 7);
+        let tiff = Tiff::new(&file).unwrap();
+        thumbnails(&tiff, &[tiff.ifd(8).unwrap()]).len()
+    };
+    expect_that!(count(2, 1, UNCOMPRESSED, 2, 3), eq(1));
+    expect_that!(count(wide, 1 << 11, UNCOMPRESSED, 2, 3), eq(1));
+    expect_that!(count(wide, (1 << 11) + 1, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(0, 2, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(2, 0, UNCOMPRESSED, 2, 3), eq(0));
+    expect_that!(count(2, 1, LOSSLESS_JPEG, 2, 3), eq(0));
+    expect_that!(count(2, 1, UNCOMPRESSED, 1, 3), eq(0));
+    expect_that!(count(2, 1, UNCOMPRESSED, 2, 4), eq(0));
 }
 
 #[gtest]
@@ -1216,6 +1360,31 @@ fn ycc_tiles_are_placed_and_cut_at_the_image_edge() {
 }
 
 #[gtest]
+fn a_sony_small_raw_is_full_colour() {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    // Two by two grey MCUs of 2x2 luma.
+    let mcus = [1000, 2000, 3000, 4000].map(|y| [y, y + 1, y + 2, y + 3, 16384, 16384]);
+    let strip = encode_sampled(mcus.as_flattened(), 2, 4, 15, Luma::Sony);
+    let mut file = camera_file("SONY", LOSSLESS_JPEG, (4, 4, 15), &strip, |_| {
+        (vec![], vec![])
+    });
+    let photometric = |v| directory(&[(PHOTOMETRIC, 3, 1, v)])[2..14].to_vec();
+    let entry = photometric(CFA);
+    let at = file.windows(12).position(|w| w == entry).unwrap();
+    file[at..at + 12].copy_from_slice(&photometric(YCBCR));
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    expect_that!((raw.width, raw.height, raw.cpp), eq((4, 4, 3)));
+    let red: Vec<u16> = raw.data.iter().step_by(3).copied().collect();
+    let rows = [
+        [1000, 1001, 2000, 2001],
+        [1002, 1003, 2002, 2003],
+        [3000, 3001, 4000, 4001],
+        [3002, 3003, 4002, 4003],
+    ];
+    expect_that!(red, eq(rows.as_flattened()));
+}
+
+#[gtest]
 fn full_colour_samples_develop_without_a_filter() {
     let (w, h) = (4, 2);
     let image = Image {
@@ -1229,7 +1398,7 @@ fn full_colour_samples_develop_without_a_filter() {
         black: None,
         white: None,
     };
-    let raw = finish_with(image, &[], &[], 1);
+    let raw = finish(image, &[], 1);
     expect_that!((raw.cpp, raw.cfa.is_none()), eq((3, true)));
     expect_that!(raw.white[0], eq(2300.0));
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
@@ -1248,7 +1417,7 @@ fn a_filters_four_black_levels_repeat_two_by_two() {
         black: Some([1.0, 2.0, 3.0, 4.0]),
         white: None,
     };
-    let raw = finish_with(image, &[], &[], 1);
+    let raw = finish(image, &[], 1);
     let at = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3)].map(|(y, x)| raw.black.at(y, x, 0, 1));
     expect_that!(at, eq([1.0, 2.0, 3.0, 4.0, 2.0]));
 }

@@ -79,6 +79,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             Error::Unrecognized("headerless file's samples show no colour filter".into())
         });
     }
+    // Only the DiMAGE Z2 packs so, and its filter starts on blue.
+    let hint = hint.or((packing == Packing::Msb32).then_some([2, 1, 1, 0]));
     let area = dark_edges(&data, w, h);
     let image = Image {
         width: w,
@@ -94,7 +96,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         crop: (0, 0, area.2, area.3),
         white: Some(white),
     };
-    Ok(camera::finish(image, &[], 1))
+    // The Raspberry Pi's samples follow their own picture.
+    let picture = bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes);
+    Ok(camera::finish(image, picture.as_slice(), 1))
 }
 
 /// The Raspberry Pi camera's JPEG with its sensor's samples appended: a block from "BRCM"
@@ -898,6 +902,34 @@ mod tests {
             })
             .collect();
         expect_that!(ycbcr(&noise, usize::MAX), none());
+    }
+
+    #[gtest]
+    fn a_filter_no_header_names_is_taken_to_start_on_red() {
+        // A Raspberry Pi dump of 10-bit samples whose filter order is not known: greens on the
+        // anti-diagonal.
+        let (w, h) = (64usize, 64usize);
+        let mut block = b"BRCM".to_vec();
+        block.resize(32768, 0);
+        block[160..164].copy_from_slice(&80u32.to_le_bytes());
+        for (at, v) in [(208, w), (210, h), (240, 1), (246, 10)] {
+            block[at..at + 2].copy_from_slice(&(v as u16).to_le_bytes());
+        }
+        for y in 0..h {
+            for x in (0..w).step_by(4) {
+                let high = |x: usize| match (y % 2, x % 2) {
+                    (0, 0) => 40 + x / 4,
+                    (1, 1) => 60 + y / 4,
+                    _ => 120 + x / 2 + y / 2,
+                };
+                block.extend((x..x + 4).map(|x| high(x) as u8));
+                block.push(0);
+            }
+        }
+        let file = [&[0xFF, 0xD8], &block[..]].concat();
+        let raw = decode_within(&file, usize::MAX).unwrap();
+        expect_that!((raw.width, raw.height), eq((w, h)));
+        expect_that!(raw.cfa, some(eq(Cfa::bayer([0, 1, 1, 2]))));
     }
 
     #[gtest]

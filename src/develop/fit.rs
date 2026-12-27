@@ -36,7 +36,7 @@ pub(crate) struct Previews<'a> {
     thumbnails: &'a [Rgb8],
     /// The maker's typical matrix.
     pub(crate) prior: &'static Matrix,
-    /// The camera's neutral as the file states it, for a preview without colour.
+    /// The camera's neutral as the file states it, for a preview without colour or none.
     pub(crate) as_shot: Option<[f32; 3]>,
     /// Each preview averaged for a raw that is taller than wide, and for one that is not.
     seen: Vec<[OnceLock<Option<Seen>>; 2]>,
@@ -82,8 +82,8 @@ impl<'a> Previews<'a> {
     }
 
     /// Fit `raw`, in any reading of its filter, to the first preview that decodes and fits.
-    /// Returned with how far the fit is off, relative
-    /// to the image's energy.
+    /// Returned with how far the fit is off, relative to the image's energy. One far from the
+    /// camera's stated neutral is wrong, but for full colour, which may be balanced already.
     /// `taken` keeps the raw's averages from one reading of its filter to the next.
     pub(crate) fn fit(&self, raw: &Raw, taken: &mut Taken) -> Option<(Fitted, f32)> {
         if raw.cpp == 1 && raw.cfa.is_none() {
@@ -98,6 +98,7 @@ impl<'a> Previews<'a> {
                 self.prior,
                 self.as_shot,
             )
+            .filter(|(f, _)| raw.cpp == 3 || self.as_shot.is_none_or(|n| alike(f.neutral, n)))
         })
     }
 }
@@ -105,15 +106,18 @@ impl<'a> Previews<'a> {
 /// A raw's cells by the 2x2 filter it was read with and the area they cover.
 pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
-/// White balance by the grey world, for a file without a usable preview: balanced so the
-/// image's mean is grey, then `prior`. Full-colour samples, which it does not describe, are
-/// taken as sRGB.
-pub(crate) fn grey_world(raw: &Raw, prior: &Matrix) -> Option<Fitted> {
+/// White balance for a file without a usable preview: by the camera's neutral `as_shot`, or
+/// else (or for full colour, which may be balanced already) the grey world, balanced so the
+/// image's mean is grey; then `prior`, but for full colour, taken as sRGB (Kodak's YCbCr dumps).
+pub(crate) fn unseen(raw: &Raw, prior: &Matrix, as_shot: Option<[f32; 3]>) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
     let mut sum = [0.0f64; 3];
     for c in cells.iter().flatten() {
         (0..3).for_each(|k| sum[k] += f64::from(c[k]));
+    }
+    if let Some(neutral) = as_shot.filter(|_| raw.cpp == 1) {
+        sum = neutral.map(f64::from);
     }
     let top = sum.iter().copied().fold(0.0, f64::max);
     if top <= 0.0 || sum.iter().any(|&s| s <= 0.0) {
@@ -361,7 +365,7 @@ fn preview_cells(
     p: &Rgb8,
     (ax, ay, aw, ah): Area,
     (gx, gy): (usize, usize),
-    untone: &(impl Fn(f32) -> f32 + Sync),
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
 ) -> Vec<Option<[f32; 3]>> {
     let linear = linear();
     (0..gy)
@@ -423,7 +427,7 @@ impl Cells {
         gx: usize,
         across: usize,
         down: usize,
-        untone: impl Fn(f32) -> f32,
+        untone: impl Fn([f32; 3]) -> [f32; 3],
     ) -> Vec<Option<[f32; 3]>> {
         self.make(gx);
         let cells = self.sums.into_iter().zip(self.clipped).enumerate();
@@ -431,7 +435,7 @@ impl Cells {
             .map(|(i, (sum, clipped))| {
                 let n = (((i + 1) * across / gx - i * across / gx) * down).max(1);
                 let mean = sum.map(|s| s / n as f32);
-                (clipped * 20 < n && mean.iter().sum::<f32>() > 0.01).then(|| mean.map(&untone))
+                (clipped * 20 < n && mean.iter().sum::<f32>() > 0.01).then(|| untone(mean))
             })
             .collect()
     }
@@ -445,11 +449,12 @@ fn srgb_decode(v: f32) -> f32 {
     }
 }
 
-/// The inverse of the tone curve through `points`, channel by channel.
-fn inverse_tone(points: &[[f32; 2]]) -> impl Fn(f32) -> f32 + use<> {
+/// The inverse, on linear sRGB, of what developing does with the tone curve through `points`: it
+/// is [`color::rgb_tone`]'s, in ProPhoto. Undone channel by channel, a blue sky turns purple.
+fn inverse_tone(points: &[[f32; 2]]) -> impl Fn([f32; 3]) -> [f32; 3] + use<> {
     let table = color::tone_table(points);
     let n = table.len() - 1;
-    move |y: f32| {
+    let undone = move |y: f32| {
         let i = table.partition_point(|&t| t < y).clamp(1, n);
         let (a, b) = (table[i - 1], table[i]);
         let f = if b > a {
@@ -458,6 +463,18 @@ fn inverse_tone(points: &[[f32; 2]]) -> impl Fn(f32) -> f32 + use<> {
             0.0
         };
         (i as f32 - 1.0 + f) / n as f32
+    };
+    let into = color::prophoto_from_srgb();
+    let back = color::inverse(&into).unwrap_or(color::IDENTITY);
+    move |rgb| {
+        let toned = color::apply(&into, rgb);
+        let (lo, hi) = toned
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        let (from, to) = (undone(lo), undone(hi));
+        // Every channel keeps its place between the least and the most.
+        let slope = (to - from) / (hi - lo).max(f32::MIN_POSITIVE);
+        color::apply(&back, toned.map(|v| from + slope * (v - lo)))
     }
 }
 
@@ -493,7 +510,7 @@ impl Seen {
     }
 }
 
-fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) -> Seen {
+fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync)) -> Seen {
     let bars = trim_bars(preview);
     Seen::new((bars.2, bars.3), landscape, |grid| {
         preview_cells(preview, bars, grid, untone)
@@ -502,7 +519,11 @@ fn seen(preview: &Rgb8, landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) 
 
 /// [`seen`] of a preview JPEG. A large one is averaged a few rows at a time as they decode, while
 /// they are in the cache: its pixels are never all in memory.
-fn seen_jpeg(jpeg: &[u8], landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)) -> Option<Seen> {
+fn seen_jpeg(
+    jpeg: &[u8],
+    landscape: bool,
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
+) -> Option<Seen> {
     seen_in_bands(jpeg, landscape, untone)
         .or_else(|| Some(seen(&decode_preview(jpeg)?, landscape, untone)))
 }
@@ -511,7 +532,7 @@ fn seen_jpeg(jpeg: &[u8], landscape: bool, untone: &(impl Fn(f32) -> f32 + Sync)
 fn seen_in_bands(
     jpeg: &[u8],
     landscape: bool,
-    untone: &(impl Fn(f32) -> f32 + Sync),
+    untone: &(impl Fn([f32; 3]) -> [f32; 3] + Sync),
 ) -> Option<Seen> {
     /// A row of cells, and whether the edges the band has are dark: left, right, top, bottom.
     #[derive(Default)]
@@ -568,10 +589,6 @@ fn fit_seen(
     as_shot: Option<[f32; 3]>,
 ) -> Option<(Fitted, f32)> {
     let (gx, gy) = GRID;
-    let (prior, lean) = match raw.cpp {
-        3 => (&PRIOR, LEAN_FULL_COLOUR),
-        _ => (prior, LEAN),
-    };
     let area = crop_area(raw, seen.size.0, seen.size.1);
     let filter = raw.cfa.and_then(|cfa| cfa.as_bayer());
     let swapped = filter.map(|f| f.map(|c| 2 - c));
@@ -605,11 +622,9 @@ fn fit_seen(
                     Some((cell(j * gx + i)?, seen.cells[pj * seen.grid.0 + pi]?))
                 })
                 .collect();
-            match (colourless, raw.cpp) {
-                (false, _) => solve(&pairs, prior, lean),
-                // Full colour is not the camera's own, which `prior` and its neutral are for.
-                (true, 3) => balanced(&pairs, &color::IDENTITY, None),
-                (true, _) => balanced(&pairs, prior, as_shot),
+            match colourless {
+                false => solve(&pairs, prior, LEAN),
+                true => balanced(&pairs, prior, as_shot.filter(|_| raw.cpp == 1)),
             }
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -680,6 +695,20 @@ fn prior_of(make: &str) -> &'static Matrix {
     known.map_or(&PRIOR, |(_, matrix)| matrix)
 }
 
+/// How many times a fitted neutral may be the one the camera states. Of 1,250 files that
+/// state one, all but seven came within half a stop: a DiMAGE 5 whose own preview is green, the
+/// P20+'s four with a wrong filter, and two damaged files.
+const APART: f32 = 1.5;
+
+/// Whether two neutrals are the same white, near enough.
+fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
+    let near = |c: usize| {
+        let times = a[c] * b[1] / (a[1] * b[c]);
+        times.max(1.0 / times) < APART
+    };
+    near(0) && near(2)
+}
+
 /// How hard the fit leans on its prior, against the camera data's own energy, as few scenes
 /// hold enough colours to pin a matrix down. Of 1331 raw.pixls.us files, 0.1 brings 338 closer
 /// to their cameras' published matrices than 0.05 did and 93 further away; more still draws
@@ -689,11 +718,6 @@ const LEAN: f64 = 0.1;
 /// The most it leans while judging how well a filter or a turn fits: harder, and wrong
 /// filters begin to win (the DC120's, the P20+'s).
 const LEAN_JUDGING: f64 = 0.05;
-
-/// The same for full-colour samples (Canon's sRAW), which are not camera RGB the prior
-/// describes, and whose chroma scale varies by camera: leaning harder held their colour
-/// down to the prior's saturation (measured on 16 cameras' sRAW).
-const LEAN_FULL_COLOUR: f64 = 1e-4;
 
 /// The 3x3 system `a x = b`, in f64.
 fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
@@ -1003,7 +1027,7 @@ mod tests {
     }
 
     #[gtest]
-    fn a_makers_previews_fit_by_its_matrix_but_not_full_colour() {
+    fn a_makers_previews_fit_by_its_matrix() {
         let mosaic = mosaic(384, 256, scene);
         let full = Raw {
             cpp: 3,
@@ -1022,13 +1046,39 @@ mod tests {
         let sony = Previews::new(&[], &shown, "SONY");
         let seen = seen(&shown[0], true, &inverse_tone(&DEFAULT_TONE_CURVE));
         let by = |raw: &Raw, prior| fit_seen(raw, &seen, &mut Vec::new(), prior, None);
-        let fitted = sony.fit(&mosaic, &mut Vec::new());
-        expect_that!(fitted, some(anything()));
-        expect_that!(fitted, eq(by(&mosaic, &MAKERS[2].1)));
-        expect_that!(fitted, not(eq(by(&mosaic, &PRIOR))));
-        let fitted = sony.fit(&full, &mut Vec::new());
-        expect_that!(fitted, some(anything()));
-        expect_that!(fitted, eq(by(&full, &PRIOR)));
+        for raw in [&mosaic, &full] {
+            let fitted = sony.fit(raw, &mut Vec::new());
+            expect_that!(fitted, some(anything()));
+            expect_that!(fitted, eq(by(raw, &MAKERS[2].1)));
+            expect_that!(fitted, not(eq(by(raw, &PRIOR))));
+        }
+    }
+
+    #[gtest]
+    fn a_neutral_just_apart_is_not_alike() {
+        for far in [[APART, 1.0, 1.0], [1.0, 1.0, APART]] {
+            expect_that!(alike(far, [1.0; 3]), eq(false));
+        }
+    }
+
+    #[gtest]
+    fn a_fit_far_from_the_cameras_own_neutral_is_refused() {
+        let raw = mosaic(384, 256, scene);
+        let shown = [render(&raw, scene, &CAMERA, 0)];
+        let fits = |raw: &Raw, as_shot| {
+            let mut previews = Previews::new(&[], &shown, "");
+            previews.as_shot = as_shot;
+            previews.fit(raw, &mut Vec::new())
+        };
+        let plain = fits(&raw, None);
+        let [r, g, b] = plain.unwrap().0.neutral;
+        let off = |stops: [f32; 2]| Some([r * stops[0].exp2(), g, b * stops[1].exp2()]);
+        for near in [[0.5, -0.5], [-0.5, 0.5]] {
+            expect_that!(fits(&raw, off(near)), eq(plain));
+        }
+        for far in [[0.7, 0.0], [-0.7, 0.0], [0.0, 0.7], [0.0, -0.7]] {
+            expect_that!(fits(&raw, off(far)), none());
+        }
     }
 
     #[gtest]
@@ -1104,7 +1154,7 @@ mod tests {
         let cells = (0..GRID.0 * GRID.1).map(|p| scene(p % GRID.0, p / GRID.0));
         let mean = cells.fold([0.0; 3], |a, c| [0, 1, 2].map(|k| a[k] + c[k]));
         same(fit(&raw, 0.0, None).0.neutral, mean);
-        // Three samples a pixel are balanced already, and near enough sRGB.
+        // Three samples a pixel may be balanced already: not by the stated neutral.
         let full = Raw {
             cpp: 3,
             cfa: None,
@@ -1118,11 +1168,7 @@ mod tests {
         let (fitted, _) = fit(&full, 0.0, Some(neutral));
         same(fitted.neutral, [1.0; 3]);
         let to_srgb = color::srgb_from_camera(Some(&fitted.xyz_to_cam));
-        for (got, want) in to_srgb
-            .iter()
-            .flatten()
-            .zip(color::IDENTITY.iter().flatten())
-        {
+        for (got, want) in to_srgb.iter().flatten().zip(PRIOR.iter().flatten()) {
             expect_that!(*got, near(*want, 0.001));
         }
     }
@@ -1212,16 +1258,47 @@ mod tests {
         let points = [[0.0, 0.0], [0.25, 0.5], [1.0, 1.0]];
         let table = color::tone_table(&points);
         let untone = inverse_tone(&points);
-        for x in [0.05f32, 0.25, 0.6, 0.9] {
-            let y = table[(x * (table.len() - 1) as f32) as usize];
-            expect_that!(untone(y), near(x, 2e-3));
+        let into = color::prophoto_from_srgb();
+        let back = color::inverse(&into).unwrap();
+        for rgb in [
+            [0.05, 0.05, 0.05],
+            [0.6, 0.6, 0.6],
+            [0.2, 0.3, 0.6],
+            [0.5, 0.1, 0.3],
+        ] {
+            let toned = color::rgb_tone(&table, color::apply(&into, rgb));
+            for (got, want) in untone(color::apply(&back, toned)).into_iter().zip(rgb) {
+                expect_that!(got, near(want, 2e-3));
+            }
         }
+        // Lighter than the curve goes is its top.
+        expect_that!(untone([1.2; 3]), each(near(1.0, 1e-3)));
     }
 
     #[gtest]
-    fn grey_world_balances_the_mean_to_grey() {
+    fn a_cell_a_twentieth_clipped_or_nearly_black_says_nothing() {
+        let mean = |light: f32, clipped, across: usize| {
+            let cells = Cells {
+                sums: vec![[light * across as f32, 0.0, 0.0]],
+                clipped: vec![clipped],
+            };
+            cells.means(1, across, 1, |c| c)[0]
+        };
+        expect_that!(mean(0.5, 0, 20), some(eq([0.5, 0.0, 0.0])));
+        expect_that!(mean(0.5, 1, 21), some(anything()));
+        expect_that!(mean(0.5, 1, 20), none());
+        expect_that!(mean(0.01, 0, 1), none());
+    }
+
+    #[gtest]
+    fn without_a_preview_the_mean_or_the_cameras_balance_is_grey() {
         let raw = mosaic(384, 256, |_, _| [0.2, 0.4, 0.1]);
-        let fitted = grey_world(&raw, &PRIOR).unwrap();
+        let shot = Some([0.25, 0.5, 0.4]);
+        expect_that!(
+            unseen(&raw, &PRIOR, shot).unwrap().neutral,
+            eq([0.5, 1.0, 0.8])
+        );
+        let fitted = unseen(&raw, &PRIOR, None).unwrap();
         expect_that!(
             fitted.neutral,
             elements_are![near(0.5, 1e-3), near(1.0, 1e-3), near(0.25, 1e-3)]
@@ -1230,7 +1307,7 @@ mod tests {
         for (got, want) in matrix(&fitted).iter().flatten().zip(PRIOR.iter().flatten()) {
             expect_that!(*got, near(*want, 1e-2));
         }
-        // Full colour is not the camera RGB the prior describes.
+        // Full colour may be balanced already.
         let full = Raw {
             cpp: 3,
             cfa: None,
@@ -1241,13 +1318,15 @@ mod tests {
             },
             ..raw
         };
-        let fitted = grey_world(&full, &PRIOR).unwrap();
-        for (got, want) in matrix(&fitted)
-            .iter()
-            .flatten()
-            .zip(color::IDENTITY.iter().flatten())
-        {
-            expect_that!(*got, near(*want, 1e-2));
+        let fitted = unseen(&full, &PRIOR, shot).unwrap();
+        expect_that!(fitted.neutral[0], near(0.5, 1e-3));
+        expect_that!(fitted.neutral[2], near(0.25, 1e-3));
+        let identity = color::IDENTITY;
+        for (got, want) in matrix(&fitted).iter().zip(&identity) {
+            expect_that!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-2),
+                eq(true)
+            );
         }
     }
 

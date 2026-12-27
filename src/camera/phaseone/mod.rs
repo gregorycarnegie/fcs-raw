@@ -11,7 +11,8 @@
 pub(crate) mod lines;
 
 use crate::camera::phaseone::lines::{row, sv2_row};
-use crate::camera::{self, Image};
+use crate::camera::{self, Image, balance};
+use crate::develop::fit;
 use crate::{Error, Raw, Result};
 use rayon::prelude::*;
 
@@ -19,6 +20,8 @@ const BASE: usize = 8;
 const MAGIC: &[u8] = b"IIIICwaR";
 
 const FLIP: u32 = 0x100;
+/// The gains of red, green and blue.
+const BALANCE: u32 = 0x107;
 const RAW_WIDTH: u32 = 0x108;
 const RAW_HEIGHT: u32 = 0x109;
 const LEFT: u32 = 0x10a;
@@ -70,6 +73,13 @@ impl<'a> Directory<'a> {
         let at = BASE.checked_add(at as usize)?;
         self.bytes.get(at..at.checked_add(size as usize)?)
     }
+}
+
+/// The camera's neutral.
+fn as_shot(dir: &Directory) -> Option<[f32; 3]> {
+    let (gains, _) = dir.data(BALANCE)?.as_chunks::<4>();
+    let [r, g, b] = gains.first_chunk()?.map(f32::from_le_bytes);
+    balance::neutral([r, g, b].map(f64::from))
 }
 
 /// The lens's name.
@@ -146,10 +156,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         }
         _ => full,
     };
-    let black = match dir.value(BLACK) {
-        Some(b) => Some([b as f32; 4]),
-        None => camera::masked_black(&data, w, crop),
-    };
+    // The H 25 states none, and its margins are lighter than its picture's shadows.
+    let black = dir.value(BLACK).map(|b| [b as f32; 4]);
     let image = Image {
         width: w,
         height: h,
@@ -172,7 +180,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let thumbnails = crate::tiff::Tiff::new(bytes)
         .and_then(|t| Some(camera::thumbnails(&t, &[t.ifd(t.first_ifd).ok()?])))
         .unwrap_or_default();
-    Ok(camera::finish_with(image, &[], &thumbnails, orientation))
+    let mut previews = fit::Previews::new(&[], &thumbnails, "");
+    previews.as_shot = as_shot(&dir);
+    Ok(camera::finish_fitted(image, &previews, orientation))
 }
 
 #[cfg(test)]
@@ -328,6 +338,20 @@ pub(crate) mod tests {
             some(eq("Schneider LS 80mm f/2.8"))
         );
         expect_that!(lens(&file(b" \0")), none());
+    }
+
+    #[gtest]
+    fn the_directory_gives_the_balance() {
+        let shot = |gains: &[f32]| {
+            let mut bytes = b"II*\0\0\0\0\0IIIICwaR".to_vec();
+            for v in [12, 1, 0, BALANCE, 1, 4 * gains.len() as u32, 36] {
+                bytes.extend(u32::to_le_bytes(v));
+            }
+            bytes.extend(gains.iter().flat_map(|g| g.to_le_bytes()));
+            as_shot(&Directory::read(&bytes).unwrap())
+        };
+        expect_that!(shot(&[2.0, 1.0, 1.25]), some(eq([0.5, 1.0, 0.8])));
+        expect_that!(shot(&[2.0, 1.0]), none());
     }
 
     #[gtest]
