@@ -475,6 +475,9 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         .or_else(|| nikon::coolpix_black(tiff, ifd0, raw, w * h))
         .or_else(|| sony::private_black(tiff, ifd0))
         .or_else(|| olympus::black(tiff, ifd0))
+        .or_else(|| pentax::black(tiff, ifd0))
+        .or_else(|| samsung::black(tiff, ifd0))
+        .or_else(|| kodak::black(tiff, ifd0))
         .map(|b| b.map(|v| (v + pedestal) * unit))
         // Sony's YCbCr keeps the sensor's black, given at 14 bits, as a luma pedestal at
         // the samples' depth (1024 at 15 bits, measured on 10 files): an offset in R, G and B.

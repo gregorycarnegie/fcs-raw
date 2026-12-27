@@ -11,6 +11,19 @@ use crate::{Error, Result};
 /// Kodak's private directory, and the linearisation curve in it.
 pub(crate) const KODAK_IFD: u16 = 0x8290;
 pub(crate) const KODAK_CURVE: u16 = 0x90d;
+/// The black measured at the sensor's top, then its bottom.
+pub(crate) const KODAK_BLACK_LEVELS: [u16; 2] = [0x3ef, 0x3f0];
+
+fn own_directory(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
+    tiff.ifd(tiff.uint(ifd0, KODAK_IFD).ok()? as usize).ok()
+}
+
+/// The black of the DCS 520's kind (Canon's D2000 is one): the mean of the two measured.
+pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
+    let ifd = own_directory(tiff, ifd0)?;
+    let [top, bottom] = KODAK_BLACK_LEVELS.map(|tag| tiff.uint(&ifd, tag).ok());
+    Some([(top? as f32 + bottom? as f32) / 2.0; 4])
+}
 
 pub(crate) const KDC_WIDTH: u16 = 0xfa13;
 pub(crate) const KDC_HEIGHT: u16 = 0xfa14;
@@ -152,10 +165,7 @@ pub(crate) fn samples(
 ) -> Result<(Vec<u16>, Option<f32>)> {
     let mut data = decode_65000(&strips(tiff, raw)?, w, h, tiff.little)?;
     // Samples index the curve in Kodak's own directory, when it has one.
-    let curve = tiff
-        .uint(ifd0, KODAK_IFD)
-        .ok()
-        .and_then(|at| tiff.ifd(at as usize).ok())
+    let curve = own_directory(tiff, ifd0)
         .and_then(|ifd| tiff.get(&ifd, KODAK_CURVE).ok().flatten())
         .filter(|c| !c.is_empty());
     let Some(curve) = curve else {
