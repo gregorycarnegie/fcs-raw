@@ -5,6 +5,7 @@
 //! from the file itself rather than from a table of cameras.
 
 use crate::codecs::jpeg_strips;
+use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::color::{self, Matrix};
 use crate::{Cfa, Raw, Rgb8};
 use rayon::prelude::*;
@@ -33,14 +34,15 @@ pub(crate) struct Fitted {
 pub(crate) struct Previews<'a> {
     jpegs: Vec<&'a [u8]>,
     thumbnails: &'a [Rgb8],
-    /// The curve the image will be developed with, undone from a preview before fitting.
-    tone: &'a [[f32; 2]],
+    /// The maker's typical matrix.
+    pub(crate) prior: &'static Matrix,
     /// Each preview averaged for a raw that is taller than wide, and for one that is not.
     seen: Vec<[OnceLock<Option<Seen>>; 2]>,
 }
 
 impl<'a> Previews<'a> {
-    pub(crate) fn new(jpegs: &[&'a [u8]], thumbnails: &'a [Rgb8], tone: &'a [[f32; 2]]) -> Self {
+    /// `make` as the file says it, empty where it does not.
+    pub(crate) fn new(jpegs: &[&'a [u8]], thumbnails: &'a [Rgb8], make: &str) -> Self {
         let mut sized: Vec<(usize, &[u8])> = jpegs
             .iter()
             .filter_map(|&jpeg| Some((crate::rendered::size(jpeg)?.0, jpeg)))
@@ -53,7 +55,7 @@ impl<'a> Previews<'a> {
                 .collect(),
             jpegs,
             thumbnails,
-            tone,
+            prior: prior_of(make),
         }
     }
 
@@ -65,7 +67,7 @@ impl<'a> Previews<'a> {
 
     fn seen(&self, k: usize, landscape: bool) -> Option<&Seen> {
         let look = || {
-            let untone = inverse_tone(self.tone);
+            let untone = inverse_tone(&DEFAULT_TONE_CURVE);
             match k.checked_sub(self.jpegs.len()) {
                 None => seen_jpeg(self.jpegs[k], landscape, &untone),
                 Some(t) => Some(seen(&self.thumbnails[t], landscape, &untone)),
@@ -85,7 +87,8 @@ impl<'a> Previews<'a> {
             return None;
         }
         let landscape = raw.crop.2 >= raw.crop.3;
-        (0..self.seen.len()).find_map(|k| fit_seen(raw, self.seen(k, landscape)?, taken))
+        (0..self.seen.len())
+            .find_map(|k| fit_seen(raw, self.seen(k, landscape)?, taken, self.prior))
     }
 }
 
@@ -93,9 +96,9 @@ impl<'a> Previews<'a> {
 pub(crate) type Taken = Vec<(Option<[u8; 4]>, Area, Vec<Option<[f32; 3]>>)>;
 
 /// White balance by the grey world, for a file without a usable preview: balanced so the
-/// image's mean is grey, then [`PRIOR`]. Full-colour samples, which it does not describe, are
+/// image's mean is grey, then `prior`. Full-colour samples, which it does not describe, are
 /// taken as sRGB.
-pub(crate) fn grey_world(raw: &Raw) -> Option<Fitted> {
+pub(crate) fn grey_world(raw: &Raw, prior: &Matrix) -> Option<Fitted> {
     let (_, _, w, h) = raw.crop;
     let cells = raw_cells(raw, crop_area(raw, w as usize, h as usize), GRID)?;
     let mut sum = [0.0f64; 3];
@@ -111,7 +114,7 @@ pub(crate) fn grey_world(raw: &Raw) -> Option<Fitted> {
         xyz_to_cam: color::xyz_to_cam_for(if raw.cpp == 3 {
             &color::IDENTITY
         } else {
-            &PRIOR
+            prior
         })?,
         neutral,
         exposure: 0.0,
@@ -546,8 +549,12 @@ fn seen_in_bands(
 }
 
 /// Fit to one averaged preview, trying each turn its shape allows.
-fn fit_seen(raw: &Raw, seen: &Seen, taken: &mut Taken) -> Option<(Fitted, f32)> {
+fn fit_seen(raw: &Raw, seen: &Seen, taken: &mut Taken, prior: &Matrix) -> Option<(Fitted, f32)> {
     let (gx, gy) = GRID;
+    let (prior, lean) = match raw.cpp {
+        3 => (&PRIOR, LEAN_FULL_COLOUR),
+        _ => (prior, LEAN),
+    };
     let area = crop_area(raw, seen.size.0, seen.size.1);
     let filter = raw.cfa.and_then(|cfa| cfa.as_bayer());
     let swapped = filter.map(|f| f.map(|c| 2 - c));
@@ -580,7 +587,7 @@ fn fit_seen(raw: &Raw, seen: &Seen, taken: &mut Taken) -> Option<(Fitted, f32)> 
                     Some((cell(j * gx + i)?, seen.cells[pj * seen.grid.0 + pi]?))
                 })
                 .collect();
-            solve(&pairs, if raw.cpp == 3 { LEAN_FULL_COLOUR } else { LEAN })
+            solve(&pairs, prior, lean)
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .and_then(|(m, residual)| Some((fitted(&m)?, residual)))
@@ -595,7 +602,62 @@ const PRIOR: Matrix = [
     [0.011, -0.562, 1.551],
 ];
 
-/// How hard the fit leans on [`PRIOR`], against the camera data's own energy, as few scenes
+/// The same per maker, as the camera's make starts: halfway from [`PRIOR`] to the median matrix
+/// of the maker's cameras in rawtoaces-data (22 Canon, 11 Nikon, 11 Sony, 3 Fujifilm and one
+/// Panasonic), least-squares fitted under D65 from their measured spectral sensitivities.
+/// Whole, those oversaturate: halved they came closest to a ColorChecker in 31 photos, each
+/// judged without its own model's data (median CIEDE2000 6.0, against 7.2 for `PRIOR`).
+const MAKERS: [(&str, Matrix); 5] = [
+    (
+        "canon",
+        [
+            [1.712, -0.804, 0.092],
+            [-0.186, 1.544, -0.358],
+            [0.034, -0.600, 1.566],
+        ],
+    ),
+    (
+        "nikon",
+        [
+            [1.636, -0.602, -0.034],
+            [-0.183, 1.533, -0.350],
+            [0.039, -0.567, 1.528],
+        ],
+    ),
+    (
+        "sony",
+        [
+            [1.727, -0.683, -0.044],
+            [-0.191, 1.564, -0.373],
+            [0.033, -0.566, 1.533],
+        ],
+    ),
+    (
+        "fujifilm",
+        [
+            [1.501, -0.449, -0.052],
+            [-0.199, 1.554, -0.355],
+            [0.035, -0.560, 1.525],
+        ],
+    ),
+    (
+        "panasonic",
+        [
+            [1.726, -0.700, -0.026],
+            [-0.239, 1.623, -0.384],
+            [0.066, -0.650, 1.584],
+        ],
+    ),
+];
+
+/// The typical matrix of a camera of this make.
+fn prior_of(make: &str) -> &'static Matrix {
+    let make = make.to_ascii_lowercase();
+    let known = MAKERS.iter().find(|(name, _)| make.starts_with(name));
+    known.map_or(&PRIOR, |(_, matrix)| matrix)
+}
+
+/// How hard the fit leans on its prior, against the camera data's own energy, as few scenes
 /// hold enough colours to pin a matrix down. Of 1331 raw.pixls.us files, 0.1 brings 338 closer
 /// to their cameras' published matrices than 0.05 did and 93 further away; more still draws
 /// old CCD cameras, least like the prior, off their own colour.
@@ -630,19 +692,19 @@ fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 /// The matrix taking camera to target, in two steps: white-balance gains through
-/// [`PRIOR`], which a grey scene still pins down; then every coefficient, leaning on the
-/// balanced prior by [`LEAN`]. Fitted again without the fifth of cells it fits worst
+/// `prior`, which a grey scene still pins down; then every coefficient, leaning on the
+/// balanced prior by `lean`. Fitted again without the fifth of cells it fits worst
 /// (edges, misregistration); returned with the relative residual of the fit that judges.
-fn solve(pairs: &[([f32; 3], [f32; 3])], lean: f64) -> Option<(Matrix, f32)> {
+fn solve(pairs: &[([f32; 3], [f32; 3])], prior: &Matrix, lean: f64) -> Option<(Matrix, f32)> {
     if pairs.len() < 40 {
         return None;
     }
     let once = |pairs: &[&([f32; 3], [f32; 3])], lean: f64| -> Option<Matrix> {
-        // Gains g: target_k = sum_c PRIOR[k][c] g_c r_c.
+        // Gains g: target_k = sum_c prior[k][c] g_c r_c.
         let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
         for (r, t) in pairs {
             for k in 0..3 {
-                let row = [0, 1, 2].map(|c| f64::from(PRIOR[k][c]) * f64::from(r[c]));
+                let row = [0, 1, 2].map(|c| f64::from(prior[k][c]) * f64::from(r[c]));
                 for p in 0..3 {
                     b[p] += row[p] * f64::from(t[k]);
                     (0..3).for_each(|q| a[p][q] += row[p] * row[q]);
@@ -653,7 +715,7 @@ fn solve(pairs: &[([f32; 3], [f32; 3])], lean: f64) -> Option<(Matrix, f32)> {
         if gains.iter().any(|&g| g.is_nan() || g <= 0.0) {
             return None;
         }
-        let prior = PRIOR.map(|row| [0, 1, 2].map(|c| f64::from(row[c]) * gains[c]));
+        let prior = prior.map(|row| [0, 1, 2].map(|c| f64::from(row[c]) * gains[c]));
         // Every coefficient: (R'R + lean I) m_k = R't_k + lean prior_k.
         let mut rr = [[0.0f64; 3]; 3];
         let mut rt = [[0.0f64; 3]; 3];
@@ -865,6 +927,7 @@ mod tests {
                 &raw,
                 &seen(&preview, raw.crop.2 >= raw.crop.3, &|v| v),
                 &mut Vec::new(),
+                &PRIOR,
             )
             .unwrap();
             let to_srgb = color::srgb_from_camera(Some(&fitted.xyz_to_cam));
@@ -884,6 +947,35 @@ mod tests {
     }
 
     #[gtest]
+    fn a_makers_previews_fit_by_its_matrix_but_not_full_colour() {
+        let mosaic = mosaic(384, 256, scene);
+        let full = Raw {
+            cpp: 3,
+            cfa: None,
+            data: (0..256 * 384)
+                .flat_map(|p| scene(p % 384 * GRID.0 / 384, p / 384 * GRID.1 / 256))
+                .map(|v| (v * 1000.0) as u16)
+                .collect(),
+            black: Black {
+                levels: vec![0.0; 3],
+                ..mosaic.black.clone()
+            },
+            ..mosaic.clone()
+        };
+        let shown = [render(&mosaic, scene, &CAMERA, 0)];
+        let sony = Previews::new(&[], &shown, "SONY");
+        let seen = seen(&shown[0], true, &inverse_tone(&DEFAULT_TONE_CURVE));
+        let by = |raw: &Raw, prior| fit_seen(raw, &seen, &mut Vec::new(), prior);
+        let fitted = sony.fit(&mosaic, &mut Vec::new());
+        expect_that!(fitted, some(anything()));
+        expect_that!(fitted, eq(by(&mosaic, &MAKERS[2].1)));
+        expect_that!(fitted, not(eq(by(&mosaic, &PRIOR))));
+        let fitted = sony.fit(&full, &mut Vec::new());
+        expect_that!(fitted, some(anything()));
+        expect_that!(fitted, eq(by(&full, &PRIOR)));
+    }
+
+    #[gtest]
     fn averages_kept_from_other_readings_of_the_filter_fit_the_same() {
         let mut raw = mosaic(384, 256, scene);
         raw.black.repeat = (2, 2);
@@ -892,8 +984,8 @@ mod tests {
         let mut taken = Vec::new();
         for filter in [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]] {
             raw.cfa = Some(Cfa::bayer(filter));
-            let afresh = fit_seen(&raw, &seen, &mut Vec::new());
-            expect_that!(fit_seen(&raw, &seen, &mut taken), eq(afresh));
+            let afresh = fit_seen(&raw, &seen, &mut Vec::new(), &PRIOR);
+            expect_that!(fit_seen(&raw, &seen, &mut taken, &PRIOR), eq(afresh));
         }
         expect_that!(taken, len(eq(2)));
     }
@@ -911,6 +1003,7 @@ mod tests {
             &raw,
             &seen(&grey, raw.crop.2 >= raw.crop.3, &|v| v),
             &mut Vec::new(),
+            &PRIOR,
         )
         .unwrap();
         let to_srgb = color::srgb_from_camera(Some(&fitted.xyz_to_cam));
@@ -995,7 +1088,7 @@ mod tests {
     #[gtest]
     fn grey_world_balances_the_mean_to_grey() {
         let raw = mosaic(384, 256, |_, _| [0.2, 0.4, 0.1]);
-        let fitted = grey_world(&raw).unwrap();
+        let fitted = grey_world(&raw, &PRIOR).unwrap();
         expect_that!(
             fitted.neutral,
             elements_are![near(0.5, 1e-3), near(1.0, 1e-3), near(0.25, 1e-3)]
@@ -1015,13 +1108,24 @@ mod tests {
             },
             ..raw
         };
-        let fitted = grey_world(&full).unwrap();
+        let fitted = grey_world(&full, &PRIOR).unwrap();
         for (got, want) in matrix(&fitted)
             .iter()
             .flatten()
             .zip(color::IDENTITY.iter().flatten())
         {
             expect_that!(*got, near(*want, 1e-2));
+        }
+    }
+
+    #[gtest]
+    fn a_known_maker_has_its_own_matrix() {
+        expect_that!(prior_of("NIKON CORPORATION"), eq(&MAKERS[1].1));
+        expect_that!(prior_of("SONY"), eq(&MAKERS[2].1));
+        expect_that!(prior_of(""), eq(&PRIOR));
+        // White stays white under each.
+        for row in MAKERS.iter().flat_map(|(_, m)| m) {
+            expect_that!(row.iter().sum::<f32>(), near(1.0, 2e-3));
         }
     }
 
@@ -1036,15 +1140,15 @@ mod tests {
             let entries = balanced.iter().flatten().zip(PRIOR.iter().flatten());
             entries.map(|(a, b)| (a - b).abs()).sum()
         };
-        let (free, judged) = solve(&pairs, LEAN_JUDGING).unwrap();
-        let (held, judged_too) = solve(&pairs, 10.0).unwrap();
+        let (free, judged) = solve(&pairs, &PRIOR, LEAN_JUDGING).unwrap();
+        let (held, judged_too) = solve(&pairs, &PRIOR, 10.0).unwrap();
         expect_that!(judged_too, eq(judged));
         // Nor does brightness.
         let bright: Vec<_> = pairs
             .iter()
             .map(|(c, t)| (c.map(|v| v * 2.0), t.map(|v| v * 2.0)))
             .collect();
-        let (_, judged_bright) = solve(&bright, LEAN_JUDGING).unwrap();
+        let (_, judged_bright) = solve(&bright, &PRIOR, LEAN_JUDGING).unwrap();
         expect_that!(judged, gt(0.0));
         expect_that!(judged_bright / judged, near(1.0, 1e-3));
         expect_that!(off(&held), lt(off(&free) / 2.0));

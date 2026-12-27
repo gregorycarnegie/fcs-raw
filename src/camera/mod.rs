@@ -31,7 +31,7 @@ pub(crate) use packing::{
     Packing, looks_like_noise, rough_score, unpack_among, unpack_as, unpack_choose, unpack_guess,
 };
 
-use crate::develop::{DEFAULT_TONE_CURVE, cmyg, fit};
+use crate::develop::{cmyg, fit};
 use crate::dng::colour::{AS_SHOT_NEUTRAL, colour};
 use crate::dng::{self, Layout};
 use crate::geometry::{self, Rect};
@@ -132,7 +132,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         previews.extend(samsung::preview(&tiff, ifd0));
     }
     let thumbnails = thumbnails(&tiff, &ifds);
-    let previews = fit::Previews::new(&previews, &thumbnails, &DEFAULT_TONE_CURVE);
+    let previews = fit::Previews::new(&previews, &thumbnails, &make);
     // The preview the colour is fitted to decodes alongside the raw.
     let (image, ()) = rayon::join(
         || {

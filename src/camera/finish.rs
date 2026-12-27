@@ -123,7 +123,8 @@ pub(crate) fn filter_of(image: &Image) -> [u8; 4] {
     }
 }
 
-/// The finished [`Raw`]: levels, filter and colour.
+/// The finished [`Raw`]: levels, filter and colour, of a make without a matrix of its own in
+/// `fit`.
 pub(crate) fn finish(image: Image, previews: &[&[u8]], orientation: u32) -> Raw {
     finish_with(image, previews, &[], orientation)
 }
@@ -135,7 +136,7 @@ pub(crate) fn finish_with(
     thumbnails: &[Rgb8],
     orientation: u32,
 ) -> Raw {
-    let previews = fit::Previews::new(previews, thumbnails, &DEFAULT_TONE_CURVE);
+    let previews = fit::Previews::new(previews, thumbnails, "");
     finish_fitted(image, &previews, orientation)
 }
 
@@ -227,7 +228,10 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
             }
         }
     }
-    if let Some(f) = fitted.map(|(f, _)| f).or_else(|| fit::grey_world(&raw)) {
+    if let Some(f) = fitted
+        .map(|(f, _)| f)
+        .or_else(|| fit::grey_world(&raw, previews.prior))
+    {
         raw.xyz_to_cam = Some(f.xyz_to_cam);
         raw.neutral = f.neutral;
         raw.exposure = f.exposure;

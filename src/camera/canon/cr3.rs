@@ -8,7 +8,6 @@
 use crate::camera::canon::cr3_lines::Lines;
 use crate::camera::canon::cr3_wavelet::Level;
 use crate::camera::{self, Image};
-use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result, Shot};
@@ -589,7 +588,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         .chain(preview(bytes))
         .filter(|s| s.starts_with(&[0xff, 0xd8]))
         .collect();
-    let previews = fit::Previews::new(&previews, &[], &DEFAULT_TONE_CURVE);
+    let previews = fit::Previews::new(&previews, &[], "Canon");
     // Every plane of every tile is coded apart: all decode in parallel, with the preview
     // the colour is fitted to. A pair of image rows first holds a row of each plane of each
     // tile, one after another.
