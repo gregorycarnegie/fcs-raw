@@ -27,6 +27,9 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Fixed
 
+- Sony ARW files from before about 2017 and the DSC-R1's SR2, the Hasselblad Lunar and Nikon
+  Coolpix NRW files develop with their own black level. It was read as 0, which left a purple
+  or grey veil over the shadows.
 - Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
   RGB. They were read as a mosaic and came out as noise.
 

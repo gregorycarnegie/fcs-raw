@@ -30,7 +30,7 @@ const FILTER: [usize; 4] = [3, 0, 2, 1];
 
 /// XOR `data`, whole words of it, with the stream `key` starts. The stream is its own
 /// inverse.
-fn unlock(data: &mut [u8], key: u32) {
+pub(crate) fn unlock(data: &mut [u8], key: u32) {
     // The last 127 words, the oldest at `at`.
     let mut last = [0u32; 127];
     let mut state = key;

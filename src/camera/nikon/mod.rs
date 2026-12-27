@@ -19,7 +19,7 @@ use crate::camera::{
     Image, NIKON, Packing, four, maker_note_ifd, note_preview, strips, unpack_as, unpack_guess,
 };
 use crate::tiff::tags::*;
-use crate::tiff::{Ifd, Tiff};
+use crate::tiff::{Ifd, Tiff, reads};
 use crate::{Error, Raw, Result, rendered};
 use lines::{curve, row_from};
 use rayon::prelude::*;
@@ -31,6 +31,9 @@ pub(crate) const NIKON_OLD_HEADER: u16 = 0x8c;
 pub(crate) const NIKON_OLD_HEADER_AT: usize = 2110;
 
 pub(crate) const NIKON_BLACK_LEVEL: u16 = 0x003d;
+/// Where a Coolpix's NRW gives its black level, by model: among its colour balance.
+pub(crate) const NRW_COLOR_BALANCE: u16 = 0x0014;
+pub(crate) const NIKON_COLOR_BALANCE: u16 = 0x0097;
 
 /// The maker note's NEFCompression, and its value for a small raw (sNEF).
 pub(crate) const NIKON_NEF_COMPRESSION: u16 = 0x0093;
@@ -300,6 +303,24 @@ pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd, bits: u32) -> Option<[f32; 4]> {
     let (note, ifd) = note(tiff, ifd0)?;
     let scale = (14f32 - bits as f32).max(0.0).exp2();
     Some(four(note.get(&ifd, NIKON_BLACK_LEVEL).ok()??)?.map(|v| v / scale))
+}
+
+/// A Coolpix's black level, for `n` samples: one word at 12 bits, or red's, green's and blue's
+/// at 16 (within a 12-bit step of 200 on the P330, P340, P7700 and P7800, and the same for all
+/// three). Samples stored in 16-bit words fill them from the top.
+pub(crate) fn coolpix_black(tiff: &Tiff, ifd0: &Ifd, raw: &Ifd, n: usize) -> Option<[f32; 4]> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    let block = |tag| note.bytes_of(&ifd, tag).ok().flatten().unwrap_or_default();
+    let (nrw, balance) = (block(NRW_COLOR_BALANCE), block(NIKON_COLOR_BALANCE));
+    let word = |b, at, width| Some(reads::word(b, at, width, note.little)? as f32);
+    let black = match (nrw.get(..8), balance.get(..4)) {
+        (Some(b"NRW 0101" | b"NRW 0102" | b"NRW 0103" | b"NRW 0104"), _) => word(nrw, 32, 4)?,
+        (_, Some(b"0500")) => word(balance, 54, 2)? / 16.0,
+        (_, Some(b"0502")) => word(balance, 56, 2)? / 16.0,
+        _ => return None,
+    };
+    let words = strips(tiff, raw).ok()?.len() >= n * 2;
+    Some([if words { black * 16.0 } else { black }; 4])
 }
 
 /// Nikon's maker note: a TIFF of its own after "Nikon\0" and a version.
