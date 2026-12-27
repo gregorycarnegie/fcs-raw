@@ -128,6 +128,16 @@ pub(crate) fn filter_of(image: &Image) -> [u8; 4] {
     }
 }
 
+/// The filters to try besides `guess`: red and blue the other way round, and the greens on the
+/// other diagonal. Not those for a `stated` filter, whose greens the samples agree with: they
+/// would have the samples averaged again, a tenth of the time an RW2 takes.
+pub(super) fn other_readings(guess: [u8; 4], stated: bool) -> Vec<[u8; 4]> {
+    let bayers = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
+    let swapped = guess.map(|c| 2 - c);
+    let other = |b: &[u8; 4]| *b != guess && (!stated || *b == swapped);
+    bayers.into_iter().filter(other).collect()
+}
+
 /// The finished [`Raw`]: levels, filter and colour, of a make without a matrix of its own in
 /// `fit`.
 pub(crate) fn finish(image: Image, previews: &[&[u8]], orientation: u32) -> Raw {
@@ -197,26 +207,18 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         partial: false,
         shot: Shot::default(),
     };
-    // A filter read from the samples is a guess: keep whichever reading fits the preview best,
-    // red and blue either way round and the greens on either diagonal. A hint the greens agree
-    // with gives way only to a fit at least twice as good: Kodak's Z990 says RGGB of a BGGR
-    // sensor (fits 4x apart), while a monochrome preview (the P712's) fits either within a
-    // percent.
+    // A filter read from the samples is a guess: keep whichever reading fits the preview best.
+    // A hint the greens agree with gives way only to a fit at least twice as good: Kodak's Z990
+    // says RGGB of a BGGR sensor (fits 4x apart), while a monochrome preview (the P712's) fits
+    // either within a percent.
     let margin = if stated { 2.0 } else { 1.0 };
-    let others = guess.map_or(vec![], |guess| {
-        let bayers = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
-        bayers
-            .into_iter()
-            .filter(|&b| b != guess)
-            .map(Cfa::bayer)
-            .collect()
-    });
+    let others = guess.map_or(vec![], |guess| other_readings(guess, stated));
     let mut taken = Vec::new();
     // Every reading is tried on one preview before the next, which may be slow to decode.
     let fitted = (0..previews.len()).find_map(|k| {
         let mut fitted = previews.fit(&raw, k, &mut taken);
         for &other in &others {
-            let keep = raw.cfa.replace(other);
+            let keep = raw.cfa.replace(Cfa::bayer(other));
             match previews.fit(&raw, k, &mut taken) {
                 Some(found) if fitted.is_none_or(|(_, residual)| found.1 * margin < residual) => {
                     fitted = Some(found)
