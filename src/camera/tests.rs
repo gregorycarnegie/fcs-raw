@@ -613,6 +613,31 @@ fn panasonics_black_is_as_stated_above_its_formats_floor(#[case] format: u32, #[
     assert_that!(raw.black.levels, eq(&levels));
 }
 
+/// Four photos merged: red, green, green and blue at each pixel.
+#[gtest]
+fn an_arq_is_full_colour() {
+    let strip: Vec<u8> = (0..6u16)
+        .flat_map(|p| [1000 + p, 2000 + p, 2010 + p, 0x1234 + p])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let arq = |strip: &[u8]| {
+        let file = camera_file("SONY", UNCOMPRESSED, (3, 2, 14), strip, |_| {
+            (vec![(SAMPLES_PER_PIXEL, 3, 1, 4)], vec![])
+        });
+        decode_within(&file, 1 << 20)
+    };
+    let raw = arq(&strip).unwrap();
+    expect_that!((raw.width, raw.height, raw.cpp), eq((3, 2, 3)));
+    let want: Vec<u16> = (0..6)
+        .flat_map(|p| [1000 + p, 2005 + p, 0x1234 + p])
+        .collect();
+    expect_that!(raw.data, eq(&want));
+    expect_that!(
+        arq(&strip[..47]).unwrap_err().to_string(),
+        contains_substring("shorter")
+    );
+}
+
 /// By its number, or from the samples, whose greens here are told on the other diagonal.
 #[rstest]
 #[case(1, [0, 1, 1, 2])]

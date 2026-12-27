@@ -48,6 +48,8 @@ Notable changes to fcs-raw, newest first, in the format of
   X-M5 files cropped to 16:9 develop with the black level they state. It was read from outside
   the picture, which left them washed out in the wrong colours. X-Pro1 files no longer come out
   pale and banded: how their samples are packed is read from the file.
+- Sony ARQ files, which merge four pixel-shift photos, decode to three-colour linear RGB. They
+  were read as a mosaic and came out as noise.
 - Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
   RGB. They were read as a mosaic and came out as noise.
 
