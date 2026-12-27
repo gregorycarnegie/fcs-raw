@@ -305,7 +305,8 @@ use crate::camera::olympus::{
     OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
 };
 use crate::camera::panasonic::{
-    PANA_BITS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_FORMAT, PANA_HEIGHT, PANA_WIDTH,
+    PANA_BITS, PANA_BLACK, PANA_BORDERS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_DATA, PANA_FORMAT,
+    PANA_HEIGHT, PANA_WIDTH,
 };
 use crate::camera::pentax::PENTAX_HUFFMAN;
 use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH, SR2_OFFSET};
@@ -523,6 +524,34 @@ fn a_panasonic_guess_that_reads_nothing_is_refused() {
     file.extend([0x55; 16]);
     let error = decode_within(&file, 1 << 20).err().map(|e| e.to_string());
     expect_that!(error, some(contains_substring("ends early")));
+}
+
+/// The dark left border is picture, not masked pixels to measure black from.
+#[rstest]
+#[case::format_2(2, 0.0)]
+#[case::format_3(3, 15.0)]
+#[case::format_4(4, 15.0)]
+#[case::format_5(5, 0.0)]
+fn panasonics_black_is_as_stated_above_its_formats_floor(#[case] format: u32, #[case] floor: f32) {
+    let mut file = b"IIU\0\x08\0\0\0".to_vec();
+    file.extend(directory(&[
+        (PANA_WIDTH, 3, 1, 28),
+        (PANA_HEIGHT, 3, 1, 4),
+        (PANA_BORDERS[1], 3, 1, 8),
+        (PANA_BORDERS[2], 3, 1, 4),
+        (PANA_BORDERS[3], 3, 1, 28),
+        (PANA_BITS, 3, 1, 12),
+        (PANA_BLACK[0], 3, 1, 126),
+        (PANA_BLACK[1], 3, 1, 128),
+        (PANA_BLACK[2], 3, 1, 127),
+        (PANA_FORMAT, 3, 1, format),
+        (PANA_DATA, 4, 1, 8 + 2 + 12 * 11 + 4),
+    ]));
+    file.extend([0; 1024]);
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    assert_that!(raw.active_area, eq((8, 0, 20, 4)));
+    let levels = [126.0, 128.0, 128.0, 127.0].map(|v| v + floor);
+    assert_that!(raw.black.levels, eq(&levels));
 }
 
 #[gtest]

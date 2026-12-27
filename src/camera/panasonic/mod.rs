@@ -9,7 +9,7 @@ use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::msb::steps;
 use crate::bits::rows::Fault;
-use crate::camera::{Image, looks_like_noise, masked_black, rough_score, shifted, unpack_guess};
+use crate::camera::{Image, looks_like_noise, rough_score, shifted, unpack_guess};
 use crate::geometry;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
@@ -355,14 +355,12 @@ pub(crate) fn image(
     let [top, left, bottom, right] = PANA_BORDERS.map(|t| tiff.uint_or(ifd0, t, 0).unwrap_or(0));
     let area = geometry::active_area(w as u32, h as u32, top, left, bottom, right)
         .unwrap_or((0, 0, w as u32, h as u32));
-    let black = masked_black(&samples, w, area).or_else(|| {
-        let [r, g, b] = PANA_BLACK.map(|t| {
-            tiff.get(ifd0, t)
-                .ok()
-                .flatten()
-                .and_then(|v| v.first().copied())
-        });
-        Some([r?, g?, g?, b?].map(|v| v as f32))
+    // Formats 3 and 4 store samples 15 above what the tags count from: the darkest pixels of
+    // cameras that state a black of 0 are at 16. The borders are picture, not masked pixels.
+    let floor = if matches!(format, 3 | 4) { 15.0 } else { 0.0 };
+    let [r, g, b] = PANA_BLACK.map(|t| {
+        let stated = tiff.get(ifd0, t).ok().flatten();
+        stated.and_then(|v| v.first().copied()).unwrap_or(0.0) as f32 + floor
     });
     // Tag 9 names the filter at the sensor's corner: 1 RGGB, 2 GRBG, 3 GBRG, 4 BGGR.
     let hint = match tiff.uint_or(ifd0, PANA_CFA, 0)? {
@@ -381,7 +379,7 @@ pub(crate) fn image(
         hint,
         area,
         crop: (0, 0, area.2, area.3),
-        black,
+        black: Some([r, g, g, b]),
         white: None,
     };
     Ok((image, partial))
