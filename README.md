@@ -23,6 +23,7 @@ let bytes = std::fs::read("photo.dng")?;    // or .CR3, .NEF, .ARW, .RAF, ...
 let raw = fcs_raw::decode(&bytes)?;  // samples, levels, colour filter, colour matrices
 let image = raw.develop()?;          // 8-bit sRGB; rotate by raw.orientation to display
 let fine = raw.develop16()?;         // the same picture in 16-bit sRGB, for editing
+let wide = raw.develop16_in(fcs_raw::ColorSpace::DisplayP3)?; // or LinearProPhoto
 let taken = &raw.shot;               // make, model, lens, ISO, shutter, aperture, date
 ```
 
@@ -102,7 +103,7 @@ does not read), `TooLarge` (over the limit given to `decode_within`) or `Damaged
 | `codecs/` | Compressions that belong to no one maker: JPEG, VC-5, deflate, bzip2 |
 | `dng/` | DNG: its layout, colour and opcodes |
 | `camera/` | One module per maker; those with codecs of their own have a folder |
-| `develop/` | Samples to sRGB: demosaic, colour, tone |
+| `develop/` | Samples to sRGB, Display P3 or linear ProPhoto: demosaic, colour, tone |
 
 Loops driven by the file's bytes sit in `lines.rs` or `*_lines.rs` beside the format that
 calls them, apart from the code around them, because Verus checks those files.

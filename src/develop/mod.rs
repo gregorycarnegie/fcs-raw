@@ -1,5 +1,5 @@
-//! Developing a [`Raw`] into 8-bit or 16-bit sRGB: black and white levels, white balance, demosaic,
-//! the default crop, camera to sRGB colour and the sRGB transfer curve.
+//! Developing a [`Raw`] into 8-bit sRGB or 16 bits of a [`ColorSpace`]: black and white levels,
+//! white balance, demosaic, the default crop, camera to output colour and the transfer curve.
 
 pub(crate) mod cmyg;
 pub(crate) mod color;
@@ -65,7 +65,23 @@ pub struct Rgb8 {
     pub pixels: Vec<u8>,
 }
 
-/// A 16-bit sRGB image, interleaved RGB, row by row: [`Rgb8`] in finer steps, for editing.
+/// The colours a 16-bit picture's samples stand for: [`Raw::develop16_in`]. Those outside the
+/// space are clipped to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ColorSpace {
+    /// sRGB, as [`Raw::develop16`] gives.
+    Srgb,
+    /// Display P3: wider than sRGB, with its white and transfer curve.
+    DisplayP3,
+    /// ProPhoto (ROMM) RGB, white at D50, without a transfer curve: wide enough to edit in before
+    /// converting to another space. It is still the toned picture; for the scene's own light,
+    /// first set `raw.tone_curve` and `raw.look_table` to `None` and `raw.exposure` to 0.
+    LinearProPhoto,
+}
+
+/// A 16-bit image, interleaved RGB, row by row: [`Rgb8`] in finer steps, for editing. sRGB
+/// unless [`Raw::develop16_in`] was asked for another space.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rgb16 {
     /// Width in pixels.
@@ -82,7 +98,7 @@ impl Raw {
     pub fn develop(&self) -> Result<Rgb8> {
         let curve: &[u8; color::CURVE_SIZE] = &color::SRGB_CURVE;
         let top = f32x8::splat((color::CURVE_SIZE - 1) as f32);
-        let (width, height, pixels) = self.render(|v| {
+        let (width, height, pixels) = self.render(&color::IDENTITY, |v| {
             // NaN becomes 0 or stays itself, and either looks up entry 0.
             let v = v.fast_max(f32x8::ZERO).fast_min(f32x8::ONE);
             let at = (v * top + f32x8::splat(0.5)).fast_trunc_int();
@@ -98,9 +114,23 @@ impl Raw {
 
     /// [`Raw::develop`] into 16-bit sRGB: the same picture and transfer curve, in finer steps.
     pub fn develop16(&self) -> Result<Rgb16> {
+        self.develop16_in(ColorSpace::Srgb)
+    }
+
+    /// [`Raw::develop16`] into another colour space. The samples carry no profile: a file they
+    /// are saved to must name the space.
+    pub fn develop16_in(&self, space: ColorSpace) -> Result<Rgb16> {
         let curve = &color::SRGB_CURVE_16;
-        let (width, height, pixels) =
-            self.render(|v| v.to_array().map(|v| color::srgb16(curve, v)))?;
+        let encoded = |v: f32x8| v.to_array().map(|v| color::srgb16(curve, v));
+        let (width, height, pixels) = match space {
+            ColorSpace::Srgb => self.render(&color::IDENTITY, encoded),
+            ColorSpace::DisplayP3 => self.render(&color::p3_from_srgb(), encoded),
+            ColorSpace::LinearProPhoto => self.render(&color::prophoto_from_srgb(), |v| {
+                // NaN is 0.
+                v.to_array()
+                    .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
+            }),
+        }?;
         Ok(Rgb16 {
             width,
             height,
@@ -108,10 +138,11 @@ impl Raw {
         })
     }
 
-    /// The developed picture's width, height and samples, each made by `level` from linear sRGB
-    /// eight at a time.
+    /// The developed picture's width, height and samples, each made by `level` from the linear
+    /// colour `from_srgb` takes linear sRGB to, eight at a time.
     fn render<T: Copy + Default + Send>(
         &self,
+        from_srgb: &color::Matrix,
         level: impl Fn(f32x8) -> [T; 8] + Sync,
     ) -> Result<(usize, usize, Vec<T>)> {
         self.check()?;
@@ -208,7 +239,7 @@ impl Raw {
 
         let to_srgb = color::srgb_from_camera(self.xyz_to_cam.as_ref());
         // With a profile's hue/saturation map, look table or tone curve: camera to linear
-        // ProPhoto, each of them in that order, then sRGB.
+        // ProPhoto, each of them in that order, then the output's colour.
         let profiled =
             self.hue_sat_map.is_some() || self.look_table.is_some() || self.tone_curve.is_some();
         let tone = self.tone_curve.as_deref().map(color::tone_table);
@@ -225,10 +256,12 @@ impl Raw {
         let to_prophoto = color::prophoto_from_srgb();
         let into = color::mul(&to_prophoto, &to_srgb);
         let back = color::inverse(&to_prophoto).unwrap_or(color::IDENTITY);
+        let back = color::mul(from_srgb, &back);
+        let direct = color::mul(from_srgb, &to_srgb);
         let (cx, cy, cw, ch) = self.crop;
         let (cx, cy, cw, ch) = (cx as usize, cy as usize, cw as usize, ch as usize);
         let mut pixels = vec![T::default(); cw * ch * 3];
-        // A row's colour: from its red, green and blue to sRGB.
+        // A row's colour: from its red, green and blue to the output's.
         let encode = |planes: [&[f32]; 3], out: &mut [T]| {
             let [r, g, b] = planes.map(|p| p.as_chunks::<8>());
             let (outs8, outs_rest) = out.as_chunks_mut::<24>();
@@ -237,7 +270,7 @@ impl Raw {
                 let v = [r, g, b].map(|p| f32x8::from(*p));
                 let rgb = match &lattice {
                     Some(lattice) => color::apply8(&back, lattice.apply8(color::apply8(&into, v))),
-                    None => color::apply8(&to_srgb, v),
+                    None => color::apply8(&direct, v),
                 };
                 let rgb = rgb.map(&level);
                 for (l, o) in o.as_chunks_mut::<3>().0.iter_mut().enumerate() {
@@ -248,7 +281,7 @@ impl Raw {
                 let px = [r.1[x], g.1[x], b.1[x]];
                 let rgb = match &lattice {
                     Some(lattice) => color::apply(&back, lattice.apply(color::apply(&into, px))),
-                    None => color::apply(&to_srgb, px),
+                    None => color::apply(&direct, px),
                 };
                 *o = rgb.map(|v| level(f32x8::splat(v))[0]);
             }
@@ -702,6 +735,62 @@ mod tests {
         // Linear 0.5 encodes to 0.735357 of full scale, 0.501 to 0.736022.
         let red: Vec<u16> = fine.pixels.iter().copied().step_by(3).collect();
         expect_that!(red, eq(&[0, 48192, 48235, 65535, 0, 0, 0, 0, 48235]));
+    }
+
+    /// White, a grey, then sRGB's red, green and blue: with nine pixels both of `render`'s loops
+    /// make some, and with a tone curve (here a straight one) its other matrix does.
+    #[rstest]
+    #[case::direct(None)]
+    #[case::profiled(Some(vec![[0.0, 0.0], [1.0, 1.0]]))]
+    fn each_space_holds_the_same_colours(#[case] tone_curve: Option<Vec<[f32; 2]>>) {
+        let five = [
+            [1000; 3],
+            [500; 3],
+            [1000, 0, 0],
+            [0, 1000, 0],
+            [0, 0, 1000],
+        ];
+        let data = five.iter().cycle().skip(1).take(9).flatten().copied();
+        let mut r = raw(3, None, data.collect(), 9, 1);
+        r.tone_curve = tone_curve;
+        // Worked out apart from this code, with the matrices of CSS Color 4.
+        let p3 = [
+            [65535, 65535, 65535],
+            [48192, 48192, 48192],
+            [60128, 13126, 9081],
+            [30041, 64569, 19549],
+            [0, 0, 62887],
+        ];
+        let prophoto = [
+            [65535, 65535, 65535],
+            [32768, 32768, 32768],
+            [34686, 6446, 1106],
+            [21637, 57243, 7711],
+            [9212, 1846, 56718],
+        ];
+        for (space, want) in [
+            (ColorSpace::DisplayP3, p3),
+            (ColorSpace::LinearProPhoto, prophoto),
+        ] {
+            let got = r.develop16_in(space).unwrap();
+            assert_that!((got.width, got.height), eq((9, 1)));
+            let want = want.iter().cycle().skip(1).take(9).flatten();
+            for (at, (g, w)) in got.pixels.iter().zip(want).enumerate() {
+                assert!(g.abs_diff(*w) <= 64, "{space:?} sample {at}: {g}, not {w}");
+            }
+        }
+        assert!(r.develop16_in(ColorSpace::Srgb) == r.develop16());
+    }
+
+    /// A green only P3 holds: sRGB clips it to its own green, P3 keeps the difference.
+    #[test]
+    fn a_wider_space_keeps_what_srgb_clips() {
+        let mut r = raw(3, None, vec![0, 1000, 0], 1, 1);
+        // A camera whose primaries are P3's.
+        r.xyz_to_cam = color::xyz_to_cam_for(&color::inverse(&color::p3_from_srgb()).unwrap());
+        assert_eq!(r.develop16().unwrap().pixels, [0, 65535, 0]);
+        let p3 = r.develop16_in(ColorSpace::DisplayP3).unwrap().pixels;
+        assert!(p3[0] < 40 && p3[1] > 65500 && p3[2] < 40, "{p3:?}");
     }
 
     #[rstest]

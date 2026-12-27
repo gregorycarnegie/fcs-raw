@@ -10,6 +10,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 - `Raw::shot`: the camera's make and model, the lens, ISO, shutter speed, aperture and when
   the photo was taken, as far as the file says.
+- `Raw::develop16_in`: 16-bit development into Display P3 or linear ProPhoto RGB, which keep
+  colours sRGB clips.
 
 ### Changed
 

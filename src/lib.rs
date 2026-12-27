@@ -31,7 +31,7 @@ mod tiff;
 pub use bits::chains::ONE_PASS;
 pub use develop::color::HueSatMap;
 pub use develop::demosaic::Cfa;
-pub use develop::{Rgb8, Rgb16};
+pub use develop::{ColorSpace, Rgb8, Rgb16};
 pub use dng::opcodes::Warp;
 pub use geometry::Rect;
 pub use raw::{Black, MAX_PIXELS, Raw};
