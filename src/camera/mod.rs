@@ -324,6 +324,9 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         {
             olympus::decode(&strips(tiff, raw)?, w, h)?
         }
+        UNCOMPRESSED if make == "SONY" && tiff.uint_or(raw, SAMPLES_PER_PIXEL, 1)? == 4 => {
+            sony::pixel_shift(&strips(tiff, raw)?, w, h)?
+        }
         UNCOMPRESSED => {
             let data = strips(tiff, raw)?;
             // Too short for the 16 bits the tag says, but long enough for 12 (Olympus E-300).

@@ -207,6 +207,26 @@ pub(crate) fn private(tiff: &Tiff, ifd0: &Ifd, tags: &[u16]) -> Option<(u16, Vec
     Some((tag, levels.into_iter().map(f64::from).collect()))
 }
 
+/// The pixels of an ARQ, which merges four photos a pixel apart: each saw red, green, green and
+/// blue, and comes out red, green (the mean) and blue.
+pub(crate) fn pixel_shift(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>> {
+    let pixels = data
+        .as_chunks::<8>()
+        .0
+        .get(..w * h)
+        .ok_or("Sony ARQ is shorter than its pixels")?;
+    let mut out = vec![0; w * h * 3];
+    out.as_chunks_mut::<3>()
+        .0
+        .par_iter_mut()
+        .zip(pixels)
+        .for_each(|(rgb, p)| {
+            let at = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
+            *rgb = [at(0), at(2).midpoint(at(4)), at(6)];
+        });
+    Ok(out)
+}
+
 /// Sony's DSLR-A100: its SubIFDs tag points at the column-scanned samples themselves, and
 /// DNGPrivateData at Minolta's blocks ("\0MRI", then named blocks, little-endian lengths),
 /// whose "\0PRD" holds an 8-byte version and then the sensor's height and width.
