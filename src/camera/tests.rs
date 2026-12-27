@@ -300,7 +300,7 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 use super::*;
-use crate::camera::finish::filter_of;
+use crate::camera::finish::{filter_of, other_readings};
 use crate::camera::kodak::{KODAK_BLACK_LEVELS, KODAK_CURVE, KODAK_IFD};
 use crate::camera::leaf::{LEAF_DATA, unfold_rows};
 use crate::camera::nikon::{
@@ -1150,6 +1150,14 @@ fn greens_are_told_by_their_shared_level(#[values(false, true)] transposed: bool
         [1, 0, 2, 1]
     };
     assert_that!(filter_of(&image), eq(want));
+}
+
+#[gtest]
+fn a_stated_filters_greens_are_not_doubted() {
+    let guess = [1, 0, 2, 1];
+    expect_that!(other_readings(guess, true), eq(&vec![[1, 2, 0, 1]]));
+    let all = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 2, 0, 1]];
+    expect_that!(other_readings(guess, false), eq(&all.to_vec()));
 }
 
 #[gtest]
