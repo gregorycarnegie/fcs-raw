@@ -67,6 +67,53 @@ fn exif_note(at: u32, note: &[u8]) -> (Vec<Entry>, Vec<u8>) {
     (vec![(EXIF_IFD, 4, 1, at)], bytes)
 }
 
+/// Hasselblad's files give their colour in DNG's tags: a flat grey one, with those of
+/// `neutral` and `matrix`.
+fn dng_coloured_file(neutral: bool, matrix: bool) -> Vec<u8> {
+    let strip = [100u16; 64 * 64].map(u16::to_le_bytes);
+    camera_file(
+        "Hasselblad",
+        UNCOMPRESSED,
+        (64, 64, 16),
+        strip.as_flattened(),
+        |at| {
+            let mut entries = Vec::new();
+            if neutral {
+                entries.push((AS_SHOT_NEUTRAL, 5, 3, at));
+            }
+            if matrix {
+                entries.push((COLOR_MATRIX[0], 10, 9, at + 24));
+            }
+            let tenths = [5, 10, 8, 9, -3, 0, -5, 13, 2, -1, 3, 8];
+            let bytes = tenths.iter().flat_map(|v: &i32| [*v, 10]);
+            (entries, bytes.flat_map(i32::to_le_bytes).collect())
+        },
+    )
+}
+
+#[gtest]
+fn dngs_colour_tags_in_a_camera_file_are_used() {
+    let decode =
+        |neutral, matrix| decode_within(&dng_coloured_file(neutral, matrix), 1 << 20).unwrap();
+    let neither = decode(false, false);
+    expect_that!(neither.neutral, eq([1.0; 3]));
+    let both = decode(true, true);
+    expect_that!(both.neutral, eq([0.5, 1.0, 0.8]));
+    let file = dng_coloured_file(true, true);
+    let tiff = Tiff::new(&file).unwrap();
+    let (matrix, ..) = colour(&tiff, &tiff.ifd(tiff.first_ifd).unwrap()).unwrap();
+    expect_that!(matrix, some(anything()));
+    expect_that!(both.xyz_to_cam, eq(matrix));
+    // The white balance alone goes with the matrix the file would have had without it, and a
+    // matrix alone, for a shot whose light is unknown, is left.
+    let neutral = decode(true, false);
+    expect_that!(neutral.neutral, eq([0.5, 1.0, 0.8]));
+    expect_that!(neutral.xyz_to_cam, eq(neither.xyz_to_cam));
+    let matrix = decode(false, true);
+    expect_that!(matrix.neutral, eq(neither.neutral));
+    expect_that!(matrix.xyz_to_cam, eq(neither.xyz_to_cam));
+}
+
 /// A High Efficiency NEF of a 64x32 raw, orientation 6, whose embedded JPEG is `jpeg`. Its raw
 /// is only the codestream's first markers, then bytes no decoder would take.
 fn high_efficiency_file(jpeg: &[u8]) -> Vec<u8> {
@@ -264,6 +311,7 @@ use crate::camera::sony::DNG_PRIVATE_DATA;
 use crate::camera::ycc::CHROMA_GAIN;
 use crate::codecs::jpeg::lossless_frame;
 use crate::codecs::jpeg_strips::tests::jpeg;
+use crate::dng::colour::COLOR_MATRIX;
 use googletest::prelude::*;
 use rstest::rstest;
 
