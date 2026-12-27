@@ -3,7 +3,7 @@
 mod lines;
 
 use crate::bits::rows::Fault as RowFault;
-use crate::camera::{maker_note, note_preview, pentax};
+use crate::camera::{four, maker_note, note_preview, pentax};
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
 use lines::Fault;
@@ -12,16 +12,35 @@ use rayon::prelude::*;
 /// The maker note's directory for its own preview.
 const PREVIEW_IFD: u16 = 0x35;
 
-/// The maker note's JPEG, 640 or 1616 pixels across where the other directories have only
-/// the full-size one and a thumbnail. The note's offsets count from its start.
-pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
+/// What the note adds to the levels it holds, and its black per filter position so masked.
+pub(crate) const SAMSUNG_KEY: u16 = 0xa020;
+pub(crate) const SAMSUNG_BLACK_LEVEL: u16 = 0xa028;
+
+/// The maker note's directory; its offsets count from the note's start.
+fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
     let (at, _) = maker_note(tiff, ifd0)?;
     let note = Tiff {
         bytes: tiff.bytes.get(at..)?,
         little: tiff.little,
         first_ifd: 0,
     };
-    note_preview(&note, &note.ifd(0).ok()?, PREVIEW_IFD)
+    let ifd = note.ifd(0).ok()?;
+    Some((note, ifd))
+}
+
+/// Samsung's black per filter position, at the samples' depth.
+pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    let key = four(note.get(&ifd, SAMSUNG_KEY).ok()??)?;
+    let black = four(note.get(&ifd, SAMSUNG_BLACK_LEVEL).ok()??)?;
+    Some(std::array::from_fn(|i| (black[i] - key[i]).max(0.0)))
+}
+
+/// The maker note's JPEG, 640 or 1616 pixels across where the other directories have only
+/// the full-size one and a thumbnail.
+pub(crate) fn preview<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    note_preview(&note, &ifd, PREVIEW_IFD)
 }
 
 /// Compression 32770 with a table of row starts. Each row is coded alone, from its start

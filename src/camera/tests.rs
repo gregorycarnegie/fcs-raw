@@ -295,20 +295,22 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
 
 use super::*;
 use crate::camera::finish::filter_of;
+use crate::camera::kodak::{KODAK_BLACK_LEVELS, KODAK_IFD};
 use crate::camera::leaf::{LEAF_DATA, unfold_rows};
 use crate::camera::nikon::{
     NIKON_BLACK_LEVEL, NIKON_COLOR_BALANCE, NIKON_COMPRESSION_HEADER, NIKON_NEF_COMPRESSION,
     NRW_COLOR_BALANCE, SMALL_RAW, interleaved,
 };
 use crate::camera::olympus::{
-    OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS, OLYMPUS_IMAGE_PROCESSING,
-    OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
+    EPSON_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL, OLYMPUS_BLACK_LEVEL2, OLYMPUS_CAMERA_SETTINGS,
+    OLYMPUS_IMAGE_PROCESSING, OLYMPUS_PREVIEW_LENGTH, OLYMPUS_PREVIEW_START, OLYMPUS_VALID_BITS,
 };
 use crate::camera::panasonic::{
     PANA_BITS, PANA_BLACK, PANA_BORDERS, PANA_COMPRESSED, PANA_COMPRESSION, PANA_DATA, PANA_FORMAT,
     PANA_HEIGHT, PANA_WIDTH,
 };
-use crate::camera::pentax::PENTAX_HUFFMAN;
+use crate::camera::pentax::{PENTAX_BLACK_LEVEL, PENTAX_HUFFMAN};
+use crate::camera::samsung::{SAMSUNG_BLACK_LEVEL, SAMSUNG_KEY};
 use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH, SR2_OFFSET};
 use crate::camera::ycc::CHROMA_GAIN;
 use crate::codecs::jpeg::lossless_frame;
@@ -340,6 +342,50 @@ fn with_maker_note(note: &[u8]) -> Vec<u8> {
     file
 }
 
+/// Black as each maker's own directory states it.
+#[gtest]
+fn maker_notes_give_black() {
+    let decoded = |make: &str, tail: &dyn Fn(u32) -> (Vec<Entry>, Vec<u8>)| {
+        let file = camera_file(make, UNCOMPRESSED, (4, 4, 16), &[0; 32], tail);
+        decode_within(&file, 1 << 20).unwrap().black.levels
+    };
+    let words = |v: &[u32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    // One entry a directory: 18 bytes, after a header of 10 whose offsets it shares.
+    let mut pentax = b"PENTAX \0II".to_vec();
+    pentax.extend(directory(&[(PENTAX_BLACK_LEVEL, 4, 4, 28)]));
+    pentax.extend(words(&[64, 63, 62, 61]));
+    expect_that!(
+        decoded("PENTAX", &|at| exif_note(at, &pentax)),
+        eq(&[64.0, 63.0, 62.0, 61.0])
+    );
+    // Two entries: 30 bytes. A level below its key is no black.
+    let mut samsung = directory(&[(SAMSUNG_KEY, 4, 5, 30), (SAMSUNG_BLACK_LEVEL, 4, 4, 50)]);
+    samsung.extend(words(&[305, 72, 737, 456, 282, 433, 201, 736, 584]));
+    expect_that!(
+        decoded("SAMSUNG", &|at| exif_note(at, &samsung)),
+        eq(&[128.0, 129.0, 0.0, 128.0])
+    );
+    // Kodak's own directory, which IFD0 places.
+    let [top, bottom] = KODAK_BLACK_LEVELS;
+    expect_that!(
+        decoded("Canon", &|at| (
+            vec![(KODAK_IFD, 4, 1, at)],
+            directory(&[(top, 3, 1, 176), (bottom, 3, 1, 179)])
+        )),
+        eq(&[177.5; 4])
+    );
+    // Epson's offsets count from the file's start; the note is at 44, its directory at 52.
+    let mut epson = b"EPSON\0\x01\0".to_vec();
+    epson.extend(directory(&[(EPSON_BLACK_LEVEL, 4, 4, 70)]));
+    epson.extend(words(&[61, 64, 63, 60]));
+    let file = with_maker_note(&epson);
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(
+        olympus::black(&tiff, &tiff.ifd(8).unwrap()),
+        some(eq([61.0, 64.0, 63.0, 60.0]))
+    );
+}
+
 #[gtest]
 fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
     let jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
@@ -368,6 +414,13 @@ fn olympus_notes_give_black_and_preview_either_way_they_are_written() {
         some(eq([1020.0, 1016.0, 1012.0, 1008.0]))
     );
     expect_that!(olympus::preview(&tiff, &ifd0), some(eq(&jpeg[..])));
+    // The same under OM System's name, whose directory starts four bytes later.
+    let mut later = b"OM SYSTEM\0\0\0II\x04\0".to_vec();
+    later.extend(directory(&[(OLYMPUS_IMAGE_PROCESSING, 13, 1, 34)]));
+    later.extend(directory(&[(OLYMPUS_BLACK_LEVEL2, 3, 1, 254)]));
+    let file = with_maker_note(&later);
+    let tiff = Tiff::new(&file).unwrap();
+    expect_that!(olympus::black(&tiff, &ifd0), some(eq([254.0; 4])));
     // Cut short, the note gives nothing.
     let file = with_maker_note(&note[..50]);
     let tiff = Tiff::new(&file).unwrap();

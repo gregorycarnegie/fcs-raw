@@ -10,13 +10,14 @@ use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::msb::steps;
 use crate::bits::rows::Fault;
-use crate::camera::strips;
+use crate::camera::{four, strips};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
 use lines::{pentax, pentax_row, pentax_table};
 use rayon::prelude::*;
 
+pub(crate) const PENTAX_BLACK_LEVEL: u16 = 0x200;
 pub(crate) const PENTAX_HUFFMAN: u16 = 0x220;
 
 /// The `w` x `h` samples of a compressed strip, given tag 0x220; the loop is proved in
@@ -117,6 +118,12 @@ pub(crate) fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
     };
     let ifd = inner.ifd(first_ifd).ok()?;
     Some((inner, ifd))
+}
+
+/// Pentax's black per filter position, as its DNGs state it too.
+pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
+    let (note, ifd) = note(tiff, ifd0)?;
+    four(note.get(&ifd, PENTAX_BLACK_LEVEL).ok()??)
 }
 
 /// The `w`x`h` samples of a directory of compression 65535.

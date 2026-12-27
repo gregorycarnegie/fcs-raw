@@ -24,6 +24,7 @@ pub(crate) const OLYMPUS_PREVIEW_LENGTH: u16 = 0x102;
 pub(crate) const OLYMPUS_BLACK_LEVEL2: u16 = 0x600;
 pub(crate) const OLYMPUS_VALID_BITS: u16 = 0x611;
 pub(crate) const OLYMPUS_BLACK_LEVEL: u16 = 0x1012;
+pub(crate) const EPSON_BLACK_LEVEL: u16 = 0x401;
 
 /// What comes before the bit stream: seven bytes, or eight in the OM-1 Mark II's 14-bit
 /// high-resolution files (its code is the same).
@@ -510,7 +511,8 @@ pub(crate) fn fields(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>> {
 }
 
 /// Olympus's maker note: "OLYMPUS\0" or "OM SYSTEM\0", a byte order, then a directory
-/// whose offsets count from the note's start; or the older "OLYMP\0", from the file's.
+/// whose offsets count from the note's start; or the older "OLYMP\0", from the file's,
+/// which Epson writes as "EPSON\0".
 pub(crate) fn note_of<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
     let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
     let (at, note) = tiff.bytes_at(&exif, MAKER_NOTE).ok()??;
@@ -518,7 +520,7 @@ pub(crate) fn note_of<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)
         (note, note.get(8..10)? == b"II", 12)
     } else if note.starts_with(b"OM SYSTEM\0") {
         (note, note.get(12..14)? == b"II", 16)
-    } else if note.starts_with(b"OLYMP\0") {
+    } else if note.starts_with(b"OLYMP\0") || note.starts_with(b"EPSON\0") {
         (tiff.bytes, tiff.little, at + 8)
     } else {
         return None;
@@ -542,7 +544,7 @@ pub(crate) fn sub_directory(note: &Tiff, ifd: &Ifd, tag: u16) -> Option<Ifd> {
 }
 
 /// Olympus's black per filter colour: ImageProcessing's, at 12 bits whatever the samples'
-/// depth (its valid bits say), else the older note's own, as the samples hold it.
+/// depth (its valid bits say), else the older note's own or Epson's, as the samples hold it.
 /// shortcut: taken in red, green, green, blue order as an RGGB filter has them, which every
 /// ORF here is; map by colour if one is not.
 pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
@@ -557,7 +559,9 @@ pub(crate) fn black(tiff: &Tiff, ifd0: &Ifd) -> Option<[f32; 4]> {
         let bits = note.uint_or(&p, OLYMPUS_VALID_BITS, 12).unwrap_or(12);
         return Some(black.map(|v| v * (bits as f32 - 12.0).exp2()));
     }
-    four(note.get(&ifd, OLYMPUS_BLACK_LEVEL).ok()??)
+    [OLYMPUS_BLACK_LEVEL, EPSON_BLACK_LEVEL]
+        .into_iter()
+        .find_map(|tag| four(note.get(&ifd, tag).ok()??))
 }
 
 /// Olympus's preview JPEG, which CameraSettings places.
