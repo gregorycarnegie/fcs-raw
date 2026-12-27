@@ -301,7 +301,7 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
 
 use super::*;
 use crate::camera::finish::filter_of;
-use crate::camera::kodak::{KODAK_BLACK_LEVELS, KODAK_IFD};
+use crate::camera::kodak::{KODAK_BLACK_LEVELS, KODAK_CURVE, KODAK_IFD};
 use crate::camera::leaf::{LEAF_DATA, unfold_rows};
 use crate::camera::nikon::{
     NIKON_BLACK_LEVEL, NIKON_COLOR_BALANCE, NIKON_COMPRESSION_HEADER, NIKON_NEF_COMPRESSION,
@@ -611,6 +611,23 @@ fn panasonics_black_is_as_stated_above_its_formats_floor(#[case] format: u32, #[
     assert_that!(raw.active_area, eq((8, 0, 20, 4)));
     let levels = [126.0, 128.0, 128.0, 127.0].map(|v| v + floor);
     assert_that!(raw.black.levels, eq(&levels));
+}
+
+/// By the curve in Kodak's own directory, whose last value is their white.
+#[gtest]
+fn companded_lossless_jpeg_is_expanded() {
+    let samples: Vec<u16> = (0..32).collect();
+    let stream = crate::codecs::jpeg::tests::encode(&samples, 8, 1, 12, 1);
+    let curve: Vec<u16> = (0..30).map(|v| v * v).collect();
+    let file = camera_file("Canon", LOSSLESS_JPEG, (8, 4, 12), &stream, |at| {
+        let mut own = directory(&[(KODAK_CURVE, 3, 30, at + 18)]);
+        own.extend(curve.iter().flat_map(|v| v.to_le_bytes()));
+        (vec![(KODAK_IFD, 4, 1, at)], own)
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    let want: Vec<u16> = (0..32).map(|v| v.min(29) * v.min(29)).collect();
+    expect_that!(raw.data, eq(&want));
+    expect_that!(raw.white, eq([841.0; 3]));
 }
 
 /// Four photos merged: red, green, green and blue at each pixel.

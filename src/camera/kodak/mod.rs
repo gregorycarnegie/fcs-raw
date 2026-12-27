@@ -154,8 +154,7 @@ pub(crate) fn kdc_packed(tiff: &Tiff, ifd0: &Ifd, max_pixels: usize) -> Result<I
     })
 }
 
-/// The `w`x`h` samples of a directory of compression 65000, and their white when a curve in
-/// Kodak's own directory gives it.
+/// The `w`x`h` samples of a directory of compression 65000, through [`expanded`].
 pub(crate) fn samples(
     tiff: &Tiff,
     ifd0: &Ifd,
@@ -163,13 +162,18 @@ pub(crate) fn samples(
     w: usize,
     h: usize,
 ) -> Result<(Vec<u16>, Option<f32>)> {
-    let mut data = decode_65000(&strips(tiff, raw)?, w, h, tiff.little)?;
-    // Samples index the curve in Kodak's own directory, when it has one.
+    let data = decode_65000(&strips(tiff, raw)?, w, h, tiff.little)?;
+    Ok(expanded(tiff, ifd0, data))
+}
+
+/// Samples that index the curve in Kodak's own directory looked up there, with its last value
+/// as their white; or as they are, when it has none.
+pub(crate) fn expanded(tiff: &Tiff, ifd0: &Ifd, mut data: Vec<u16>) -> (Vec<u16>, Option<f32>) {
     let curve = own_directory(tiff, ifd0)
         .and_then(|ifd| tiff.get(&ifd, KODAK_CURVE).ok().flatten())
         .filter(|c| !c.is_empty());
     let Some(curve) = curve else {
-        return Ok((data, None));
+        return (data, None);
     };
     let curve: Vec<u16> = curve
         .iter()
@@ -179,7 +183,7 @@ pub(crate) fn samples(
     for v in &mut data {
         *v = curve.get(usize::from(*v)).copied().unwrap_or(last);
     }
-    Ok((data, Some(f32::from(last))))
+    (data, Some(f32::from(last)))
 }
 
 /// A DC120's image, when a Kodak directory holds one: 8-bit samples of exactly its size.

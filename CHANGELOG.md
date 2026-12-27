@@ -50,6 +50,8 @@ Notable changes to fcs-raw, newest first, in the format of
   pale and banded: how their samples are packed is read from the file.
 - Sony ARQ files, which merge four pixel-shift photos, decode to three-colour linear RGB. They
   were read as a mosaic and came out as noise.
+- Kodak DCS 520 and 560 and Canon EOS D2000 files are no longer pale with lavender whites:
+  their samples are stored compressed in tone, and are now expanded by the curve in the file.
 - Nikon small RAW (sNEF) files, as the D4S and D810 write them, decode to three-colour linear
   RGB. They were read as a mosaic and came out as noise.
 
