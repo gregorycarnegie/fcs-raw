@@ -197,32 +197,35 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         partial: false,
         shot: Shot::default(),
     };
-    let mut taken = Vec::new();
-    let mut fit = |raw: &Raw| previews.fit(raw, &mut taken);
-    let mut fitted = fit(&raw);
-    if let Some(guess) = guess {
-        // The filter was read from the samples: keep whichever reading fits the preview
-        // best, red and blue either way round and the greens on either diagonal. A hint the
-        // greens agree with gives way only to red and blue swapped fitting at least twice as
-        // well: Kodak's Z990 says RGGB of a BGGR sensor (fits 4x apart), while a monochrome
-        // preview (the P712's) fits either within a percent.
-        let margin = if stated { 2.0 } else { 1.0 };
+    // A filter read from the samples is a guess: keep whichever reading fits the preview best,
+    // red and blue either way round and the greens on either diagonal. A hint the greens agree
+    // with gives way only to a fit at least twice as good: Kodak's Z990 says RGGB of a BGGR
+    // sensor (fits 4x apart), while a monochrome preview (the P712's) fits either within a
+    // percent.
+    let margin = if stated { 2.0 } else { 1.0 };
+    let others = guess.map_or(vec![], |guess| {
         let bayers = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
-        let swapped = guess.map(|c| 2 - c);
-        for other in bayers
+        bayers
             .into_iter()
-            .filter(|&b| b != guess && (!stated || b == swapped))
-        {
-            let keep = raw.cfa;
-            raw.cfa = Some(Cfa::bayer(other));
-            match fit(&raw) {
+            .filter(|&b| b != guess)
+            .map(Cfa::bayer)
+            .collect()
+    });
+    let mut taken = Vec::new();
+    // Every reading is tried on one preview before the next, which may be slow to decode.
+    let fitted = (0..previews.len()).find_map(|k| {
+        let mut fitted = previews.fit(&raw, k, &mut taken);
+        for &other in &others {
+            let keep = raw.cfa.replace(other);
+            match previews.fit(&raw, k, &mut taken) {
                 Some(found) if fitted.is_none_or(|(_, residual)| found.1 * margin < residual) => {
                     fitted = Some(found)
                 }
                 _ => raw.cfa = keep,
             }
         }
-    }
+        fitted
+    });
     if let Some(f) = fitted
         .map(|(f, _)| f)
         .or_else(|| fit::unseen(&raw, previews.prior, previews.as_shot))

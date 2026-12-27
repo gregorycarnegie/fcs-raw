@@ -81,25 +81,28 @@ impl<'a> Previews<'a> {
             .as_ref()
     }
 
-    /// Fit `raw`, in any reading of its filter, to the first preview that decodes and fits.
+    /// How many previews there are to fit to.
+    pub(crate) fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    /// Fit `raw`, in any reading of its filter, to preview `k`, when that decodes and fits.
     /// Returned with how far the fit is off, relative to the image's energy. One far from the
     /// camera's stated neutral is wrong, but for full colour, which may be balanced already.
     /// `taken` keeps the raw's averages from one reading of its filter to the next.
-    pub(crate) fn fit(&self, raw: &Raw, taken: &mut Taken) -> Option<(Fitted, f32)> {
+    pub(crate) fn fit(&self, raw: &Raw, k: usize, taken: &mut Taken) -> Option<(Fitted, f32)> {
         if raw.cpp == 1 && raw.cfa.is_none() {
             return None;
         }
         let landscape = raw.crop.2 >= raw.crop.3;
-        (0..self.seen.len()).find_map(|k| {
-            fit_seen(
-                raw,
-                self.seen(k, landscape)?,
-                taken,
-                self.prior,
-                self.as_shot,
-            )
-            .filter(|(f, _)| raw.cpp == 3 || self.as_shot.is_none_or(|n| alike(f.neutral, n)))
-        })
+        fit_seen(
+            raw,
+            self.seen(k, landscape)?,
+            taken,
+            self.prior,
+            self.as_shot,
+        )
+        .filter(|(f, _)| raw.cpp == 3 || self.as_shot.is_none_or(|n| alike(f.neutral, n)))
     }
 }
 
@@ -1047,7 +1050,7 @@ mod tests {
         let seen = seen(&shown[0], true, &inverse_tone(&DEFAULT_TONE_CURVE));
         let by = |raw: &Raw, prior| fit_seen(raw, &seen, &mut Vec::new(), prior, None);
         for raw in [&mosaic, &full] {
-            let fitted = sony.fit(raw, &mut Vec::new());
+            let fitted = sony.fit(raw, 0, &mut Vec::new());
             expect_that!(fitted, some(anything()));
             expect_that!(fitted, eq(by(raw, &MAKERS[2].1)));
             expect_that!(fitted, not(eq(by(raw, &PRIOR))));
@@ -1068,7 +1071,7 @@ mod tests {
         let fits = |raw: &Raw, as_shot| {
             let mut previews = Previews::new(&[], &shown, "");
             previews.as_shot = as_shot;
-            previews.fit(raw, &mut Vec::new())
+            previews.fit(raw, 0, &mut Vec::new())
         };
         let plain = fits(&raw, None);
         let [r, g, b] = plain.unwrap().0.neutral;
@@ -1079,6 +1082,33 @@ mod tests {
         for far in [[0.7, 0.0], [-0.7, 0.0], [0.0, 0.7], [0.0, -0.7]] {
             expect_that!(fits(&raw, off(far)), none());
         }
+    }
+
+    #[rstest::rstest]
+    fn the_filter_is_settled_on_the_first_preview_that_fits(
+        #[values([0, 1, 1, 2], [2, 1, 1, 0])] hint: [u8; 4],
+    ) {
+        let raw = mosaic(384, 256, scene);
+        let shown = [0, 0].map(|turn| render(&raw, scene, &CAMERA, turn));
+        let mut previews = Previews::new(&[], &shown, "");
+        let neutral = previews.fit(&raw, 0, &mut Vec::new()).unwrap().0.neutral;
+        previews.as_shot = Some(neutral);
+        let image = crate::camera::Image {
+            width: raw.width,
+            height: raw.height,
+            data: raw.data,
+            cfa: None,
+            hint: Some(hint),
+            area: raw.active_area,
+            crop: raw.crop,
+            black: None,
+            white: Some(raw.white[0]),
+        };
+        let found = crate::camera::finish_fitted(image, &previews, 1);
+        assert_that!(found.cfa, eq(raw.cfa));
+        assert_that!(found.neutral, eq(neutral));
+        // The next, which may be slow to decode, is left alone.
+        assert_that!(previews.seen[1].iter().all(|s| s.get().is_none()), eq(true));
     }
 
     #[gtest]
