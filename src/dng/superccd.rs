@@ -171,15 +171,18 @@ mod tests {
 
     #[gtest]
     fn sites_near_the_clip_do_not_set_the_ratio() {
-        // Over black 2000: 1000 and 250, then one the first photodiode clipped, and 600.
-        let mut data: Vec<u16> = vec![3000, 2250, 4100, 2600];
-        let mut black = Black {
-            levels: vec![2000.0; 2],
-            ..Black::default()
-        };
-        let ev = join(&mut data, 2, &mut black, &mut [4100.0; 3]);
-        // Two stops more range, and two between the photodiodes.
-        expect_that!(ev, near(0.0, 1e-3));
+        // Over black 2000: 1000 and 250, then one the first photodiode clipped (or three fifths
+        // of the way there), and 600.
+        for bright in [4100, 3260] {
+            let mut data: Vec<u16> = vec![3000, 2250, bright, 2600];
+            let mut black = Black {
+                levels: vec![2000.0; 2],
+                ..Black::default()
+            };
+            let ev = join(&mut data, 2, &mut black, &mut [4100.0; 3]);
+            // Two stops more range, and two between the photodiodes.
+            expect_that!(ev, near(0.0, 1e-3));
+        }
     }
 
     #[gtest]
@@ -196,5 +199,23 @@ mod tests {
         expect_that!(data, eq(&[21000, 41000]));
         let want = (64535.0f32 / 40000.0).log2() - 20f32.log2();
         expect_that!(ev, near(want, 1e-3));
+    }
+
+    #[gtest]
+    fn photodiodes_a_quarter_apart_are_averaged() {
+        // Over black 2000, the second 1.25, 0.8 and 0 times the first.
+        for (sites, want) in [
+            ([3000, 3250], 3125),
+            ([3000, 2800], 2900),
+            ([3000, 2000], 2500),
+        ] {
+            let mut data = sites.to_vec();
+            let mut black = Black {
+                levels: vec![2000.0; 2],
+                ..Black::default()
+            };
+            let ev = join(&mut data, 1, &mut black, &mut [4100.0; 3]);
+            expect_that!((ev, &data[..]), eq((0.0, &[want][..])));
+        }
     }
 }

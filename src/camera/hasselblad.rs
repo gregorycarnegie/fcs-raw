@@ -174,6 +174,14 @@ pub(crate) mod tests {
         encode(&rows, None)
     }
 
+    /// As [`fuzz_strip`], coded by a table of its own.
+    pub(crate) fn own_table_strip(w: u16, h: u16) -> Vec<u8> {
+        let mut symbols = SYMBOLS;
+        symbols.swap(0, 1);
+        let rows = vec![vec![2000; w.into()]; h.into()];
+        encode(&rows, Some((&COUNTS, &symbols)))
+    }
+
     use super::*;
     use googletest::prelude::*;
     use proptest::prelude::*;
@@ -287,5 +295,38 @@ pub(crate) mod tests {
         };
         let err = decode(&scan, 64, 4).err().map(|e| e.to_string());
         expect_that!(err, some(contains_substring("ends early")));
+    }
+
+    #[gtest]
+    fn a_table_is_the_streams_own_by_its_counts_or_its_symbols() {
+        let scan = |counts, symbols: &[u8]| Scan {
+            data: &[],
+            counts,
+            symbols: symbols.to_vec(),
+        };
+        let mut other = SYMBOLS;
+        other.swap(0, 1);
+        let mut fewer = COUNTS;
+        fewer[10] = 0;
+        expect_false!(scan(COUNTS, &SYMBOLS).has_table());
+        expect_true!(scan(COUNTS, &other).has_table());
+        expect_true!(scan(fewer, &SYMBOLS).has_table());
+        // A table for another component is not the one the pairs are coded by.
+        let mut stream = encode(&[vec![1, 2]], Some((&fewer, &SYMBOLS[..16])));
+        expect_true!(pairs_scan(&stream).unwrap().has_table());
+        let table = stream.windows(2).position(|m| m == [0xFF, 0xC4]).unwrap();
+        stream[table + 4] = 1;
+        expect_false!(pairs_scan(&stream).unwrap().has_table());
+    }
+
+    #[gtest]
+    fn whole_scans_are_read_on_every_core() {
+        let rows: Vec<Vec<u16>> = (0..5)
+            .map(|y| (0..6).map(|x| 100 * y + x).collect())
+            .collect();
+        let stream = encode(&rows, None);
+        let scan = pairs_scan(&stream).unwrap();
+        expect_that!(on_every_core(&scan, 6, 5), some(eq(&rows.concat())));
+        expect_that!(on_every_core(&scan, 6, 0), none());
     }
 }

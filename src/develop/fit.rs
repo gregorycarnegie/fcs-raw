@@ -1270,10 +1270,13 @@ mod tests {
         let cells = raw_cells(&raw, (0, 0, w, h), (4, 4)).unwrap();
         expect_that!(cells.iter().all(Option::is_some), eq(true));
         raw.data[..w * 16].fill(0);
-        // Under a black level of zero, a zero is a measurement.
+        // Under a black level of zero, a zero is a measurement, however levels are given.
         raw.black.levels = vec![0.0];
-        let cells = raw_cells(&raw, (0, 0, w, h), (4, 4)).unwrap();
-        expect_that!(cells.iter().all(Option::is_some), eq(true));
+        for rows in [vec![], vec![0.0; h]] {
+            raw.black.rows = rows;
+            let cells = raw_cells(&raw, (0, 0, w, h), (4, 4)).unwrap();
+            expect_that!(cells.iter().all(Option::is_some), eq(true));
+        }
     }
 
     #[gtest]
@@ -1402,5 +1405,290 @@ mod tests {
         expect_that!(judged, gt(0.0));
         expect_that!(judged_bright / judged, near(1.0, 1e-3));
         expect_that!(off(&held), lt(off(&free) / 2.0));
+    }
+    /// Noise as a JPEG that is long enough to be read in bands, with `dark` places black.
+    #[cfg(feature = "export")]
+    fn noise_jpeg(w: usize, h: usize, dark: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+        let pixels: Vec<u8> = (0..w * h)
+            .flat_map(|p| {
+                let lit = if dark(p % w, p / w) { 0 } else { 0x7F };
+                let noise = crate::pinned::chance(p).to_be_bytes();
+                [0, 1, 2].map(|c| (noise[c] & lit) + lit / 4)
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut out, 97);
+        encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
+        let color = jpeg_encoder::ColorType::Rgb;
+        encoder.encode(&pixels, w as u16, h as u16, color).unwrap();
+        out
+    }
+
+    #[cfg(feature = "export")]
+    #[gtest]
+    fn a_preview_read_in_bands_is_seen_as_one_read_whole() {
+        let (w, h) = (531, 403);
+        type Dark = fn(usize, usize) -> bool;
+        let edges: [(&str, bool, Dark); 8] = [
+            ("none", true, |_, _| false),
+            ("left", false, |x, _| x < 16),
+            ("right", false, |x, _| x >= 512),
+            ("top", false, |_, y| y < 16),
+            ("bottom", false, |_, y| y >= 392),
+            ("half the sides", true, |x, y| {
+                !(16..512).contains(&x) && y < 200
+            }),
+            ("half the ends", true, |x, y| {
+                !(16..392).contains(&y) && x < 200
+            }),
+            ("inside", true, |x, y| {
+                (200..232).contains(&x) || (200..232).contains(&y)
+            }),
+        ];
+        for (name, banded, dark) in edges {
+            let jpeg = noise_jpeg(w, h, dark);
+            let p = decode_preview(&jpeg).unwrap();
+            expect_that!((p.width, p.height, p.pixels.len()), eq((w, h, w * h * 3)));
+            for landscape in [true, false] {
+                let whole = seen(&p, landscape, &|c| c);
+                let bands = seen_in_bands(&jpeg, landscape, &|c| c);
+                expect_that!(bands.is_some(), eq(banded), "{name}");
+                let either = seen_jpeg(&jpeg, landscape, &|c| c).unwrap();
+                for got in bands.iter().chain([&either]) {
+                    expect_that!(got.size, eq(whole.size));
+                    for (a, b) in got.cells.iter().zip(&whole.cells) {
+                        expect_that!(a.is_some(), eq(b.is_some()));
+                        for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+                            expect_that!(*a, near(*b, 1e-5));
+                        }
+                    }
+                }
+            }
+        }
+        let jpegs = [0, 1].map(|_| noise_jpeg(w, h, |_, _| false));
+        let previews = Previews::new(&[&jpegs[0], &jpegs[1]], &[], "");
+        previews.prefetch();
+        let got = |k: usize, l: usize| previews.seen[k][l].get().is_some();
+        expect_that!([got(0, 0), got(0, 1), got(1, 1)], eq([false, true, false]));
+    }
+
+    #[gtest]
+    fn colour_is_fitted_as_it_was() {
+        use crate::pinned::{chance, pinned, runs, sum};
+        let mut lines = Vec::new();
+        let shown = |c: &Option<[f32; 3]>| match c {
+            Some([r, g, b]) => format!("{r:.5} {g:.5} {b:.5}"),
+            None => "none".into(),
+        };
+        let mut raw = mosaic(8, 8, |_, _| [0.0; 3]);
+        // What a preview shows of the crop.
+        for crop in [(0, 0, 300, 200), (7, 10, 201, 303), (3, 5, 640, 427)] {
+            raw.crop = crop;
+            for (w, h) in [
+                (3, 2),
+                (4, 3),
+                (1, 1),
+                (160, 120),
+                (570, 375),
+                (2, 3),
+                (0, 0),
+            ] {
+                let area = crop_area(&raw, w, h);
+                lines.push(format!("crop {}x{}-{w}x{h} {area:?}", crop.2, crop.3));
+            }
+        }
+        // Cells of every size and kind of level.
+        let small = |raw: &Raw, w, h| raw_cells(raw, (0, 0, w, h), (2, 2)).is_some();
+        let (w, h) = (640, 480);
+        let mut raw = mosaic(w, h, |_, _| [0.0; 3]);
+        for n in 1..9 {
+            let some = (1..9).map(|m| small(&raw, n, m));
+            lines.push(format!("least {n} {}", runs(some)));
+        }
+        for (p, v) in raw.data.iter_mut().enumerate() {
+            // Zeros here and there, and light growing down the picture.
+            let light = 100 + (p / w * 20 / h * 40) as u32;
+            *v = if chance(p).is_multiple_of(9) {
+                0
+            } else {
+                (light + chance(p) % 90) as u16
+            };
+        }
+        type Levels = (&'static str, (usize, usize), &'static [f32], usize, usize);
+        let levels: [Levels; 7] = [
+            ("even", (1, 1), &[0.0], 0, 0),
+            ("low", (1, 1), &[9.0], 0, 0),
+            ("three", (3, 1), &[0.0, 30.0, 60.0], 0, 0),
+            ("across", (1, 3), &[0.0, 30.0, 60.0], 0, 0),
+            ("rows", (1, 1), &[0.0], h, 0),
+            ("cols", (1, 1), &[0.0], 0, w),
+            ("both", (1, 1), &[5.0], h, w),
+        ];
+        for (name, repeat, levels, rows, cols) in levels {
+            raw.black = Black {
+                repeat,
+                levels: levels.to_vec(),
+                rows: (0..rows).map(|y| (y % 7) as f32).collect(),
+                cols: (0..cols).map(|x| (x % 5) as f32 * 9.0).collect(),
+            };
+            for (grid, area) in [
+                ((2, 2), (0, 0, w, h)),
+                ((2, 3), (10, 20, 601, 455)),
+                ((9, 7), (2, 4, 630, 470)),
+            ] {
+                let cells = raw_cells(&raw, area, grid).unwrap();
+                let some = runs(cells.iter().map(Option::is_some));
+                let ends = [shown(&cells[0]), shown(&cells[cells.len() - 1])].join(" ");
+                lines.push(format!("cells {name}-{}x{} {some} {ends}", grid.0, grid.1));
+            }
+        }
+        raw.cfa = Some(Cfa::bayer([0, 1, 1, 0]));
+        let cells = raw_cells(&raw, (0, 0, w, h), (2, 2)).unwrap();
+        lines.push(format!(
+            "cells blueless {}",
+            runs(cells.iter().map(Option::is_some))
+        ));
+        // Bars of every width on every side.
+        let (w, h) = (17, 13);
+        for side in 0..4 {
+            for n in 0..9 {
+                let pixels = (0..w * h).flat_map(|p| {
+                    let (x, y) = (p % w, p / w);
+                    let from = [x, y, w - 1 - x, h - 1 - y][side];
+                    // One light pixel ends a bar, wherever along it.
+                    let lit = from >= n || (from + 1 == n && n % 2 == 0 && x + y == 9);
+                    [if lit { 9 } else { 8 }, 0, 3]
+                });
+                let p = Rgb8 {
+                    width: w,
+                    height: h,
+                    pixels: pixels.collect(),
+                };
+                lines.push(format!("bars {side}-{n} {:?}", trim_bars(&p)));
+            }
+        }
+        // A preview's cells, some of it clipped, inside its bars.
+        let (w, h) = (120, 90);
+        let pixels = (0..w * h * 3).map(|i| {
+            let bright = (i / 3 % w) as u32 * 2;
+            (chance(i) % 60 + bright.min(200)) as u8
+        });
+        let p = Rgb8 {
+            width: w,
+            height: h,
+            pixels: pixels.collect(),
+        };
+        for area in [(0, 0, w, h), (7, 5, 101, 77)] {
+            let cells = preview_cells(&p, area, (6, 4), &|c| c);
+            let some = runs(cells.iter().map(Option::is_some));
+            lines.push(format!("preview {} {some}", area.0));
+            for (i, c) in cells.iter().enumerate() {
+                lines.push(format!("preview {}-{i} {}", area.0, shown(c)));
+            }
+        }
+        // Tone taken back off, through curves that are flat somewhere too.
+        for (name, points) in [
+            ("default", DEFAULT_TONE_CURVE.to_vec()),
+            ("late", vec![[0.0, 0.0], [0.3, 0.0], [1.0, 1.0]]),
+            ("flat", vec![[0.0, 0.1], [0.3, 0.5], [0.6, 0.5], [1.0, 0.9]]),
+        ] {
+            let untone = inverse_tone(&points);
+            for i in 0..=20 {
+                let v = i as f32 / 20.0;
+                let (grey, tint) = (untone([v; 3]), untone([v, v * 0.7, v * 0.4]));
+                lines.push(format!(
+                    "tone {name}-{i} {} {}",
+                    shown(&Some(grey)),
+                    shown(&Some(tint))
+                ));
+            }
+        }
+        // Matrices from few and many pairs, of colours the matrix does not quite explain.
+        let pairs = |n: usize, seed: usize| -> Vec<([f32; 3], [f32; 3])> {
+            let v = |i: usize| (chance(i + seed) % 1000) as f32 / 1000.0;
+            (0..n)
+                .map(|i| {
+                    let c = [v(i * 6), v(i * 6 + 1), v(i * 6 + 2)];
+                    let off = [3, 4, 5].map(|k| v(i * 6 + k) * 0.1);
+                    let t = color::apply(&CAMERA, c);
+                    (c, [0, 1, 2].map(|k| t[k] + off[k]))
+                })
+                .collect()
+        };
+        for n in [0, 39, 40, 41, 300] {
+            for lean in [0.0, LEAN, 3.0] {
+                let said =
+                    solve(&pairs(n, 7), &PRIOR, lean).map(|(m, r)| format!("{r:.6} {m:.4?}"));
+                lines.push(format!("solve {n}-{lean} {}", said.unwrap_or_default()));
+            }
+        }
+        let away: Vec<_> = pairs(60, 9)
+            .into_iter()
+            .map(|(c, t)| (c, [-t[0], t[1], t[2]]))
+            .collect();
+        lines.push(format!(
+            "solve away {}",
+            solve(&away, &PRIOR, LEAN).is_some()
+        ));
+        for scale in [1e-7, 9.9e-7, 1.01e-6, 1e-5, 1e200] {
+            let a = [[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, scale]];
+            lines.push(format!(
+                "solve3 {scale:e} {}",
+                solve3(a, [1.0; 3]).is_some()
+            ));
+        }
+        // A determinant just as small as is refused.
+        let least = [[1e-18, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        lines.push(format!(
+            "solve3 least {}",
+            solve3(least, [1.0; 3]).is_some()
+        ));
+        lines.push(format!(
+            "linear all {}",
+            sum(linear().map(|v| (v * 1e6).round() as u32))
+        ));
+        // A mean that one channel is missing from is no neutral.
+        let bare = mosaic(384, 256, |_, _| [0.2, 0.4, 0.0]);
+        lines.push(format!(
+            "unseen blueless {}",
+            unseen(&bare, &PRIOR, None).is_some()
+        ));
+        pinned("fit", &lines, |_| 2e-5);
+    }
+
+    /// A filter guessed is given up for a reading that fits better, one stated for a reading that
+    /// fits twice as well.
+    #[gtest]
+    fn a_stated_filter_gives_way_only_to_a_much_better_one() {
+        let first = |scene: &dyn Fn(usize, usize) -> [f32; 3], noise: f32, hint| {
+            let raw = mosaic(384, 256, scene);
+            let off = |i: usize, j: usize| {
+                let n = |s: usize| ((i * 31 + j * 17 + s * 7) % 11) as f32 / 11.0 - 0.5;
+                std::array::from_fn(|c| scene(i, j)[c] * (1.0 + noise * n(c)))
+            };
+            let shown = [render(&raw, off, &CAMERA, 0)];
+            let image = crate::camera::Image {
+                width: raw.width,
+                height: raw.height,
+                data: raw.data,
+                cfa: None,
+                hint,
+                area: raw.active_area,
+                crop: raw.crop,
+                black: None,
+                white: Some(raw.white[0]),
+            };
+            let made = crate::camera::finish_fitted(image, &Previews::new(&[], &shown, ""), 1);
+            made.cfa.unwrap().at(0, 0)
+        };
+        let (blue, red) = (Some([2, 1, 1, 0]), Some([0, 1, 1, 2]));
+        // The wrong filter fits four times as badly, then 1.4 times.
+        for (noise, want) in [(0.25, [0, 0, 0]), (0.75, [0, 2, 0])] {
+            let got = [None, blue, red].map(|hint| first(&scene, noise, hint));
+            expect_that!(got, eq(want), "{noise}");
+        }
+        // Of two that fit as well the first is kept.
+        let even = |i: usize, j: usize| [scene(i, j)[0], scene(i, j)[1], scene(i, j)[0]];
+        expect_that!(first(&even, 0.25, None), eq(0));
     }
 }

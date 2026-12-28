@@ -769,4 +769,66 @@ mod tests {
             }
         }
     }
+
+    /// Lines of every arrangement of zero sets, and of values of every size, are read back.
+    #[test]
+    fn lines_with_zeros_anywhere_are_read_back() {
+        use crate::camera::sony::arw6_testenc::{BitWriter, vld_encode_line};
+        let read_back = |values: &[i32]| {
+            let mut out = BitWriter::default();
+            vld_encode_line(values, values.len(), &mut out);
+            let bytes = out.finish();
+            let got = vld_decode_line(&mut Bits::new(&bytes), 8 * bytes.len(), values.len());
+            assert_eq!(got.unwrap(), values);
+        };
+        for sets in 1..=8 {
+            for mask in 0..1 << sets {
+                let at = |i: usize| {
+                    if mask >> (i / 4) & 1 == 1 {
+                        i as i32 % 3 - 1
+                    } else {
+                        0
+                    }
+                };
+                read_back(&(0..4 * sets).map(at).collect::<Vec<_>>());
+            }
+        }
+        for bits in 0..24 {
+            let most = (2 << bits) - 1;
+            read_back(&[most, 0, -most, 1]);
+            read_back(&[1, 0, 0, 0, most, 0, -most, 1, 0, 0, 0, 0]);
+        }
+    }
+
+    /// Bands whose sizes do not add up are refused, whichever is wrong.
+    #[test]
+    fn bands_of_wrong_sizes_are_refused() {
+        let short = |w: usize, h: usize| Plane {
+            width: w,
+            height: h,
+            data: vec![0; w * h - 1],
+        };
+        assert!(Plane::zeros(4, 4).ok() && !short(4, 4).ok());
+        for vertical in [false, true] {
+            let whole = || Plane::zeros(4, 4);
+            assert!(lines(&whole(), &whole(), 0, vertical).is_ok());
+            assert!(lines(&short(4, 4), &whole(), 0, vertical).is_err());
+            assert!(lines(&whole(), &short(4, 4), 0, vertical).is_err());
+        }
+        for (low, high, phase, right) in [
+            (4, 4, 0, true),
+            (4, 4, 1, true),
+            (5, 4, 0, true),
+            (4, 5, 1, true),
+            (5, 4, 1, false),
+            (4, 5, 0, false),
+            (6, 4, 0, false),
+            (4, 5, 2, false),
+            (4, 6, 2, false),
+            (4, 4, 2, false),
+        ] {
+            let got = lines(&Plane::zeros(low, 3), &Plane::zeros(high, 3), phase, false);
+            assert_eq!(got.is_ok(), right, "{low} {high} {phase}");
+        }
+    }
 }

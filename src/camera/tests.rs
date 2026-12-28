@@ -42,7 +42,14 @@ fn cr2_file() -> Vec<u8> {
 /// [`cr2_file`] whose filter is `filter`.
 fn cr2_filtered(filter: u32) -> Vec<u8> {
     let samples: Vec<u16> = (0..64).map(|i| 1000 + i % 16 * 6).collect();
-    let stream = crate::codecs::jpeg::tests::encode(&samples, 8, 2, 12, 1);
+    cr2_of(
+        filter,
+        &crate::codecs::jpeg::tests::encode(&samples, 8, 2, 12, 1),
+    )
+}
+
+/// A CR2 whose raw is `stream`.
+fn cr2_of(filter: u32, stream: &[u8]) -> Vec<u8> {
     let mut file = b"II*\0\x10\0\0\0CR\x02\0\0\0\0\0".to_vec();
     // Directories at 16, 34, 52 and 70, each pointing at the next; Make and data after.
     file.extend(directory(&[(MAKE, 2, 6, 124)]));
@@ -322,6 +329,7 @@ use crate::camera::sony::{DNG_PRIVATE_DATA, SR2_BLACK_LEVEL, SR2_KEY, SR2_LENGTH
 use crate::codecs::jpeg::lossless_frame;
 use crate::codecs::jpeg_strips::tests::jpeg;
 use crate::dng::colour::COLOR_MATRIX;
+use crate::pinned::{chance, pinned, sum};
 use googletest::prelude::*;
 use rstest::rstest;
 
@@ -785,6 +793,16 @@ fn a_high_efficiency_nef_opens_as_its_full_size_jpeg() -> crate::Result<()> {
     expect_that!(raw.orientation, eq(6));
     let want = crate::rendered::jpeg(&picture, 1 << 20)?.develop()?;
     expect_that!(raw.develop()?.pixels, eq(&want.pixels));
+    // Up to a tenth of either side.
+    for (w, h, full) in [
+        (58, 30, true),
+        (60, 29, true),
+        (57, 30, false),
+        (60, 28, false),
+    ] {
+        let file = high_efficiency_file(&jpeg(w, h, true, 0, 7));
+        expect_that!(decode_within(&file, 1 << 20).is_ok(), eq(full), "{w}x{h}");
+    }
     Ok(())
 }
 
@@ -909,6 +927,10 @@ fn a_film_scan_is_taken_as_rgb(#[values(8, 16)] bits: u16) {
     assert_that!(nikon::scan(&tiff, &ifds, 7).is_err(), eq(true));
     let short = Tiff::new(&file[..file.len() - 1]).unwrap();
     assert_that!(nikon::scan(&short, &ifds, 1 << 20).is_err(), eq(true));
+    file[18] = 0;
+    let narrow = Tiff::new(&file).unwrap();
+    let error = nikon::scan(&narrow, &chain(&narrow).unwrap(), 1 << 20).err();
+    assert_that!(error.unwrap().to_string(), ends_with("size 0x2"));
 }
 
 #[rstest]
@@ -1070,6 +1092,11 @@ fn the_a100s_size_comes_from_minoltas_prd_block() {
         eq((10, 6, 60))
     );
     expect_that!(sony::a100(&tiff, &ifd0, 59).is_err(), eq(true));
+    expect_that!(sony::a100(&tiff, &ifd0, 60).is_ok(), eq(true));
+    let rows = file.windows(8).position(|w| w == b"21870002").unwrap() + 8;
+    file[rows] = 0;
+    let error = sony::a100(&Tiff::new(&file).unwrap(), &ifd0, 60).err();
+    expect_that!(error.unwrap().to_string(), ends_with("size 10x0"));
 }
 
 #[gtest]
@@ -1083,23 +1110,26 @@ fn leaf_entries_give_filter_rotation_and_folding() {
         e.extend(value);
         e
     };
-    let mut blob = entry("CaptProf_mosaic_pattern", b"2\n0\n1\n3\0");
-    blob.extend(entry("ImgProf_rotation_angle", b"90\0"));
-    blob.extend(entry("Rows_data", &[0, 0, 0, 1]));
-    // One directory holding the blob as an ASCII tag.
-    let mut file = b"II*\0\x08\0\0\0\x01\0".to_vec();
-    file.extend(LEAF_DATA.to_le_bytes());
-    file.extend(2u16.to_le_bytes());
-    file.extend((blob.len() as u32).to_le_bytes());
-    file.extend(26u32.to_le_bytes());
-    file.extend([0; 4]);
-    file.extend(&blob);
-    let tiff = Tiff::new(&file).unwrap();
-    let ifd0 = tiff.ifd(8).unwrap();
-    expect_that!(leaf::filter(&tiff, &ifd0), some(eq([1, 2, 0, 1])));
-    expect_that!(leaf::rotation(&tiff, &ifd0), some(eq(6)));
-    expect_that!(leaf::folded(&tiff, &ifd0), eq(true));
-    expect_that!(leaf::entry(&tiff, &ifd0, b"Rows"), none());
+    for (angle, rotation, rows) in [
+        ("90\0", Some(6), 1),
+        ("180\0", Some(3), 0),
+        ("270\0", Some(8), 2),
+        ("0\0", None, 0),
+    ] {
+        let mut blob = entry("CaptProf_mosaic_pattern", b"2\n0\n1\n3\0");
+        blob.extend(entry("ImgProf_rotation_angle", angle.as_bytes()));
+        blob.extend(entry("Rows_data", &[0, 0, 0, rows]));
+        // One directory holding the blob as an ASCII tag.
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        file.extend(directory(&[(LEAF_DATA, 2, blob.len() as u32, 26)]));
+        file.extend(&blob);
+        let tiff = Tiff::new(&file).unwrap();
+        let ifd0 = tiff.ifd(8).unwrap();
+        expect_that!(leaf::filter(&tiff, &ifd0), some(eq([1, 2, 0, 1])));
+        expect_that!(leaf::rotation(&tiff, &ifd0), eq(rotation));
+        expect_that!(leaf::folded(&tiff, &ifd0), eq(rows != 0));
+        expect_that!(leaf::entry(&tiff, &ifd0, b"Rows"), none());
+    }
 }
 
 #[rstest]
@@ -1581,4 +1611,665 @@ fn a_coolpixs_black_is_among_its_colour_balance(
     });
     let raw = decode_within(&file, 1 << 20).unwrap();
     assert_eq!(raw.black.levels, [want; 4]);
+}
+
+/// A CR2's slices, whole and not, its borders and its limits, as they were read.
+#[test]
+fn cr2s_are_put_together_as_they_were() {
+    use crate::codecs::jpeg::{Luma, tests::encode, tests::encode_sampled};
+    let mut lines = Vec::new();
+    // Borders of nine values, and of eight, which are none.
+    let notes = [9u32, 8].map(|n| {
+        let mut note = directory(&[(cr2::CANON_SENSOR_INFO, 3, n, 62)]);
+        let borders = [34u16, 200, 12, 1, 1, 6, 2, 190, 9];
+        note.extend(borders.map(u16::to_le_bytes).as_flattened());
+        with_maker_note(&note)
+    });
+    let mut one = |name: String, file: &[u8], stream: &[u8], slices: &[f64], most: usize| {
+        let tiff = Tiff::new(file).unwrap();
+        let ifd0 = tiff.ifd(8).unwrap();
+        let told = cr2::lossless(&tiff, &ifd0, stream, slices, most).map(|i| {
+            let data = sum(i.data.iter().map(|&v| v.into()));
+            (i.width, i.height, i.area, i.black, i.crop, data)
+        });
+        lines.push(format!("{name} {told:?}"));
+    };
+    let samples: Vec<u16> = (0..2400).map(|i| 1000 + (chance(i) % 64) as u16).collect();
+    let stream = encode(&samples, 100, 2, 12, 1);
+    for (k, slices) in [
+        &[][..],
+        &[2.0, 64.0, 72.0],
+        &[1.0, 80.0, 120.0],
+        &[1.0, 63.0, 137.0],
+        &[9.0, 20.0, 20.0],
+        &[0.0, 200.0, 200.0],
+        &[0.0, 0.0, 100.0],
+        &[1.0, 0.0, 200.0],
+        &[-1.0, 200.0, 100.0],
+        &[63.0, 1.0, 137.0],
+        &[64.0, 1.0, 136.0],
+        &[1.0, 64.0, 0.0],
+        &[0.0, 1.0, 0.0],
+        &[1.0, 100.0, 107.0],
+        &[1.0, 100.0],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (n, file) in notes.iter().enumerate() {
+            for most in [2400, 2399] {
+                one(
+                    format!("slices {k}/{n}/{most}"),
+                    file,
+                    &stream,
+                    slices,
+                    most,
+                );
+            }
+        }
+    }
+    for luma in [2, 4] {
+        let mcus: Vec<u16> = (0..6 * 5 * (luma + 2))
+            .map(|i| 16000 + (chance(i) % 700) as u16)
+            .collect();
+        let stream = encode_sampled(&mcus, 6, luma, 15, Luma::Canon);
+        let across = 6.0 * (luma + 2) as f64;
+        for (k, slices) in [
+            vec![],
+            vec![0.0, 1.0, across],
+            vec![1.0, across / 2.0, across / 2.0],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for most in [mcus.len(), mcus.len() - 1] {
+                one(
+                    format!("small {luma}/{k}/{most}"),
+                    &notes[0],
+                    &stream,
+                    slices,
+                    most,
+                );
+            }
+        }
+    }
+    // A frame that claims a sample to every bit its data has, and more.
+    let stream = encode(&[100; 64], 8, 1, 12, 1);
+    let frame = stream.windows(2).position(|w| w == [0xFF, 0xC3]).unwrap();
+    for more in 0..3 {
+        let mut stream = stream.clone();
+        let rows = (stream.len() - 1 + more) as u16;
+        stream[frame + 5..][..2].copy_from_slice(&rows.to_be_bytes());
+        one(format!("claims {more}"), &notes[0], &stream, &[], 1 << 20);
+    }
+    pinned("cr2", &lines, |_| 0.0);
+}
+
+/// Every maker's samples in every coding, as long as each way to pack them needs, a byte less and
+/// one more, are read or refused as they were.
+#[test]
+fn every_makers_samples_are_read_as_they_were() {
+    let makers = [
+        "Canon",
+        "NIKON",
+        "SONY",
+        "Panasonic",
+        "OLYMPUS",
+        "SAMSUNG",
+        "PENTAX",
+        "Kodak",
+        "Hasselblad",
+        "Leaf",
+        "Phase One",
+        "RICOH",
+        "SEIKO EPSON",
+        "Leica",
+        "Minolta",
+    ];
+    let codings = [
+        UNCOMPRESSED,
+        OLD_JPEG,
+        LOSSLESS_JPEG,
+        8,
+        262,
+        SONY,
+        32769,
+        SAMSUNG_PACKED,
+        SAMSUNG_CODED,
+        PACKBITS,
+        NIKON,
+        KODAK,
+        PENTAX,
+    ];
+    let of = |make: &&str| {
+        let lines = codings.map(|coding| {
+            let mut told = String::new();
+            for (w, h) in [(32, 16), (18, 10)] {
+                for bits in [8, 12, 14, 16] {
+                    let n = (w * h) as usize;
+                    let needs = n * bits as usize / 8;
+                    for len in [
+                        n,
+                        n * 3 / 2 - 1,
+                        n * 3 / 2,
+                        needs - 1,
+                        needs,
+                        needs + 1,
+                        2 * n - 1,
+                        2 * n,
+                    ] {
+                        let noise = len % 2 == 1;
+                        let of = |i| {
+                            if noise {
+                                chance(i) as u8
+                            } else {
+                                (i / 16) as u8 & 15
+                            }
+                        };
+                        let strip: Vec<u8> = (0..len).map(of).collect();
+                        let file = camera_file(make, coding, (w, h, bits), &strip, no_tail);
+                        told += &crate::seeds::decoded(&file);
+                    }
+                }
+            }
+            format!("{} {coding} {told}", make.replace(' ', "_"))
+        });
+        lines.to_vec()
+    };
+    use rayon::prelude::*;
+    let lines: Vec<String> = makers.par_iter().flat_map_iter(of).collect();
+    pinned("makers", &lines, |_| 0.0);
+}
+
+/// What an entry of [`written`] holds.
+#[derive(Clone)]
+enum Held {
+    Shorts(Vec<u16>),
+    Longs(Vec<u32>),
+    Bytes(Vec<u8>),
+    /// The place of a directory of the file.
+    Directory(usize),
+    /// The place of these samples, after everything else; their count goes in a second entry.
+    Strip(Vec<u8>),
+}
+use Held::{Bytes, Directory, Longs, Shorts, Strip};
+
+/// A little-endian TIFF of `dirs`, the first `chained` of them one after another: each is followed
+/// by its longer values, and all by `gap` and the strips.
+fn written(dirs: &[Vec<(u16, Held)>], chained: usize, gap: &[u8]) -> Vec<u8> {
+    let bytes_of = |held: &Held| match held {
+        Shorts(v) => (3, v.len(), v.iter().flat_map(|v| v.to_le_bytes()).collect()),
+        Longs(v) => (4, v.len(), v.iter().flat_map(|v| v.to_le_bytes()).collect()),
+        Bytes(v) => (7, v.len(), v.clone()),
+        Directory(_) | Strip(_) => (4, 1, vec![0; 4]),
+    };
+    let long = |held: &Held| {
+        Some(bytes_of(held).2)
+            .filter(|b| b.len() > 4)
+            .map_or(0, |b| b.len())
+    };
+    let strips = |dir: &[(u16, Held)]| dir.iter().filter(|e| matches!(e.1, Strip(_))).count();
+    let mut places = vec![8];
+    for dir in dirs {
+        let own = 2 + 12 * (dir.len() + strips(dir)) + 4;
+        let end = places[places.len() - 1] + own + dir.iter().map(|e| long(&e.1)).sum::<usize>();
+        places.push(end);
+    }
+    let mut strip_at = places[dirs.len()] + gap.len();
+    let mut file = b"II*\0\x08\0\0\0".to_vec();
+    let mut samples = gap.to_vec();
+    for (k, dir) in dirs.iter().enumerate() {
+        let count = dir.len() + strips(dir);
+        let mut after = places[k] + 2 + 12 * count + 4;
+        let (mut entries, mut values) = (Vec::new(), Vec::<u8>::new());
+        for (tag, held) in dir {
+            let (kind, n, bytes) = bytes_of(held);
+            let value = match held {
+                Directory(d) => places[*d] as u32,
+                Strip(s) => {
+                    entries.push((STRIP_BYTE_COUNTS, 4, 1, s.len() as u32));
+                    samples.extend(s);
+                    strip_at += s.len();
+                    (strip_at - s.len()) as u32
+                }
+                _ if bytes.len() > 4 => {
+                    values.extend(&bytes);
+                    after += bytes.len();
+                    (after - bytes.len()) as u32
+                }
+                _ => bytes.iter().rev().fold(0, |v, &b| v << 8 | u32::from(b)),
+            };
+            entries.push((*tag, kind, n as u32, value));
+        }
+        entries.sort_by_key(|e| e.0);
+        let at = file.len() + 2 + 12 * count;
+        file.extend(directory(&entries));
+        if k + 1 < chained {
+            file[at..at + 4].copy_from_slice(&(places[k + 1] as u32).to_le_bytes());
+        }
+        file.extend(values);
+    }
+    file.extend(samples);
+    file
+}
+
+/// Files whose directories are of no mosaic, or say what few do, each with one thing of it changed,
+/// are read or refused as they were.
+#[test]
+fn odd_files_are_read_as_they_were() {
+    use crate::camera::kodak::{DC120, KDC_FILTER, KDC_HEIGHT, KDC_WIDTH};
+    let mut lines = Vec::new();
+    let mut one = |name: &str, file: &[u8], most: usize| {
+        let told = decode_within(file, most).map(|raw| {
+            let data = sum(raw.data.iter().map(|&v| v.into()));
+            let first = raw.data[..raw.data.len().min(6)].to_vec();
+            let filter = raw.cfa.map(|c| format!("{c:?}")[36..46].to_owned());
+            let levels = (raw.black.levels, raw.white, raw.orientation);
+            (
+                raw.width,
+                raw.height,
+                raw.active_area,
+                raw.crop,
+                levels,
+                filter,
+                data,
+                first,
+            )
+        });
+        lines.push(format!("{} {told:?}", name.replace(' ', "_")));
+    };
+    let noise = |n: usize| -> Vec<u8> { (0..n).map(|i| chance(i) as u8).collect() };
+    let named = |make: &str| (MAKE, Bytes([make.as_bytes(), &[0]].concat()));
+    // A picture's directory: its size, coding, colours, samples and bits.
+    let picture =
+        |[w, h]: [u16; 2], coding: u16, colours: u16, samples: u16, bits: u16, strip: usize| {
+            vec![
+                (IMAGE_WIDTH, Shorts(vec![w])),
+                (IMAGE_LENGTH, Shorts(vec![h])),
+                (COMPRESSION, Shorts(vec![coding])),
+                (PHOTOMETRIC, Shorts(vec![colours])),
+                (SAMPLES_PER_PIXEL, Shorts(vec![samples])),
+                (BITS_PER_SAMPLE, Shorts(vec![bits; samples.into()])),
+                (STRIP_OFFSETS, Strip(noise(strip))),
+            ]
+        };
+    // A film scanner's, and Kodak's companded ones: a good directory, and one a thing apart.
+    let curve = |n: u16| {
+        (
+            GRAY_RESPONSE_CURVE,
+            Shorts((0..n).map(|i| i * 3 + 7).collect()),
+        )
+    };
+    for (make, good) in [
+        ("Nikon", (1, 2, 3, 8, 6 * 4 * 3)),
+        ("Nikon", (1, 2, 3, 16, 6 * 4 * 6)),
+        ("Kodak", (1, 1, 1, 8, 6 * 4)),
+    ] {
+        let (coding, colours, samples, bits, len) = good;
+        for (k, dir) in [
+            picture([6, 4], coding, colours, samples, bits, len),
+            picture([6, 4], coding, colours, samples, bits, len - 1),
+            picture([6, 4], 5, colours, samples, bits, len),
+            picture([6, 4], coding, colours ^ 3, samples, bits, len),
+            picture([6, 4], coding, colours, 2, bits, len),
+            picture([6, 4], coding, colours, samples, 4, len),
+            picture([0, 4], coding, colours, samples, bits, len),
+            picture([6, 0], coding, colours, samples, bits, len),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (n, count) in [256, 255].into_iter().enumerate() {
+                let small = picture([2, 2], coding, colours, samples, bits, 24);
+                let first = vec![named(make), curve(count)];
+                let file = written(&[first, small, dir.clone()], 3, &[]);
+                for most in [24, 23] {
+                    one(&format!("{make}{bits} {k}/{n}/{most}"), &file, most);
+                }
+            }
+        }
+    }
+    // Kodak's KDC: its samples follow what comes last.
+    let kdc = |[w, h]: [u16; 2], order: [usize; 3], pad: usize, long: usize| {
+        let mut dirs = vec![
+            vec![
+                named("EASTMAN KODAK COMPANY"),
+                (SUB_IFDS, Directory(order[0])),
+                (KDC_IFD, Directory(order[1])),
+                (EXIF_IFD, Directory(order[2])),
+            ],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ];
+        dirs[order[0]] = vec![(IMAGE_WIDTH, Bytes(vec![1; 9]))];
+        dirs[order[1]] = vec![
+            (KDC_WIDTH, Shorts(vec![w])),
+            (KDC_HEIGHT, Shorts(vec![h])),
+            (KDC_FILTER, Bytes(b"GBRG".to_vec())),
+        ];
+        dirs[order[2]] = vec![(0x8827, Bytes(vec![2; long]))];
+        let mut gap = vec![0xAB; if order[0] == 3 { 16 } else { 0 }];
+        gap.resize(gap.len() + pad, 0xFF);
+        let mut file = written(&dirs, 1, &gap);
+        file.extend(noise(8 * 6 * 3 / 2));
+        file
+    };
+    for (k, (order, long)) in [([3, 2, 1], 5), ([1, 2, 3], 40), ([1, 3, 2], 5)]
+        .into_iter()
+        .enumerate()
+    {
+        for pad in [0, 3] {
+            for (size, most) in [([8, 6], 48), ([8, 6], 47), ([0, 6], 48), ([8, 0], 48)] {
+                let file = kdc(size, order, pad, long);
+                one(
+                    &format!("KDC{k} {size:?}/{pad}/{most}").replace(", ", "x"),
+                    &file,
+                    most,
+                );
+            }
+        }
+    }
+    // Kodak's DC120, told by its samples' number.
+    let (w, h) = DC120;
+    for (k, (bits, len)) in [(8, w * h), (8, w * h - 1), (8, w * h + 1), (16, w * h)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut dir = picture([1280, 960], 1, CFA as u16, 1, bits, len);
+        dir.push(named("Eastman Kodak Company"));
+        one(&format!("DC120 {k}"), &written(&[dir], 1, &[]), 1 << 22);
+    }
+    // A mosaic of 8x4 16-bit samples and what its directory, and its EXIF, may say of it.
+    let whole = |more: &[(u16, Held)], exif: &[(u16, Held)]| {
+        let mut dir = picture([8, 4], 1, CFA as u16, 1, 16, 64);
+        dir.extend_from_slice(&[named("Leica"), (EXIF_IFD, Directory(1))]);
+        dir.extend_from_slice(more);
+        written(&[dir, exif.to_vec()], 1, &[])
+    };
+    for (k, more) in [
+        vec![
+            (DEFAULT_CROP_ORIGIN, Longs(vec![1, 1])),
+            (DEFAULT_CROP_SIZE, Longs(vec![6, 2])),
+        ],
+        vec![
+            (DEFAULT_CROP_ORIGIN, Longs(vec![1])),
+            (DEFAULT_CROP_SIZE, Longs(vec![6, 2])),
+        ],
+        vec![
+            (DEFAULT_CROP_ORIGIN, Longs(vec![1, 1])),
+            (DEFAULT_CROP_SIZE, Longs(vec![6])),
+        ],
+        vec![(DEFAULT_CROP_ORIGIN, Longs(vec![1, 1]))],
+        vec![
+            (BLACK_LEVEL, Shorts(vec![5, 6, 7, 8])),
+            (WHITE_LEVEL, Shorts(vec![999])),
+        ],
+        vec![
+            (BLACK_LEVEL, Shorts(vec![5])),
+            (ORIENTATION, Shorts(vec![8])),
+        ],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        one(&format!("said {k}"), &whole(&more, &[]), 1 << 10);
+    }
+    for (k, filter) in [
+        &[0u8, 2, 0, 2, 2, 1, 1, 0][..],
+        &[2, 0, 2, 0, 2, 1, 1, 0],
+        &[2, 0, 0, 2, 2, 1, 1, 0],
+        &[0, 3, 0, 3, 2, 1, 1, 0],
+        &[2, 0, 2, 0, 2, 1, 1, 0, 0],
+        &[2, 0, 2, 0, 2, 1, 1],
+        &[2, 0, 2, 0, 1, 0, 2, 1],
+        &[2, 0, 2, 0, 1, 1, 0, 2],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let exif = [(EXIF_CFA_PATTERN, Bytes(filter.to_vec()))];
+        one(&format!("exif {k}"), &whole(&[], &exif), 1 << 10);
+    }
+    // The earliest Nikons' header, of a strip too short to be packed, and one not.
+    let (coded, header) = crate::camera::nikon::tests::fuzz_strip(32);
+    let old = [&vec![0; 2110][..], &header].concat();
+    // Its words are the file's, little-endian.
+    let old: Vec<u8> = (0..old.len())
+        .map(|i| old[if i < 2112 { i } else { i ^ 1 }])
+        .collect();
+    for (k, len) in [coded.len(), 47, 48, 49].into_iter().enumerate() {
+        let mut dir = picture([8, 4], NIKON as u16, CFA as u16, 1, 12, 0);
+        dir.pop();
+        let mut strip = coded.clone();
+        strip.resize(len, 0);
+        dir.extend([
+            (STRIP_OFFSETS, Strip(strip)),
+            named("NIKON"),
+            (EXIF_IFD, Directory(1)),
+        ]);
+        let note = directory(&[(
+            crate::camera::nikon::NIKON_OLD_HEADER,
+            7,
+            old.len() as u32,
+            0,
+        )]);
+        // The note's offsets are the file's: it is where the second directory's values start.
+        let place = 8 + 2 + 12 * 10 + 4 + b"NIKON\0".len() as u32 + 2 + 12 + 4;
+        let mut note = [&note[..], &old].concat();
+        note[10..14].copy_from_slice(&(place + 18).to_le_bytes());
+        let file = written(&[dir, vec![(MAKER_NOTE, Bytes(note))]], 1, &[]);
+        one(&format!("D1X {k}"), &file, 1 << 10);
+    }
+    // Directories one after another, no more than sixteen of them, and one that follows itself.
+    let file = written(&vec![vec![named("Leica")]; 20], 20, &[]);
+    assert_eq!(chain(&Tiff::new(&file).unwrap()).unwrap().len(), 16);
+    let mut file = written(&[vec![named("Leica")]], 1, &[]);
+    file[22..26].copy_from_slice(&8u32.to_le_bytes());
+    assert_eq!(chain(&Tiff::new(&file).unwrap()).unwrap().len(), 1);
+    pinned("odd_files", &lines, |_| 0.0);
+}
+
+/// Two rows of two tiles, of three by two MCUs, for an image of five by three of them.
+#[gtest]
+fn ycc_tiles_are_placed_in_rows() {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    let tiles: Vec<Vec<u16>> = (1..5)
+        .map(|t| (0..36).map(|v| t * 100 + v).collect())
+        .collect();
+    let coded = tiles
+        .iter()
+        .map(|t| encode_sampled(t, 3, 4, 15, Luma::Sony));
+    let coded: Vec<_> = coded.collect();
+    let bytes = coded.concat();
+    let tiff = Tiff {
+        bytes: &bytes,
+        little: true,
+        first_ifd: 0,
+        shift: 0,
+    };
+    let mut at = 0;
+    let offsets = coded.iter().map(|t| {
+        at += t.len();
+        (at - t.len()) as f64
+    });
+    let mut layout = Layout {
+        tile_w: 6,
+        tile_h: 4,
+        across: 2,
+        height: 6,
+        offsets: offsets.collect(),
+        counts: coded.iter().map(|t| t.len() as f64).collect(),
+    };
+    let (mcus, luma) = ycc_tiles(&tiff, &layout, 10, 6).unwrap();
+    let row = |t: usize, r: usize, n: usize| &tiles[t][r * 18..][..n * 6];
+    let want = [
+        row(0, 0, 3),
+        row(1, 0, 2),
+        row(0, 1, 3),
+        row(1, 1, 2),
+        row(2, 0, 3),
+        row(3, 0, 2),
+    ];
+    expect_that!((mcus, luma), eq(&(want.concat(), 4)));
+    layout.tile_w = 8;
+    expect_that!(ycc_tiles(&tiff, &layout, 10, 6), err(anything()));
+    (layout.tile_w, layout.tile_h) = (6, 2);
+    expect_that!(ycc_tiles(&tiff, &layout, 10, 6), err(anything()));
+    // Three components of MCUs of the stated size, but no shared chroma.
+    (layout.tile_w, layout.tile_h) = (8, 4);
+    let refused = ycc_tiles(&tiff, &layout, 10, 6).unwrap_err().to_string();
+    expect_that!(refused, contains_substring("not subsampled"));
+}
+
+/// A small raw of a CR2 holds full colour, its whole frame does not.
+#[gtest]
+fn a_cr2_of_shared_chroma_is_linear() {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    let small = encode_sampled(&[1000; 24], 2, 2, 15, Luma::Canon);
+    for (file, linear) in [(cr2_file(), false), (cr2_of(1, &small), true)] {
+        let tiff = Tiff::new(&file).unwrap();
+        let ifds = crate::camera::chain(&tiff).unwrap();
+        expect_that!(is_linear(&tiff, &ifds), eq(linear));
+    }
+}
+
+/// An ARW2's size is short of its strip by eight rows, unless the strip is what its size needs.
+#[gtest]
+fn a_refused_arws_rows_go_by_its_strip() {
+    for (len, h) in [
+        (256, 8),
+        (384, 8),
+        (287, 8),
+        (288, 16),
+        (255, 16),
+        (300, 16),
+    ] {
+        let file = camera_file("SONY", 32767, (32, 8, 12), &vec![0x55; len], no_tail);
+        let error = decode_within(&file, 32 * 8).unwrap_err();
+        let said = format!("SONY RAW has unsupported size 32x{h}");
+        expect_that!(error, eq(&Error::TooLarge(said)), "{len}");
+    }
+}
+
+/// Only an Olympus keeps its rows in two fields for its byte order mark.
+#[gtest]
+fn a_mark_alone_does_not_say_two_fields() {
+    let samples: Vec<u16> = (0..16).map(|i| 100 + i).collect();
+    let strip = samples
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<_>>();
+    let mut file = camera_file("Ricoh", UNCOMPRESSED, (4, 4, 16), &strip, no_tail);
+    file[2..4].copy_from_slice(b"RS");
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    expect_that!(raw.data, eq(&samples));
+}
+
+/// The levels of an H4D count from what its samples are lifted by.
+#[gtest]
+fn lifted_samples_lift_their_levels() {
+    let strip = hasselblad::tests::own_table_strip(8, 4);
+    let file = camera_file("Hasselblad", LOSSLESS_JPEG, (8, 4, 16), &strip, |_| {
+        let levels = vec![(BLACK_LEVEL, 3, 1, 10), (WHITE_LEVEL, 3, 1, 4000)];
+        (levels, vec![])
+    });
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    expect_that!(raw.black.levels, each(eq(&266.0)));
+    expect_that!(raw.white, eq([4256.0; 3]));
+}
+
+/// A small raw's black is given at 14 bits.
+#[gtest]
+fn a_sony_small_raws_black_is_at_its_samples_depth() {
+    use crate::codecs::jpeg::{Luma, tests::encode_sampled};
+    let strip = encode_sampled(&[3000; 24], 2, 4, 15, Luma::Sony);
+    let mut file = camera_file("SONY", LOSSLESS_JPEG, (4, 4, 15), &strip[..], |_| {
+        (vec![(BLACK_LEVEL, 3, 1, 512)], vec![])
+    });
+    let photometric = |v| directory(&[(PHOTOMETRIC, 3, 1, v)])[2..14].to_vec();
+    let entry = photometric(CFA);
+    let at = file.windows(12).position(|w| w == entry).unwrap();
+    file[at..at + 12].copy_from_slice(&photometric(YCBCR));
+    let raw = decode_within(&file, 1 << 20).unwrap();
+    expect_that!(raw.black.levels, eq(&[1024.0; 3]));
+}
+
+/// A CR2's slices are read straight into the image, but for narrow ones.
+#[gtest]
+fn wide_slices_are_read_in_place() {
+    let samples: Vec<u16> = (0..2400).map(|i| 1000 + i % 64).collect();
+    let stream = crate::codecs::jpeg::tests::encode(&samples, 100, 2, 12, 1);
+    for (widths, read) in [([64, 136], true), ([63, 137], false)] {
+        let data = cr2::in_slices(&stream, &widths, 200, 2400);
+        expect_that!(data.is_some(), eq(read));
+    }
+}
+
+#[gtest]
+fn a_companded_tiff_of_no_width_is_refused() {
+    let mut file = b"II*\0\x08\0\0\0".to_vec();
+    file.extend(directory(&[
+        (IMAGE_LENGTH, 4, 1, 4),
+        (BITS_PER_SAMPLE, 3, 1, 8),
+        (PHOTOMETRIC, 3, 1, 1),
+    ]));
+    let tiff = Tiff::new(&file).unwrap();
+    let ifds = [tiff.ifd(8).unwrap()];
+    let error = kodak::companded(&tiff, &ifds, 1 << 20).err().unwrap();
+    expect_that!(error.to_string(), ends_with("size 0x4"));
+}
+
+/// Dark columns a little apart are one run of them, and two rows do not hold every colour.
+#[gtest]
+fn masked_columns_may_differ_a_little() {
+    let (w, h) = (20usize, 40usize);
+    let mut data = vec![1000u16; w * h];
+    for (i, v) in data.iter_mut().enumerate().filter(|(i, _)| i % w < 8) {
+        *v = 100 + 10 * (i % 2) as u16;
+    }
+    let black = |h| masked_black(&data, w, (8, 0, 12, h));
+    expect_that!(black(40), some(eq([100.0, 110.0, 100.0, 110.0])));
+    expect_that!(black(1), none());
+}
+
+/// Noise is more than a quarter as rough as it is bright, and seven tenths as distant samples
+/// differ; and no rows are looked at that are not there.
+#[gtest]
+fn noise_is_rough_both_ways() {
+    let of = |level: u16, near: u16, far: u16| {
+        let v = [level, 0, level + near, 0, 0, 0, level, 0, level + far];
+        let noise = looks_like_noise(&v, 3, 3);
+        expect_that!(looks_like_noise(&v, 3, 30), eq(noise));
+        noise
+    };
+    expect_that!(of(125, 63, 0), eq(false));
+    expect_that!(of(63, 32, 0), eq(true));
+    expect_that!(of(1, 89, 63), eq(false));
+    expect_that!(of(1, 40, 28), eq(true));
+}
+
+/// Bands take their own tiles, in order, whatever each decodes to.
+#[gtest]
+fn bands_take_their_tiles() {
+    let mut out = [0; 18];
+    let decode = |t: usize| Ok(vec![t as u16; 2]);
+    ycc::in_bands(&mut out, 6, 3, decode, |band, t, samples| {
+        band[t % 3 * 2..][..2].copy_from_slice(&[t as u16, samples[0]]);
+    })
+    .unwrap();
+    let want: Vec<u16> = (0..18).map(|i| i / 2).collect();
+    expect_that!(out[..], eq(&want));
+}
+
+/// An older Olympus's file, of its own magic number, holds the even rows and then the odd.
+#[gtest]
+fn an_iirs_file_is_of_two_fields() {
+    let mut strip = vec![0; 2048 + 12];
+    strip[..12].fill(0x11);
+    strip[2048..].fill(0x22);
+    let mut file = camera_file("OLYMPUS", 1, (8, 2, 12), &strip, no_tail);
+    file[2..4].copy_from_slice(b"RS");
+    let raw = decode_within(&file, 1 << 10).unwrap();
+    expect_that!(raw.data, eq(&[[0x111; 8], [0x222; 8]].concat()));
 }

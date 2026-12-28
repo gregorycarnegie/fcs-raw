@@ -395,4 +395,69 @@ pub(crate) mod tests {
             none()
         );
     }
+
+    /// Blocks that are each of one level, by their differences: `long` tables code luma, the
+    /// others chroma.
+    fn blocks(levels: &[i32], luma: bool) -> Vec<u8> {
+        let codes = match luma {
+            true => ["00", "010", "011", "100", "101", "110", "1110", "11110"],
+            false => [
+                "00", "01", "10", "110", "1110", "11110", "111110", "1111110",
+            ],
+        };
+        let (mut last, mut bits) = (0, String::new());
+        for level in levels {
+            let by = level - last;
+            last = *level;
+            let size = (32 - by.unsigned_abs().leading_zeros()) as usize;
+            bits.push_str(codes[size]);
+            if size > 0 {
+                let bias = if by < 0 { (1 << size) - 1 } else { 0 };
+                bits.push_str(&format!("{:0size$b}", by + bias));
+            }
+            bits.push_str(if luma { "1010" } else { "00" });
+        }
+        scan(&bits)
+    }
+
+    /// Every pixel of a picture of flat blocks, by where it is in each plane.
+    #[gtest]
+    fn a_qv10_pictures_planes_lie_as_they_should() {
+        let some = |n: usize, seed: usize| -> Vec<i32> {
+            let one = |i| (crate::pinned::chance(i + seed) % 60) as i32 - 30;
+            (0..n).map(one).collect()
+        };
+        let (luma, cb, cr) = (some(60 * 30, 0), some(300, 7000), some(300, 9000));
+        let scans = [blocks(&luma, true), blocks(&cb, false), blocks(&cr, false)];
+        let mut data = vec![0, 3];
+        for s in &scans {
+            data.extend((s.len() as u16).to_be_bytes());
+        }
+        // Luma in steps of two, chroma of one.
+        data.extend([[16; 64], [8; 64]].concat());
+        scans.iter().for_each(|s| data.extend(s));
+        let rgb = qv10(&data).unwrap();
+        for y in 0..240 {
+            for x in 0..320 {
+                let l = |column: usize| 128 + 2 * luma[y / 8 * 60 + column / 8];
+                let l = (l(3 * x / 2) + l((3 * x).div_ceil(2))) as f32 / 2.0;
+                let of = |plane: &[i32]| plane[y / 16 * 20 + x / 16] as f32;
+                let (b, r) = (of(&cb), of(&cr));
+                let want = [
+                    l + 1.402 * r,
+                    l - 0.344_136 * b - 0.714_136 * r,
+                    l + 1.772 * b,
+                ];
+                for (got, want) in rgb.pixels[(y * 320 + x) * 3..].iter().zip(want) {
+                    assert_that!(f32::from(*got), near(want, 0.51), "{x} {y}");
+                }
+            }
+        }
+    }
+
+    #[gtest]
+    fn a_picture_of_just_as_many_pixels_is_taken() {
+        let good = cam_file(&[(3, &qv10_data())]);
+        expect_true!(cam(&good, 320 * 240).is_ok());
+    }
 }

@@ -245,7 +245,7 @@ fn a_note_adobe_kept_is_read(#[case] little: bool) {
     };
     let data = [
         &b"Adobe\0"[..],
-        &part(b"Odd ", b"abc"),
+        &part(b"Odd ", b"abcde"),
         &part(b"MakN", &body),
     ]
     .concat();
@@ -266,6 +266,8 @@ fn a_note_adobe_kept_is_read(#[case] little: bool) {
     expect_that!(own[1].text(), some(eq("far away")));
     expect_that!(own[0].value, eq(&Value::Short(vec![5])));
     expect_that!(own[0].directory, eq("IFD0/DNGPrivateData/MakerNote"));
+    let base = Tiff::new(&file).unwrap();
+    expect_that!(adobe_note(&data, 0, &base).unwrap().2.little, eq(little));
     // One cut short is none.
     let cut = &data[..data.len() - 2];
     expect_true!(adobe_note(cut, 0, &Tiff::new(&file).unwrap()).is_none());
@@ -280,4 +282,94 @@ fn a_note_may_be_big_endian() {
     let own = tags.iter().find(|t| t.id == 0x7F01).unwrap();
     expect_that!(own.namespace, eq(Namespace::Maker(Vendor::Pentax)));
     expect_that!(own.value, eq(&Value::Short(vec![5])));
+}
+
+/// Bytes that would be a byte order in another maker's note.
+#[gtest]
+fn a_note_is_not_told_by_what_is_in_it() {
+    let fields: Vec<_> = (1..12).map(|i| Entry(i, 3, vec![0])).collect();
+    let file = camera_with(vec![text(camera::MAKE, "Canon")], vec![], |at| {
+        let mut note = directory(at, &fields);
+        note[8..10].copy_from_slice(b"II");
+        note
+    });
+    let own = Namespace::Maker(Vendor::Canon);
+    let tags = read(&file);
+    expect_that!(tags.iter().filter(|t| t.namespace == own).count(), eq(11));
+}
+
+#[gtest]
+fn nikons_preview_directory_is_read() {
+    let head = b"Nikon\0\x02\x10\0\0II*\0\x08\0\0\0";
+    let file = camera_with(vec![], vec![], |_| {
+        let own = |at: usize| directory(8, &[Entry(NIKON_PREVIEW, 4, vec![at as u32])]);
+        let at = 8 + own(0).len();
+        [
+            &head[..],
+            &own(at),
+            &directory(at, &[Entry(0x7F01, 3, vec![5])]),
+        ]
+        .concat()
+    });
+    let tags = read(&file);
+    let inner = tags.iter().find(|t| t.id == 0x7F01).unwrap();
+    expect_that!(inner.namespace, eq(Namespace::Maker(Vendor::Nikon)));
+    expect_that!(inner.value, eq(&Value::Short(vec![5])));
+    expect_that!(inner.directory, ends_with("MakerNote/0x0011"));
+}
+
+/// Sixteen directories in a chain with sixteen others each are more than are listed, and one of
+/// too many tags is not.
+#[gtest]
+fn so_many_directories_are_listed() {
+    let listed = |chain: usize, subs: usize| {
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        for i in 0..chain {
+            // The last is its own neighbour's: one tag.
+            let own =
+                |at: usize| directory(file.len(), &[Entry(SUB_IFDS, 4, vec![at as u32; subs])]);
+            let len = own(0).len();
+            let mut ifd = own(8 + len * chain);
+            let next = if i + 1 < chain { 8 + len * (i + 1) } else { 0 };
+            ifd[14..18].copy_from_slice(&(next as u32).to_le_bytes());
+            file.extend(ifd);
+        }
+        let end = file.len();
+        file.extend(directory(end, &[Entry(0x7F01, 3, vec![5])]));
+        let mut out = Vec::new();
+        of_tiff(Tiff::new(&file).unwrap(), "", &mut out);
+        out.len()
+    };
+    expect_that!(listed(15, 16), eq(255));
+    expect_that!(listed(16, 16), eq(256));
+    for (n, want) in [(MAX_ENTRIES, 1), (MAX_ENTRIES + 1, 0)] {
+        let fields: Vec<_> = (0..n as u16).map(|i| Entry(i + 1000, 3, vec![1])).collect();
+        let file = [b"II*\0\x08\0\0\0", &directory(8, &fields)[..]].concat();
+        let mut out = Vec::new();
+        of_tiff(Tiff::new(&file).unwrap(), "", &mut out);
+        expect_that!(out.len(), eq(want));
+    }
+}
+
+/// The makers' own lists count toward what is kept as directories' values do.
+#[gtest]
+fn records_are_kept_as_far_as_there_is_room() {
+    let size = 20 << 20;
+    let mut file = b"II\x1A\0\0\0".to_vec();
+    file.resize(26 + size, 1);
+    file.extend(4u16.to_le_bytes());
+    for _ in 0..4 {
+        file.extend(0x0805u16.to_le_bytes());
+        file.extend((size as u32).to_le_bytes());
+        file.extend([0; 4]);
+    }
+    file.extend((size as u32).to_le_bytes());
+    let lens: Vec<_> = all(&file, Format::Crw, &[])
+        .iter()
+        .map(|t| (t.count, t.value.len()))
+        .collect();
+    expect_that!(
+        lens,
+        eq(&vec![(size, size), (size, size), (size, size), (size, 0)])
+    );
 }

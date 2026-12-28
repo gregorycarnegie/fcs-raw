@@ -642,4 +642,91 @@ pub(crate) mod tests {
             err(anything())
         );
     }
+
+    /// Streams of both kinds and depths, their curves ending about where the split row is given.
+    #[test]
+    fn streams_are_read_as_they_were() {
+        use crate::pinned::{chance, pinned, sum};
+        let mut lines = Vec::new();
+        let (w, h) = (6, 8);
+        for bits in [12, 14] {
+            for (points, step) in [(2u16, 2000u16), (30, 100), (275, 9), (276, 9)] {
+                for split in [0, 1, 5, 7, 8, 9] {
+                    let points: Vec<u16> = (0..points).map(|i| i * step).collect();
+                    let start = i16::from(points.len() > 2) * 700;
+                    let mut m = meta(false, [start; 4], &points);
+                    let long = m.len().max(SPLIT + 2);
+                    m.resize(long, 0);
+                    if 12 + 2 * points.len() <= SPLIT {
+                        m[SPLIT..][..2].copy_from_slice(&(split as u16).to_be_bytes());
+                    }
+                    let (first, after) = match bits {
+                        12 => (LOSSY_12, SPLIT_12),
+                        _ => (LOSSY_14, SPLIT_14),
+                    };
+                    let mut coded = Vec::new();
+                    let at = if split == 0 { h } else { split.min(h) } * w;
+                    let diffs: Vec<i32> = (0..w * h).map(|i| (chance(i) % 7) as i32 - 3).collect();
+                    put_diffs(&mut coded, first, &diffs[..at]);
+                    put_diffs(&mut coded, after, &diffs[at..]);
+                    let told = decode(&pack(&coded), w, h, bits, &m, false)
+                        .map(|(v, cut)| (sum(v.iter().map(|&v| v.into())), cut, v[..8].to_vec()));
+                    lines.push(format!("{bits}/{} {split} {told:?}", points.len()));
+                }
+            }
+        }
+        pinned("nikon_streams", &lines, |_| 0.0);
+    }
+
+    /// Reading on every core gives what reading once through does, or nothing.
+    #[test]
+    fn every_core_reads_what_one_does() {
+        let table = Huffman::new(&LOSSLESS_12.0, LOSSLESS_12.1).unwrap();
+        let read = |data: &[u8], w, h, up| on_every_core(data, w, h, 12, &table, up, None);
+        for (w, h) in [(6, 8), (1, 8), (2, 9), (7, 4)] {
+            let diffs: Vec<i32> = (0..w * h).map(|i| (i * 5 % 9) as i32 - 4).collect();
+            let coded = encode(LOSSLESS_12, &diffs);
+            let up = [500, 510, 520, 530];
+            let (want, good) =
+                lines::samples(&coded, w, h, 12, &table, &table, h, up, None).unwrap();
+            assert_eq!(good, h);
+            assert_eq!(read(&coded, w, h, up).as_ref(), Some(&want), "{w}x{h}");
+            // Up to a quarter may be missing.
+            let short = encode(LOSSLESS_12, &diffs[..w * h * 7 / 8]);
+            assert!(read(&short, w, h, up).is_some(), "{w}x{h}");
+            assert!(
+                read(&coded[..coded.len() / 3], w, h, up).is_none(),
+                "{w}x{h}"
+            );
+            // Samples past either end of the depth.
+            assert!(read(&coded, w, h, [0; 4]).is_none());
+            assert!(read(&coded, w, h, [4095; 4]).is_none());
+        }
+        assert!(read(&[0; 8], 0, 4, [9; 4]).is_none());
+        assert!(read(&[0; 8], 4, 0, [9; 4]).is_none());
+    }
+
+    /// A curve that reaches past where the split row would be leaves no place for it.
+    #[test]
+    fn a_long_curve_has_no_split_row() {
+        // Its value there would be row 1.
+        let points: Vec<u16> = (0..300)
+            .map(|i| {
+                if i < 275 {
+                    i.min(1)
+                } else {
+                    1 + (i - 275) * 100
+                }
+            })
+            .collect();
+        let header = meta(false, [280; 4], &points);
+        assert_eq!(header[SPLIT..][..2], [0, 1]);
+        let diffs: Vec<i32> = (0..6 * 4).map(|i| i % 5 - 2).collect();
+        let coded = encode(LOSSY_12, &diffs);
+        let (got, cut) = decode(&coded, 6, 4, 12, &header, false).unwrap();
+        assert!(!cut);
+        assert_eq!(got[..2], [301, 401]);
+        let again = |y: usize| got[6 * y..][..6].iter().all(|&v| v > 0);
+        assert!((0..4).all(again));
+    }
 }

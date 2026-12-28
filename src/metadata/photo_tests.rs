@@ -219,6 +219,7 @@ fn a_place_is_read_with_its_sides() {
     expect_that!(at(["N", "E"], [90, 180]), eq((None, None)));
     expect_that!(at(["?", "E"], [51, 7]), eq((None, Some(7.25))));
     expect_that!(at(["N", "?"], [51, 7]), eq((Some(51.51), None)));
+    expect_that!(at(["X", "X"], [51, 7]), eq((None, None)));
 
     let full = [
         text(0x09, "A"),
@@ -428,4 +429,33 @@ fn xmp_gives_the_focal_length_where_exif_does_not() {
     };
     expect_that!(of("50/1"), some(eq(50.0)));
     expect_that!(of("0/1"), none());
+}
+
+/// A Phase One's own directory has numbers for what the camera did not know.
+#[gtest]
+fn a_phase_one_tells_only_what_it_knows() {
+    let of = |focal: f32, bias: f32| {
+        let mut file = b"II*\0\0\0\0\0IIIICwaR".to_vec();
+        for v in [
+            12,
+            2,
+            0,
+            0x0403,
+            2,
+            4,
+            focal.to_bits(),
+            0x0402,
+            2,
+            4,
+            bias.to_bits(),
+        ] {
+            file.extend(u32::to_le_bytes(v));
+        }
+        let m = read(&file).unwrap();
+        (m.focal_length, m.exposure_bias)
+    };
+    expect_that!(of(80.0, -1.5), eq((Some(80.0), Some(-1.5))));
+    expect_that!(of(0.0, 99.0), eq((None, Some(99.0))));
+    expect_that!(of(-1.0, 100.0), eq((None, None)));
+    expect_that!(of(f32::INFINITY, -100.0), eq((None, None)));
 }

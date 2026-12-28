@@ -725,4 +725,29 @@ mod tests {
     fn settings_out_of_range_are_refused(#[case] json: &str) {
         assert_that!(DevelopParams::from_json(json), err(anything()));
     }
+
+    #[gtest]
+    fn limits_are_checked_on_their_own() {
+        let checked = |change: &dyn Fn(&mut DevelopParams)| {
+            let mut p = DevelopParams::default();
+            change(&mut p);
+            p.check().is_ok()
+        };
+        let film = |black: f32| {
+            checked(&|p| {
+                p.display = Display::Filmic(Filmic {
+                    black,
+                    ..Filmic::default()
+                });
+            })
+        };
+        expect_that!(
+            [-17.0, -16.0, -2.0, -1.0].map(film),
+            eq([false, true, true, false])
+        );
+        let crop = |crop| checked(&|p| p.frame.crop = Some(crop));
+        expect_that!(crop([0.5, 0.5, 0.5, 0.5]), eq(true));
+        expect_that!(crop([0.0, 0.5, 0.5, 0.8]), eq(false));
+        expect_that!(crop([0.5, 0.0, 0.8, 0.5]), eq(false));
+    }
 }

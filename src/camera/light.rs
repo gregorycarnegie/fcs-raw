@@ -427,4 +427,50 @@ pub(crate) mod tests {
         let taken = shot(&[block, message].concat()).taken;
         expect_that!(taken.as_deref(), some(eq("2017-12-31T23:00:05")));
     }
+
+    #[gtest]
+    fn fields_end_where_their_kind_says() {
+        // Eight bytes of a fixed-width field at the message's end, and one after them.
+        let fixed = [
+            &int_field(1, 128)[..],
+            &[2 << 3 | 1],
+            &[9; 8],
+            &int_field(3, 7),
+        ]
+        .concat();
+        expect_that!((int(&fixed, 1), int(&fixed, 3)), eq((Some(128), Some(7))));
+        expect_that!(int(&fixed[..fixed.len() - 3], 3), none());
+    }
+
+    #[gtest]
+    fn colours_that_are_no_numbers_are_left_out() {
+        let float = |n: u64, v: f32| [varint_bytes(n << 3 | 5), v.to_le_bytes().to_vec()].concat();
+        let of = |matrix: &[f32], neutral: [f32; 2], gains: [f32; 3]| {
+            let nine = (1..).zip(matrix).flat_map(|(n, &v)| float(n, v));
+            let c = [
+                int_field(1, 2),
+                bytes_field(3, &nine.collect::<Vec<_>>()),
+                float(4, neutral[0]),
+                float(5, neutral[1]),
+            ];
+            let c = [int_field(1, 0), bytes_field(2, &c.concat())].concat();
+            let gains = [float(1, gains[0]), float(2, gains[1]), float(4, gains[2])].concat();
+            let message = [bytes_field(13, &c), bytes_field(15, &gains)].concat();
+            let file = with_block(lri(8, 4, &[1; 32]), &message);
+            let raw = decode_within(&file, 1 << 20).unwrap();
+            (raw.xyz_to_cam.is_some(), raw.neutral)
+        };
+        let (nine, own, gains) = ([1.0; 9], [0.5, 0.25], [2.0, 1.0, 4.0]);
+        expect_that!(of(&nine, own, gains), eq((true, [0.5, 1.0, 0.25])));
+        let mut odd = nine;
+        odd[4] = f32::NAN;
+        expect_that!(of(&odd, own, gains).0, eq(false));
+        expect_that!(of(&nine[..8], own, gains).0, eq(false));
+        for bad in [0.0, f32::INFINITY] {
+            // Without gains, daylight's neutral; without that, none.
+            let bad_gains = [2.0, bad, 4.0];
+            expect_that!(of(&nine, own, bad_gains), eq((true, [0.5, 1.0, 0.25])));
+            expect_that!(of(&nine, [bad, 0.25], bad_gains), eq((true, [1.0; 3])));
+        }
+    }
 }

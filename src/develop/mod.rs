@@ -1342,4 +1342,78 @@ pub(crate) mod tests {
             expect_that!(got.abs_diff(*want), le(40), "{got} for {want}");
         }
     }
+
+    /// Eight levels at a time are those one at a time, where they are lifted and where not.
+    #[test]
+    fn eight_levels_are_exposed_as_one_is() {
+        for lift in [0.25, 0.9, 1.0, 1.01, 2.0, 30.0] {
+            for from in 0..100 {
+                let x: [f32; 8] = std::array::from_fn(|l| (from + 30 * l) as f32 / 309.0);
+                let want = x.map(|x| exposed(x, lift));
+                assert_eq!(exposed8(x.into(), lift).to_array(), want, "{lift} {from}");
+            }
+        }
+    }
+
+    /// Pictures of more than a band of rows and a tile of columns, warped, whose crops start
+    /// inside: of a filter that is made whole first, of one that is not, and of colours.
+    #[test]
+    fn warped_crops_are_what_they_were() {
+        use crate::pinned::{chance, gist, pinned};
+        let mut lines = Vec::new();
+        let (w, h) = (301, 107);
+        let noise =
+            |n: usize| -> Vec<u16> { (0..n).map(|i| chance(i / 5) as u16 % 1000).collect() };
+        let six = *b"\x01\x01\x00\x01\x01\x02\x01\x01\x02\x01\x01\x00\x02\x00\x01\x00\x02\x01\x01\x01\x02\x01\x01\x00\x01\x01\x00\x01\x01\x02\x00\x02\x01\x02\x00\x01";
+        let xtrans = crate::Cfa::new(6, 6, &six);
+        for (name, cpp) in [("bayer", 1), ("other", 1), ("colours", 3)] {
+            for (k, amount) in [0.0, 0.02, 2.5].into_iter().enumerate() {
+                for crop in [(0, 0, 301, 107), (7, 5, 280, 90), (150, 60, 131, 40)] {
+                    let mut raw = raw(
+                        cpp,
+                        (name == "bayer").then_some([0, 1, 1, 2]),
+                        noise(w * h * cpp),
+                        w,
+                        h,
+                    );
+                    if name == "other" {
+                        raw.cfa = xtrans;
+                    }
+                    raw.crop = crop;
+                    raw.warp = Some(crate::Warp {
+                        planes: vec![[1.0, amount, 0.0, 0.0, 0.01, 0.0]],
+                        radial: crate::Radial::Even,
+                        centre: [0.45, 0.55],
+                    });
+                    let made = raw.develop16().unwrap().pixels;
+                    let rows = gist(made.iter().map(|&v| v.into()), crop.2 as usize * 3 * 10);
+                    lines.push(format!("{name}-{k} {}x{} {rows}", crop.2, crop.3));
+                }
+            }
+        }
+        pinned("warped_crops", &lines, |_| 0.5);
+    }
+
+    /// A picture drawn together has the samples from inside, whichever column they start at.
+    #[gtest]
+    fn a_warp_reads_from_any_column() {
+        let (w, h) = (40, 40);
+        let data = (0..w * h * 3).map(|i| (i / 3 % w * 20) as u16).collect();
+        let mut raw = raw(3, None, data, w, h);
+        for k in 0..30 {
+            let scale = 1.0 - f64::from(k) * 0.01;
+            raw.warp = Some(crate::Warp {
+                planes: vec![[scale, 0.0, 0.0, 0.0, 0.0, 0.0]],
+                radial: crate::Radial::Even,
+                centre: [0.5; 2],
+            });
+            let made = raw.develop16().unwrap().pixels;
+            for x in 0..3 {
+                let from = 19.5 + (x as f64 - 19.5) * scale;
+                let want = color::srgb_encode(from as f32 * 0.02) * 65535.0;
+                let got = f32::from(made[(20 * w + x) * 3]);
+                expect_that!(got, near(want, 150.0), "{scale} {x}");
+            }
+        }
+    }
 }

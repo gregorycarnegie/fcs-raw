@@ -55,7 +55,6 @@ fn be16(src: &[u8], at: usize) -> Result<usize> {
 struct Stripe<'a> {
     bytes: &'a [u8],
     quantizers: Option<&'a [u8]>,
-    width: usize,
 }
 
 pub(crate) fn decode(
@@ -143,11 +142,7 @@ pub(crate) fn decode(
         } else {
             None
         };
-        stripes.push(Stripe {
-            bytes,
-            quantizers,
-            width: (width - i * BLOCK).min(BLOCK),
-        });
+        stripes.push(Stripe { bytes, quantizers });
         offset = end;
     }
     // Each stripe's own part of every row.
@@ -168,12 +163,24 @@ pub(crate) fn decode(
         return Err(corrupt("no stripe decodes"));
     }
     let partial = decoded.iter().any(|rows| *rows < height);
+    drop_untrusted(&mut output, (width, height), &decoded, xtrans);
+    Ok((output, partial))
+}
+
+/// Blanks the rows that damaged stripes are not to be trusted with, `decoded` those there are of
+/// each stripe.
+fn drop_untrusted(
+    output: &mut [u16],
+    (width, height): (usize, usize),
+    decoded: &[usize],
+    xtrans: bool,
+) {
     let complete = |j: usize| decoded.get(j).is_some_and(|rows| *rows == height);
-    for (i, (stripe, rows)) in stripes.iter().zip(&decoded).enumerate() {
-        if *rows == height {
+    for (i, &rows) in decoded.iter().enumerate() {
+        if rows == height {
             continue;
         }
-        let (x0, x1) = (i * BLOCK, i * BLOCK + stripe.width);
+        let (x0, x1) = (i * BLOCK, ((i + 1) * BLOCK).min(width));
         let seams: Vec<usize> = [
             (i > 0 && complete(i - 1)).then_some(x0),
             complete(i + 1).then_some(x1),
@@ -181,12 +188,11 @@ pub(crate) fn decode(
         .into_iter()
         .flatten()
         .collect();
-        let cut = trusted_rows(&output, width, &seams, if xtrans { 6 } else { 2 }, *rows);
-        for row in output.chunks_exact_mut(width).take(*rows).skip(cut) {
+        let cut = trusted_rows(output, width, &seams, if xtrans { 6 } else { 2 }, rows);
+        for row in output.chunks_exact_mut(width).take(rows).skip(cut) {
             row[x0..x1].fill(0);
         }
     }
-    Ok((output, partial))
 }
 
 /// How many of a damaged stripe's `rows` to keep: corrupt bytes can decode for hundreds of
@@ -264,6 +270,7 @@ fn decode_stripe(stripe: &Stripe<'_>, mut rows: Vec<&mut [u16]>, bits: u32, xtra
 pub(crate) mod tests {
     use super::*;
     use crate::camera::fuji::raf_lines::{Bits, Fault, MASKS, even_prediction};
+    use crate::pinned::{chance, pinned, runs, sum};
     use proptest::prelude::*;
 
     /// A one-byte stripe declaring the tallest height the header can carry fails as corrupt (its capacity hint is
@@ -273,7 +280,6 @@ pub(crate) mod tests {
         let stripe = Stripe {
             bytes: &[0],
             quantizers: None,
-            width: BLOCK,
         };
         for xtrans in [false, true] {
             let rows = std::iter::repeat_with(|| &mut [][..]).take(65532).collect();
@@ -579,6 +585,165 @@ pub(crate) mod tests {
                     }
                     (want, got) => prop_assert!(false, "expected {want:?}, got {got:?}"),
                 }
+            }
+        }
+    }
+
+    /// Three stripes of noise, whole and cut short, are read as they were: which rows are kept of
+    /// each, and what is in them.
+    #[test]
+    fn stripes_of_noise_are_read_as_they_were() {
+        let (width, height) = (2 * BLOCK + 60, 24);
+        let mut lines = Vec::new();
+        for (xtrans, bits) in [(false, 14u8), (true, 14), (false, 12), (true, 16)] {
+            for (k, sizes) in [
+                [24000, 24000, 24000],
+                [24000, 9000, 24000],
+                [9000, 24000, 24000],
+                [24000, 24000, 7000],
+                [24000, 5000, 5000],
+                [0, 0, 24000],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let lossy = k % 2 == 1;
+                let mut src = [
+                    &b"IS"[..],
+                    &[u8::from(!lossy), if xtrans { 16 } else { 0 }, bits],
+                ]
+                .concat();
+                for v in [height, 3 * BLOCK, width, BLOCK] {
+                    src.extend((v as u16).to_be_bytes());
+                }
+                src.extend([3, 0, height as u8 / 6]);
+                src.extend(sizes.iter().flat_map(|&n| (n as u32).to_be_bytes()));
+                src.resize(32, 0);
+                if lossy {
+                    src.extend((0..48).map(|i| if i % 16 < 4 { (i % 5) as u8 } else { 9 }));
+                }
+                src.extend((0..sizes.iter().sum()).map(|i| chance(i) as u8 | 1 << (i % 8)));
+                let told =
+                    decode(&src, width, height, bits.into(), xtrans).map(|(data, partial)| {
+                        let parts = [0, 1, 2].map(|i| {
+                            let rows = data.chunks(width).map(|r| r.chunks(BLOCK).nth(i).unwrap());
+                            let kept = runs(rows.clone().map(|r| r.iter().any(|&v| v != 0)));
+                            (kept, sum(rows.flatten().map(|&v| v.into())))
+                        });
+                        (partial, parts)
+                    });
+                lines.push(format!("noise {xtrans}/{bits}/{k} {told:?}"));
+            }
+        }
+        // Edges that nearly break, or just do, from some row on.
+        for i in 0..400 {
+            let some = |j: usize, n: u32| (chance(100 * i + j) % n) as usize;
+            let d = [2, 6][i % 2];
+            let (width, rows) = (6 * d + some(0, 20), 24 + 6 * some(1, 16));
+            let (seam, from) = (
+                3 * d - 1 + some(2, (width - 6 * d + 3) as u32),
+                some(3, rows as u32),
+            );
+            let (rough, jump) = (1 + some(4, 60), some(5, 120));
+            let image: Vec<u16> = (0..width * (rows + 24))
+                .map(|j| {
+                    let (x, y) = (j % width, j / width);
+                    let edge = if x >= seam && y >= from { jump } else { 0 };
+                    (500 + chance(j + i) as usize % rough + edge) as u16
+                })
+                .collect();
+            let seams = [seam, 3 * d + some(6, 20)];
+            let cuts = [&seams[..1], &seams].map(|s| trusted_rows(&image, width, s, d, rows));
+            lines.push(format!("edge {i} {rows} {cuts:?}"));
+        }
+        // Nothing breaks where nothing changes.
+        assert_eq!(trusted_rows(&[7; 16 * 48], 16, &[8], 2, 48), 48);
+        pinned("rafc", &lines, |_| 0.0);
+    }
+
+    /// A compressed file of `streams`, a stripe each, the last `last` columns wide.
+    fn striped(xtrans: bool, streams: &[&[u8]], last: usize, height: usize) -> (Vec<u8>, usize) {
+        let width = (streams.len() - 1) * BLOCK + last;
+        let mut src = [&b"IS"[..], &[1, if xtrans { 16 } else { 0 }, 14]].concat();
+        for v in [height, streams.len() * BLOCK, width, BLOCK] {
+            src.extend((v as u16).to_be_bytes());
+        }
+        src.extend([streams.len() as u8, 0, height as u8 / 6]);
+        for stream in streams {
+            src.extend((stream.len() as u32).to_be_bytes());
+        }
+        src.resize(src.len().next_multiple_of(16), 0);
+        streams.iter().for_each(|stream| src.extend(*stream));
+        (src, width)
+    }
+
+    #[test]
+    fn a_header_that_does_not_add_up_is_refused() {
+        let whole = zero_stream(14, false, None);
+        // Six stripes, whose sizes fill more than a row of sixteen bytes.
+        let (src, width) = striped(false, &[&whole[..]; 6], 40, 18);
+        let all = decode(&src, width, 18, 14, false).unwrap();
+        assert_eq!(all, (vec![0; width * 18], false));
+        // One stripe too few for the width, but consistent with itself.
+        let (mut src, width) = striped(false, &[&whole[..]; 2], 12, 18);
+        assert!(decode(&src, width, 18, 14, false).is_ok());
+        src[13] = 1;
+        src[7..9].copy_from_slice(&(BLOCK as u16).to_be_bytes());
+        assert!(decode(&src, width, 18, 14, false).is_err());
+        // Rows that make up no whole groups.
+        let (src, width) = striped(false, &[&whole[..]; 2], 12, 20);
+        assert!(decode(&src, width, 20, 14, false).is_err());
+    }
+
+    #[test]
+    fn a_stripes_quantizers_are_as_many_as_its_groups() {
+        // Two hundred groups, of which the file holds the first few.
+        let mut src = compressed(14, false, Some(&[0; 200]));
+        src.truncate(32 + 2 * 208 + 6000);
+        let (_, partial) = decode(&src, 780, 1200, 14, false).unwrap();
+        assert!(partial);
+    }
+
+    /// What is kept of a damaged stripe goes by the whole ones beside it.
+    #[test]
+    fn damaged_stripes_are_cut_back_to_where_they_meet_whole_ones() {
+        let (width, height) = (3 * BLOCK + 60, 120);
+        for (damaged, xtrans, kept) in [
+            // Bayer's go back as far as they break, X-Trans's by one seam only 48 rows.
+            (&[0][..], false, &[36][..]),
+            (&[1], false, &[36]),
+            (&[3], false, &[36]),
+            (&[3], true, &[48]),
+            (&[1], true, &[36]),
+            // Beside each other both have a whole one on the other side.
+            (&[1, 2], false, &[36, 36]),
+            // The one in the middle has none, and nothing to be told by.
+            (&[0, 1, 2], false, &[96, 96, 36]),
+            (&[0, 1, 2, 3], false, &[96; 4]),
+        ] {
+            let mut image: Vec<u16> = (0..width * height)
+                .map(|i| {
+                    let (x, y) = (i % width, i / width);
+                    let broken = damaged.contains(&(x / BLOCK)) && y >= 36;
+                    // Damaged ones beside each other are off alike.
+                    1000 + (x % 5) as u16 + if broken { 2000 } else { 0 }
+                })
+                .collect();
+            let mut decoded = [height; 4];
+            damaged.iter().for_each(|&i| decoded[i] = 96);
+            drop_untrusted(&mut image, (width, height), &decoded, xtrans);
+            for (i, &tall) in decoded.iter().enumerate() {
+                let of = |row: &[u16]| {
+                    let part = row.chunks(BLOCK).nth(i).unwrap();
+                    let whole = part.iter().all(|&v| v != 0);
+                    assert!(whole || part.iter().all(|&v| v == 0));
+                    whole
+                };
+                let rows: Vec<bool> = image.chunks(width).take(tall).map(of).collect();
+                let want = damaged.iter().position(|&d| d == i);
+                let want = want.map_or(height, |k| kept[k]);
+                assert_eq!(rows.iter().filter(|&&v| v).count(), want, "{damaged:?} {i}");
+                assert!(rows[..want].iter().all(|&v| v));
             }
         }
     }

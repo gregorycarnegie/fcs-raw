@@ -1452,6 +1452,7 @@ fn short_last_strip(last_rows: usize) -> (Vec<u8>, Vec<u16>) {
 #[rstest]
 #[case::dng_1_0(vec![1, 0, 0, 0], true)]
 #[case::dng_1_1(vec![1, 1, 0, 0], false)]
+#[case::before_dng_1_0(vec![0, 9, 0, 0], true)]
 #[case::dng_1_4(vec![1, 4, 0, 0], false)]
 fn dng_1_0_codes_the_32768_difference_its_own_way(
     #[case] version: Vec<u32>,
@@ -2079,4 +2080,169 @@ fn noise_is_told_by_colour() {
         expect_that!(of(&bad, false), none(), "{bad:?}");
     }
     expect_that!(of(&[0.0, 0.0], false), some(eq([[0.0; 2]; 3])));
+}
+
+/// A file of `tiles` and their layout over an image `height` rows high.
+fn tiled(
+    tiles: &[Vec<u8>],
+    (tile_w, tile_h, across, height): (usize, usize, usize, usize),
+) -> (Vec<u8>, Layout) {
+    let mut file = b"II*\0\x08\0\0\0".to_vec();
+    let (mut offsets, mut counts) = (Vec::new(), Vec::new());
+    for tile in tiles {
+        offsets.push(file.len() as f64);
+        counts.push(tile.len() as f64);
+        file.extend(tile);
+    }
+    let layout = Layout {
+        tile_w,
+        tile_h,
+        across,
+        height,
+        offsets,
+        counts,
+    };
+    (file, layout)
+}
+
+/// Tiles land where they belong whatever the shape of the JPEG in them, a tile wider than the
+/// image among them.
+#[test]
+fn tiles_of_other_shapes_land_where_they_belong() {
+    let (tw, th) = (16, 6);
+    let sample = |t: usize, i: usize| (t * 200 + i) as u16;
+    let tile = |t: usize| (0..tw * th).map(|i| sample(t, i)).collect::<Vec<_>>();
+    for (w, h, across) in [(13, 11, 1), (16, 6, 1), (13, 6, 1), (27, 11usize, 2)] {
+        for jpeg_w in [16, 8, 24, 32, 48] {
+            let count = across * h.div_ceil(th);
+            let tiles: Vec<_> = (0..count)
+                .map(|t| encode(&tile(t), jpeg_w, 1, 14, 1))
+                .collect();
+            let (file, layout) = tiled(&tiles, (tw, th, across, h));
+            let tiff = Tiff::new(&file).unwrap();
+            let got = read_tiles(&tiff, &layout, w, h, 1, 7, 14, 32803, false, None).unwrap();
+            let want = (0..w * h).map(|i| {
+                let (x, y) = (i % w, i / w);
+                sample(y / th * across + x / tw, y % th * tw + x % tw)
+            });
+            assert_eq!(got, want.collect::<Vec<_>>(), "{w}x{h} {jpeg_w}");
+        }
+    }
+}
+
+/// One lossy tile is the image, or is cut to it, and is refused when smaller.
+#[test]
+fn a_lossy_tile_is_cut_to_the_image() {
+    use crate::codecs::jpeg_strips::tests::jpeg;
+    let read = |(tw, th): (usize, usize), (w, h): (usize, usize), of: (u16, u16)| {
+        let (file, layout) = tiled(&[jpeg(of.0, of.1, false, 0, 1)], (tw, th, 1, h));
+        let tiff = Tiff::new(&file).unwrap();
+        read_tiles(&tiff, &layout, w, h, 3, LOSSY_JPEG, 8, 34892, false, None)
+    };
+    let whole = read((16, 8), (16, 8), (16, 8)).unwrap();
+    let cut = read((16, 8), (13, 7), (16, 8)).unwrap();
+    for (y, row) in cut.chunks(13 * 3).enumerate() {
+        assert_eq!(row, &whole[y * 16 * 3..][..13 * 3], "{y}");
+    }
+    assert_eq!(
+        read((16, 8), (16, 7), (16, 8)).unwrap(),
+        whole[..16 * 7 * 3]
+    );
+    assert!(read((16, 8), (16, 8), (8, 8)).is_err());
+    assert!(read((16, 8), (16, 8), (16, 7)).is_err());
+    assert!(read((16, 8), (16, 8), (8, 7)).is_err());
+}
+
+/// Tiles of colours in floats, of either byte order, side by side and below one another.
+#[test]
+fn float_tiles_land_where_they_belong() {
+    let (tw, th, w, h, across) = (4, 3, 7, 8, 2);
+    let sample = |t: usize, i: usize| (t * 100 + i) as f32 + 0.25;
+    for little in [false, true] {
+        let tile = |t: usize| -> Vec<u8> {
+            let bytes = |v: f32| {
+                if little {
+                    v.to_le_bytes()
+                } else {
+                    v.to_be_bytes()
+                }
+            };
+            (0..tw * th * 3).flat_map(|i| bytes(sample(t, i))).collect()
+        };
+        let tiles: Vec<_> = (0..6).map(tile).collect();
+        let (file, layout) = tiled(&tiles, (tw, th, across, h));
+        let stored = FloatTile {
+            deflated: false,
+            predictor: 1,
+            scale: 1.0,
+            bytes: 4,
+            cpp: 3,
+            little,
+        };
+        let tiff = Tiff::new(&file).unwrap();
+        let got = read_floats(&tiff, &layout, (w, h), 1, &stored).unwrap();
+        for (i, &v) in got.iter().enumerate() {
+            let (y, x, c) = (i / 3 / w, i / 3 % w, i % 3);
+            let want = sample(y / th * across + x / tw, (y % th * tw + x % tw) * 3 + c);
+            assert_eq!(v, want, "{x} {y} {c}");
+        }
+    }
+}
+
+/// A float DNG of 6x4 pixels of `cpp`, each sample its number over 256.
+fn float_dng(cpp: u32, photometric: u32, extra: Vec<Field>) -> Vec<u8> {
+    let floats: Vec<u8> = (0..24 * cpp)
+        .flat_map(|i| (i as f32 / 256.0).to_le_bytes())
+        .collect();
+    let mut fields = image_fields(6, 4, 32, UNCOMPRESSED, photometric, cpp);
+    fields.push(Field(SAMPLE_FORMAT, 3, vec![3; cpp as usize]));
+    fields.extend(extra);
+    build(fields, &[floats], false, true)
+}
+
+#[gtest]
+fn a_trim_cuts_floats_of_three_samples() {
+    let trim = Field(OPCODE_LISTS[0], 7, one_opcode(6, &[2, 1, 4, 5]));
+    let raw = decode(&float_dng(3, LINEAR_RAW, vec![trim])).unwrap();
+    expect_that!((raw.width, raw.height), eq((4, 2)));
+    expect_that!(raw.active_area, eq((0, 0, 4, 2)));
+    let want: Vec<f32> = (39..51)
+        .chain(57..69)
+        .map(|i| i as f32 / 256.0 * 65535.0)
+        .collect();
+    expect_that!(raw.floats, some(eq(&want)));
+}
+
+/// Floats that a table maps, or that two photodiodes make up, are taken as whole numbers.
+#[gtest]
+fn floats_are_made_whole_where_something_takes_those() {
+    let filter = |cols: u32, pattern: Vec<u32>| {
+        vec![
+            Field(CFA_REPEAT_PATTERN_DIM, 3, vec![2, cols]),
+            Field(CFA_PATTERN, 1, pattern),
+        ]
+    };
+    let whole = |cpp, extra| {
+        let raw = decode(&float_dng(cpp, CFA, extra)).unwrap();
+        raw.floats.is_none() && !raw.data.is_empty()
+    };
+    let bayer = || filter(2, vec![0, 1, 1, 2]);
+    expect_false!(whole(1, bayer()));
+    expect_true!(whole(2, bayer()));
+    let table = Field(LINEARIZATION_TABLE, 3, (0..256).collect());
+    expect_true!(whole(1, [bayer(), vec![table]].concat()));
+    let staggered = vec![Field(CFA_LAYOUT, 3, vec![2])];
+    expect_true!(whole(
+        1,
+        [filter(4, RED_FIRST.to_vec()), staggered].concat()
+    ));
+}
+
+#[gtest]
+fn a_trim_is_as_tall_as_from_its_top_to_its_bottom() {
+    let trim = Field(OPCODE_LISTS[0], 7, one_opcode(6, &[1, 1, 4, 5]));
+    let (file, _) = cfa_dng(16, true, vec![trim]);
+    let raw = decode(&file).unwrap();
+    expect_that!((raw.width, raw.height), eq((4, 3)));
+    expect_that!(raw.active_area, eq((0, 0, 4, 3)));
 }

@@ -210,6 +210,11 @@ fn a_place_is_the_files_unless_it_was_moved() {
     };
     expect_that!(signs(0.0, 0.0), eq(&(ascii("N"), ascii("E"))));
     expect_that!(signs(-1.0, -1.0), eq(&(ascii("S"), ascii("W"))));
+    // As far as a place may be off and be the same.
+    let mut equator = m.clone();
+    equator.gps.as_mut().unwrap().latitude = Some(0.0);
+    let same = at(&equator, 1e-5, -20.0, whole, all).unwrap();
+    expect_that!(same[&2], eq(&third));
     // The file's tags say no place that reads: what people say counts.
     let mut unread = m.clone();
     unread.gps = None;
@@ -260,4 +265,28 @@ fn properties_go_along_that_still_hold() {
     };
     expect_that!(names(false), eq(&vec!["source"]));
     expect_that!(names(true), eq(&vec!["Exposure2012", "Settings", "source"]));
+}
+
+/// No time is no exposure; and a place that was read elsewhere than in EXIF is written.
+#[gtest]
+fn what_is_known_without_a_tag_goes_along_if_it_can_be_so() {
+    let mut m = Metadata::default();
+    let exif = |m: &Metadata| {
+        let (main, _) = m.carried(Keep::All, Redact::default(), SIZE).unwrap();
+        inner(&main, EXIF_IFD).unwrap_or_default()
+    };
+    for (seconds, there) in [(0.0, false), (0.5, true), (-1.0, false), (f32::NAN, false)] {
+        m.shot.shutter = Some(seconds.into());
+        expect_that!(exif(&m).contains_key(&0x829A), eq(there), "{seconds}");
+    }
+    m.gps = Some(Gps {
+        latitude: Some(10.0),
+        longitude: Some(-20.0),
+        ..Gps::default()
+    });
+    m.tags = vec![tag("IFD0", Namespace::Tiff, 0x10, bytes(1))];
+    m.editorial
+        .set(Field::Position, FieldValue::Point(10.0, -20.0));
+    let (main, _) = m.carried(Keep::All, Redact::default(), SIZE).unwrap();
+    expect_that!(inner(&main, GPS_IFD).unwrap().len(), eq(5));
 }

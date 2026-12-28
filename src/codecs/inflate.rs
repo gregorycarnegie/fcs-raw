@@ -244,6 +244,9 @@ mod tests {
         let data = vec![7u8; 100_000];
         let packed = miniz_oxide::deflate::compress_to_vec_zlib(&data, 6);
         expect_that!(zlib(&packed, 10).unwrap(), eq(&vec![7u8; 10]));
+        // Bytes each by itself.
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(b"abcdefgh", 6);
+        expect_that!(zlib(&packed, 5).unwrap(), eq(b"abcde"));
     }
 
     #[gtest]
@@ -273,5 +276,21 @@ mod tests {
             inflate(&[1, 5, 0, 0, 0], 99).unwrap_err().to_string(),
             contains_substring("stored")
         );
+    }
+
+    /// Blocks as they are, one after another, and as much of the last as there is room for.
+    #[gtest]
+    fn stored_blocks_follow_each_other() {
+        let two = [
+            &[0, 3, 0, 0xFC, 0xFF, 1, 2, 3][..],
+            &[1, 5, 0, 0xFA, 0xFF, 4, 5, 6, 7, 8],
+        ]
+        .concat();
+        expect_that!(inflate(&two, 99).unwrap(), eq(&[1, 2, 3, 4, 5, 6, 7, 8]));
+        expect_that!(inflate(&two, 4).unwrap(), eq(&[1, 2, 3, 4]));
+        // And of single bytes no more than was asked for.
+        let data: Vec<u8> = (0..100).collect();
+        let packed = miniz_oxide::deflate::compress_to_vec(&data, 6);
+        expect_that!(inflate(&packed, 10).unwrap(), eq(&data[..10]));
     }
 }

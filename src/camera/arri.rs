@@ -187,4 +187,28 @@ pub(crate) mod tests {
         expect_that!(decode_within(&file(6, 4, 36), 20), err(anything()));
         expect_that!(decode_within(MAGIC, 1 << 20), err(anything()));
     }
+
+    #[gtest]
+    fn a_picture_without_width_or_height_is_refused() {
+        for (w, h) in [(0, 4), (6, 0)] {
+            let error = decode_within(&file(w, h, 0), 1 << 20).unwrap_err();
+            let said = format!("ARRIRAW has unsupported size {w}x{h}");
+            expect_that!(error, eq(&Error::Damaged(said)));
+        }
+    }
+
+    #[gtest]
+    fn gains_that_are_no_gains_leave_the_balance_alone() {
+        let neutral = |gains: [f32; 3]| {
+            let mut ari = file(6, 4, 36);
+            for (k, g) in gains.iter().enumerate() {
+                ari[GAINS + 4 * k..][..4].copy_from_slice(&g.to_le_bytes());
+            }
+            decode_within(&ari, 1 << 20).unwrap().neutral
+        };
+        expect_that!(neutral([0.5, 1.0, 4.0]), eq([1.0, 0.5, 0.125]));
+        for bad in [0.0, -2.0, f32::INFINITY, f32::NAN] {
+            expect_that!(neutral([bad, 1.0, 4.0]), eq([1.0; 3]));
+        }
+    }
 }

@@ -443,6 +443,10 @@ fn sony_lenses_and_counts_are_read_where_they_are_hidden() {
     expect_that!(sony("ILCE-7M3", &note).shutter_count, some(eq(80_002)));
     expect_that!(sony("ILCE-6700", &note).shutter_count, some(eq(90_003)));
     expect_that!(sony("ILCE-UNSEEN", &note).shutter_count, none());
+    // The count may be the last there is.
+    let ends = |n: usize| sony("ILCE-7R", &[bytes(0x9050, &sony_hidden(&data[..n]))]);
+    expect_that!(ends(0x36).shutter_count, some(eq(70_001)));
+    expect_that!(ends(0x35).shutter_count, none());
 }
 
 fn fuji(note: &[Entry]) -> CameraNotes {
@@ -466,7 +470,7 @@ fn fujifilm_settings_are_read() {
     expect_that!(fuji(&[short(0x1438, 9)]).firmware, some(eq("4.10")));
     let grey = |v| style_of(fuji(&[short(0x1003, v)]));
     expect_that!(grey(0x501), some(eq("Acros + R Filter")));
-    expect_that!(grey(0x80), none());
+    expect_that!(fuji(&[short(0x1003, 0x80)]).style, none());
     let at = |x, y, manual| {
         fuji(&[short(0x1021, manual), Entry(0x1023, 3, vec![x, y])])
             .focus
@@ -564,7 +568,12 @@ fn olympus_areas_and_gradation_are_read() {
     let list = Entry(
         0x0304,
         4,
-        vec![box_of([51, 153, 102, 204]), box_of([51, 153, 51, 204]), 0],
+        vec![
+            box_of([51, 153, 102, 204]),
+            box_of([51, 153, 51, 204]),
+            box_of([51, 153, 102, 153]),
+            0,
+        ],
     );
     let areas = |more: &[Entry]| {
         olympus(&own, &[std::slice::from_ref(&list), more].concat())
@@ -820,4 +829,61 @@ fn stored_corrections_are_read() {
     for places in [&[1.0, 0.5, 0.5, 1.0, 1.0][..], &[1.0, 0.5, 9.0]] {
         expect_that!(of(0, vec![floats(0xF00B, places)]).is_empty(), eq(true));
     }
+}
+
+/// A profile takes the tables' values between their places, and keeps the ends' past them.
+#[gtest]
+fn corrections_become_a_profile() {
+    let bends = vec![(0.25, 1.0), (0.75, 2.0), (1.0, 2.5)];
+    let of = |distortion: &[_], red: &[_], vignetting: &[_]| {
+        let all = Correction {
+            distortion: distortion.to_vec(),
+            red: red.to_vec(),
+            blue: Vec::new(),
+            vignetting: vignetting.to_vec(),
+        };
+        all.profile("lens")
+    };
+    let steps = |t: &[f32]| [0, 16, 32, 48, 56, 64].map(|i| t[i]);
+    let bent = of(&bends, &[], &[]).unwrap();
+    let [red, green, blue] = bent.distortion.unwrap();
+    expect_that!(steps(&green), eq([1.0, 1.0, 1.5, 2.0, 2.25, 2.5]));
+    expect_that!((&red, &blue), eq((&green, &green)));
+    expect_that!(bent.vignetting, none());
+    let fringed = of(&[], &bends, &[]).unwrap().distortion.unwrap();
+    expect_that!(steps(&fringed[0]), eq([1.0, 1.0, 1.5, 2.0, 2.25, 2.5]));
+    expect_that!(steps(&fringed[1]), eq([1.0; 6]));
+    let dark = of(&[], &[], &bends).unwrap();
+    expect_that!(dark.distortion, none());
+    expect_that!(
+        steps(&dark.vignetting.unwrap()),
+        eq([1.0, 1.0, 1.5, 2.0, 2.25, 2.5])
+    );
+    expect_true!(of(&[], &[], &[]).is_none());
+}
+
+/// A newer list too short to hold an area is passed over for the older one.
+#[gtest]
+fn canon_areas_come_from_the_list_that_holds_some() {
+    let old = Entry(0x12, 3, vec![1, 1, 0, 0, 1000, 500, 100, 50, 0, 0, 1]);
+    let short = Entry(0x26, 3, vec![0, 2, 1, 1, 1000, 500, 9, 9]);
+    let areas = canon("Canon EOS 5D", &[old, short]).focus.areas;
+    expect_that!(
+        areas,
+        elements_are![eq(&area(0.5, 0.5, 0.1, 0.1, Some(true)))]
+    );
+}
+
+#[gtest]
+fn a_picture_of_no_size_has_no_place_in_it() {
+    let areas = |w, h| {
+        let size = vec![Entry(0xA002, 4, vec![w]), Entry(0xA003, 4, vec![h])];
+        let head = (&b"FUJIFILM\x0C\0\0\0"[..], From::Note);
+        let note = [short(0x1021, 0), Entry(0x1023, 3, vec![15, 30])];
+        said_with(["FUJIFILM", "X-T3", ""], size, head, &note)
+            .focus
+            .areas
+            .len()
+    };
+    expect_that!((areas(60, 40), areas(0, 40), areas(60, 0)), eq((1, 0, 0)));
 }

@@ -42,6 +42,8 @@ pub mod metadata;
 #[cfg(not(feature = "metadata"))]
 mod metadata;
 mod orient;
+#[cfg(test)]
+mod pinned;
 mod raw;
 mod rendered;
 #[cfg(test)]

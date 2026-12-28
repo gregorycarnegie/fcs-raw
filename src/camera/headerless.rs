@@ -629,6 +629,7 @@ pub(crate) fn dark_edges(data: &[u16], w: usize, h: usize) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pinned::{chance, pinned, runs, sum};
     use googletest::prelude::*;
 
     /// A smooth Bayer-like frame: a gradient with the filter's levels, masked columns at
@@ -785,6 +786,8 @@ mod tests {
         expect_that!(hint, some(eq([2, 1, 1, 0])));
         expect_that!(broadcom(&file, 11), none());
         expect_that!(broadcom_size(&file), some(eq((6, 2))));
+        let told = crate::inspect(&file).unwrap();
+        expect_that!(told.size, some(eq((6, 2))));
 
         // Kodak's: header length, 4x2, RGGB.
         let mut file = b"KodakCommonInfo".to_vec();
@@ -969,5 +972,496 @@ mod tests {
             candidates(3520 * 1736, usize::MAX, 0),
             contains(eq(&(2346, 1736, 3520, 12, Packing::Lsb)))
         );
+    }
+
+    /// Light that varies smoothly over a filter whose colours are `levels` percent as bright, with
+    /// up to `grain` of noise.
+    fn lit(w: usize, h: usize, levels: [usize; 4], grain: usize) -> Vec<u16> {
+        let at = |i: usize| {
+            let (x, y) = (i % w, i / w);
+            let light = 300 + 700 * x / w + 500 * y / h + (x / 9 + y / 7) % 5 * 60;
+            let level = levels[y % 2 * 2 + x % 2];
+            (light * level / 100 + chance(i) as usize % (grain + 1)) as u16
+        };
+        (0..w * h).map(at).collect()
+    }
+
+    /// The rules of thumb, each over a range in which it turns.
+    #[test]
+    fn rules_of_thumb_turn_where_they_did() {
+        let mut lines = Vec::new();
+        for (w, h) in [(64, 48), (163, 121), (420, 230), (18, 310)] {
+            let part = |f: &dyn Fn(usize) -> [usize; 4]| {
+                runs((0..60).map(|k| filtered(&lit(w, h, f(k), 9), w, h)))
+            };
+            lines.push(format!(
+                "filter-one {w}x{h} {}",
+                part(&|k| [100 + k, 100, 100, 100])
+            ));
+            lines.push(format!(
+                "filter-two {w}x{h} {}",
+                part(&|k| [100, 100, 100 + k, 100])
+            ));
+            lines.push(format!(
+                "filter-last {w}x{h} {}",
+                part(&|k| [100, 100, 100, 70 + k])
+            ));
+            // Samples that repeat every four, more and more.
+            let again = |k: usize| {
+                let mut v = lit(w, h, [100, 60, 60, 80], 9);
+                for (i, v) in v.iter_mut().enumerate() {
+                    *v += (i % w % 4 / 2 * k * 4) as u16;
+                }
+                filtered(&v, w, h)
+            };
+            lines.push(format!("filter-again {w}x{h} {}", runs((0..60).map(again))));
+        }
+        for n in [0, 1, 96, 97, 98, 5000, 97_000, 97_001, 200_000, 291_001] {
+            let some = |i: usize| (chance(i) % 4000).saturating_sub(5) as u16;
+            let v: Vec<u16> = (0..n).map(some).collect();
+            lines.push(format!("floor {n} {}", floor(&v)));
+        }
+        for (k, (w, h)) in [(160, 120), (161, 97), (320, 240), (640, 50)]
+            .into_iter()
+            .enumerate()
+        {
+            for (j, [l, t, r, b]) in [
+                [0, 0, 0, 0],
+                [1, 1, 1, 1],
+                [3, 2, 0, 0],
+                [0, 0, 4, 3],
+                [9, 4, 9, 4],
+                [10, 5, 10, 5],
+                [18, 9, 19, 8],
+                [40, 20, 40, 20],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for base in [0, 32, 900, 2000] {
+                    let mut v = lit(w, h, [100, 160, 150, 70], 30);
+                    for (i, v) in v.iter_mut().enumerate() {
+                        let (x, y) = (i % w, i / w);
+                        let edge = x < l || y < t || x >= w - r || y >= h - b;
+                        *v = if edge {
+                            base + (chance(i) % 40) as u16
+                        } else {
+                            *v + base + 60
+                        };
+                    }
+                    lines.push(format!("edges {k}-{j}-{base} {:?}", dark_edges(&v, w, h)));
+                }
+            }
+        }
+        let odd = |text: &'static str| (text.len(), move |i: usize| text.as_bytes()[i] == b'x');
+        for (k, text) in [
+            "........xxxx........xxxx........xxxx",
+            "........xxxx........xxxx...........",
+            "........xxxx........xxxx........xxxx....xxxx",
+            "........xxxx........xxxx........xxxx........xxxx....xxxx....",
+            "........xxxx........xxxx........xxxx....xxxx....xxxx....xxxx",
+            "........xxx.........xxx.........xxx.",
+            "......xxxxx......xxxxx......xxxxx",
+            ".......xxxxx.......xxxxx.......xxxxx",
+            "xxxx........xxxx........xxxx........",
+            "..........xxxxx..........xxxxx..........xxxxx",
+            "",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (n, odd) = odd(text);
+            lines.push(format!("others {k} {:?}", other_rows(n, odd)));
+        }
+        let bytes: Vec<u8> = (0..90_000)
+            .map(|i| (i / 7 % 200 + chance(i) as usize % 40) as u8)
+            .collect();
+        for (n, stride) in [
+            (100, 10),
+            (100, 99),
+            (100, 100),
+            (5000, 64),
+            (90_000, 700),
+            (59_999, 3),
+        ] {
+            lines.push(format!(
+                "apart {n}-{stride} {} {}",
+                stored_apart(&bytes[..n], stride),
+                row_apart(&bytes[..stride], &bytes[stride..n.min(2 * stride)])
+            ));
+        }
+        for (w, h) in [(80, 40), (200, 130), (70, 300), (66, 1)] {
+            for at in [5, 9, 20, 60, 65, 68] {
+                let jumps = |step: usize| {
+                    let v: Vec<u16> = (0..w * h * 3)
+                        .map(|i| {
+                            let (x, y) = (i / 3 % w, i / 3 / w);
+                            let past = if x >= at { step } else { 0 };
+                            (500 + x * 2 + past + chance(y * 7 + x) as usize % 5) as u16
+                        })
+                        .collect();
+                    seam(&v, w, h) == at
+                };
+                lines.push(format!("seam {w}x{h}-{at} {}", runs((0..40).map(jumps))));
+            }
+        }
+        lines.push(format!(
+            "expand all {}",
+            sum((0..256).map(|v| expand8(v).into()))
+        ));
+        for len in [512, 24_576, 24_577, 100_000, 103_680, 360_448, 1_244_160] {
+            for (max, over) in [
+                (usize::MAX, 0),
+                (30_000, 0),
+                (usize::MAX, 500),
+                (480 * 270, 12),
+            ] {
+                let all = candidates(len, max, over);
+                let whole = all
+                    .iter()
+                    .flat_map(|f| [f.0 as u32, f.1 as u32, f.2 as u32, f.3]);
+                lines.push(format!(
+                    "frames {len}-{max}-{over} {} {}",
+                    all.len(),
+                    sum(whole)
+                ));
+            }
+        }
+        pinned("headerless", &lines, |_| 1e-6);
+    }
+
+    /// Dumps in each packing, with something after them, in fields, and too noisy to tell.
+    #[test]
+    fn dumps_are_read_as_they_were() {
+        let mut lines = Vec::new();
+        let mut add = |name: String, bytes: &[u8], max: usize| {
+            let got = decode_within(bytes, max).map(|r| {
+                let data = sum(r.data.iter().map(|&v| v.into()));
+                (
+                    r.width,
+                    r.height,
+                    r.cpp,
+                    r.cfa,
+                    r.active_area,
+                    r.black.levels,
+                    r.white,
+                    data,
+                )
+            });
+            lines.push(format!("dump {name} {got:?}"));
+        };
+        let (w, h) = (240, 180);
+        let small = lit(w, h, [40, 64, 64, 28], 3);
+        let bytes16 = |shift: u32, big: bool| -> Vec<u8> {
+            let two = |v: &u16| {
+                if big {
+                    (v << shift).to_be_bytes()
+                } else {
+                    (v << shift).to_le_bytes()
+                }
+            };
+            small.iter().flat_map(two).collect()
+        };
+        for shift in [0, 1, 4, 5, 6] {
+            add(format!("le16-{shift}"), &bytes16(shift, false), usize::MAX);
+            add(format!("be16-{shift}"), &bytes16(shift, true), usize::MAX);
+        }
+        let plain = bytes16(4, false);
+        add("limit".into(), &plain, w * h);
+        add("under-limit".into(), &plain, w * h - 1);
+        let eight: Vec<u8> = small.iter().map(|v| (v / 5) as u8).collect();
+        add("bytes".into(), &eight, usize::MAX);
+        for grain in [30, 100, 200, 300, 400, 600, 900, 2000] {
+            let noisy = lit(w, h, [100, 160, 160, 70], grain);
+            add(format!("grain-{grain}"), &le16(&noisy), usize::MAX);
+            let after = [&le16(&noisy)[..], &[9; 77]].concat();
+            add(format!("grain-{grain}-after"), &after, usize::MAX);
+        }
+        // Rows of something else at the end, more and more unlike.
+        for step in [0, 60, 200, 500, 900, 3000] {
+            let more = (0..w * 24).map(|i| (400 + i / w % 4 / 2 * step + i % 3) as u16);
+            let file = [&plain[..], &le16(&more.collect::<Vec<_>>()), &[3; 11]].concat();
+            add(format!("more-{step}"), &file, usize::MAX);
+        }
+        // Two fields, the second more and more another picture.
+        for off in [0, 3, 10, 30, 100, 400] {
+            let rows: Vec<&[u8]> = plain.chunks(2 * w).collect();
+            let even = rows.iter().step_by(2).flat_map(|r| r.iter().copied());
+            let odd = rows.iter().skip(1).step_by(2).flat_map(|r| {
+                r.as_chunks::<2>().0.iter().enumerate().flat_map(|(x, b)| {
+                    let v = u16::from_le_bytes(*b) + (chance(x) % (off + 1)) as u16 * 16;
+                    v.to_le_bytes()
+                })
+            });
+            let file: Vec<u8> = even.chain([5; 9]).chain(odd).chain([5; 9]).collect();
+            add(format!("fields-{off}"), &file, usize::MAX);
+            lines_of_fields(&file, (w, h, 2 * w, 16, Packing::Le16));
+        }
+        pinned("headerless_dumps", &lines, |_| 1e-6);
+    }
+
+    fn lines_of_fields(file: &[u8], frame: Frame) {
+        // One row more has no half.
+        assert!(fields(file, (frame.0, frame.1 - 1, frame.2, frame.3, frame.4)).is_none());
+    }
+
+    /// Y, Cb and Cr of either layout, with more and more colour or noise.
+    #[test]
+    fn chroma_is_read_as_it_was() {
+        let mut lines = Vec::new();
+        for (w, h) in [(128, 60), (64, 96)] {
+            for (k, (tint, grain)) in [
+                (0, 1),
+                (12, 1),
+                (31, 1),
+                (32, 1),
+                (33, 1),
+                (45, 1),
+                (8, 12),
+                (8, 24),
+                (8, 33),
+                (8, 36),
+                (8, 40),
+                (8, 60),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = |x: usize, y: usize| {
+                    (60 + x / 2 + y / 3 + chance(y * w + x) as usize % grain) as u8
+                };
+                let c = |i: usize| (128 + tint * (1 - 2 * (i as i32 % 2))) as u8;
+                let pairs: Vec<u8> = (0..h)
+                    .flat_map(|r| (0..w).flat_map(move |x| [y(x, r), c(x)]))
+                    .collect();
+                let shared: Vec<u8> = (0..h / 2)
+                    .flat_map(|r| {
+                        let line = move |r| (0..w).map(move |x| y(x, r));
+                        line(2 * r).chain((0..w).map(c)).chain(line(2 * r + 1))
+                    })
+                    .collect();
+                for (name, file) in [("pairs", pairs), ("shared", shared)] {
+                    for max in [usize::MAX, w * h, w * h - 1] {
+                        let got = ycbcr(&file, max);
+                        let got =
+                            got.map(|r| (r.width, r.height, sum(r.data.iter().map(|&v| v.into()))));
+                        lines.push(format!("{name} {w}-{k}-{max} {got:?}"));
+                    }
+                }
+            }
+        }
+        pinned("headerless_chroma", &lines, |_| 1e-6);
+    }
+
+    /// Headers whose numbers just fit, and do not.
+    #[test]
+    fn headers_are_held_to_the_file() {
+        let block = |stride: u32, w: u16, h: u16, order: u16, bits: u16, body: usize| {
+            let mut b = b"\xFF\xD8BRCM".to_vec();
+            b.resize(2 + 32768 + body, 1);
+            b[162..166].copy_from_slice(&stride.to_le_bytes());
+            for (at, v) in [(208, w), (210, h), (240, order), (246, bits)] {
+                b[2 + at..4 + at].copy_from_slice(&v.to_le_bytes());
+            }
+            b
+        };
+        let fits = |b: &[u8], max| broadcom(b, max).map(|(_, f, hint)| (f.0, f.1, hint));
+        assert_eq!(
+            fits(&block(8, 6, 2, 0, 10, 16), 12),
+            Some((6, 2, Some([1, 2, 0, 1])))
+        );
+        assert_eq!(fits(&block(8, 6, 2, 1, 10, 16), 12), Some((6, 2, None)));
+        for (b, max) in [
+            (block(8, 6, 2, 3, 10, 16), 11),
+            (block(8, 6, 2, 3, 10, 15), 12),
+            (block(7, 6, 2, 3, 10, 16), 12),
+            (block(8, 0, 2, 3, 10, 16), 12),
+            (block(8, 6, 2, 3, 11, 16), 12),
+        ] {
+            assert_eq!(fits(&b, max), None);
+        }
+        let kodak = |len: usize, w: u16, h: u16, body: usize| {
+            let mut b = b"KodakCommonInfo".to_vec();
+            b.resize(len + body, 1);
+            b[84..88].copy_from_slice(&(len as u32).to_le_bytes());
+            b[88..90].copy_from_slice(&w.to_le_bytes());
+            b[90..92].copy_from_slice(&h.to_le_bytes());
+            b[92..96].copy_from_slice(b"RGGB");
+            b
+        };
+        let fits = |b: &[u8], max| kodak_header(b, max).map(|(body, f, _)| (body.len(), f.0, f.1));
+        assert_eq!(fits(&kodak(100, 4, 3, 12), 12), Some((12, 4, 3)));
+        // Its length is in both words.
+        assert_eq!(fits(&kodak(0x1_0201, 4, 3, 13), 12), Some((13, 4, 3)));
+        assert_eq!(fits(&kodak(100, 4, 3, 12), 11), None);
+        assert_eq!(fits(&kodak(100, 4, 3, 11), 12), None);
+        assert_eq!(fits(&kodak(100, 0, 3, 12), 12), None);
+        assert_eq!(fits(&kodak(100, 1, 9, 8), 12), None);
+    }
+
+    /// Of two layouts that fit equally the first is taken, and rows no further apart than the limit
+    /// are the image's.
+    #[test]
+    fn ties_and_limits_are_the_images() {
+        // Bytes that say nothing: all neutral.
+        let raw = ycbcr(&vec![128; 96 * 96 * 2], 1 << 20).unwrap();
+        assert_eq!((raw.width, raw.height), (64, 144));
+        // Rows of 64 pixels, as many as fit no other width.
+        let made = |levels: &[u8]| -> Vec<u8> {
+            // The first four change half as much, which makes the averages come out whole.
+            let row =
+                |&y: &u8| (0..64).flat_map(move |x| [if x < 4 { 10 + y / 2 } else { y }, 128]);
+            levels.iter().flat_map(row).collect()
+        };
+        // Up and down by 24, a byte in two: 12 on average, the most that is no noise.
+        let zigzag = |step: u8| -> Vec<u8> {
+            let up_down = |i: u8| if i % 16 < 8 { i % 8 } else { 8 - i % 8 };
+            (0..97).map(|i| 20 + step * up_down(i)).collect()
+        };
+        let raw = ycbcr(&made(&zigzag(24)), 1 << 20).unwrap();
+        assert_eq!((raw.width, raw.height), (64, 97));
+        assert!(ycbcr(&made(&zigzag(25)), 1 << 20).is_none());
+        // Eight rows after every sixteen that part four times as far as a byte, and further.
+        let blocks = |step: u8| -> Vec<u8> {
+            let other = move |i: u8| {
+                if i % 24 < 16 {
+                    20
+                } else {
+                    20 + step * (i % 24 - 15)
+                }
+            };
+            (0..97).map(other).collect()
+        };
+        let raw = ycbcr(&made(&blocks(8)), 1 << 20).unwrap();
+        assert_eq!((raw.width, raw.height), (64, 97));
+        let raw = ycbcr(&made(&blocks(9)), 1 << 20).unwrap();
+        assert_eq!((raw.width, raw.height), (64, 64));
+    }
+
+    /// A seam is where the greens part, whatever the reds do.
+    #[test]
+    fn a_seam_is_the_greens() {
+        let (w, h) = (100, 40);
+        let of = |colour: usize| -> Vec<u16> {
+            let mut rgb: Vec<u16> = (0..w * h * 3)
+                .map(|i| 500 + chance(i) as u16 % 40)
+                .collect();
+            for y in 0..h {
+                for x in 80..w {
+                    rgb[(y * w + x) * 3 + colour] += 3000;
+                }
+            }
+            rgb
+        };
+        assert_eq!([0, 1, 2].map(|c| seam(&of(c), w, h)), [w, 80, w]);
+    }
+
+    /// Fields are told by rows all down their upper three quarters, up to twice as near as others.
+    #[test]
+    fn fields_are_told_by_most_of_their_rows() {
+        let shape = |h: usize| (16, h, 32, 16, Packing::Le16);
+        let file = |level: &dyn Fn(usize, usize) -> u16, h: usize| -> Vec<u8> {
+            let rows = (0..2).flat_map(|f| (0..h / 2).map(move |y| level(f, y)));
+            rows.flat_map(|v| le16(&[v; 16])).collect()
+        };
+        // Each row 10 from the one it follows, and `next` from that of a quarter on.
+        let steps = |next: u16| file(&|f, y| 100 + (10 + next) * y as u16 + 10 * f as u16, 8);
+        assert!(fields(&steps(20), shape(8)).is_some());
+        assert!(fields(&steps(19), shape(8)).is_none());
+        let grown = file(&|f, y| 100 + 7 * y as u16 + f as u16, 128);
+        let whole = fields(&grown, shape(128)).unwrap();
+        for (y, row) in whole.chunks(32).enumerate() {
+            let want = 100 + 7 * (y as u16 / 2) + y as u16 % 2;
+            assert_eq!(row, le16(&[want; 16]), "{y}");
+        }
+        // Alike in the first quarter only.
+        let later = |f, y| 100 + 7 * y as u16 + if y < 20 { 0 } else { 900 * f as u16 };
+        assert!(fields(&file(&later, 128), shape(128)).is_none());
+    }
+
+    /// An image goes on where a row parts three times as far as those before, but no further, and
+    /// where the file ends.
+    #[test]
+    fn an_image_ends_past_three_times() {
+        let shape = (16, 80, 32, 16, Packing::Le16);
+        let file = |jump: u16| -> Vec<u8> {
+            let level = |y: u16| 100 + y / 2 * 5 + if y >= 60 { jump } else { 0 };
+            (0..80).flat_map(|y| le16(&[level(y); 16])).collect()
+        };
+        assert_eq!(image_end(&file(10), shape), 80);
+        assert_eq!(image_end(&file(11), shape), 60);
+        assert_eq!(image_end(&file(0)[..32 * 31], shape), 32);
+    }
+
+    /// The score a frame may have at most is one it may have.
+    #[test]
+    fn a_frame_may_score_the_limit() {
+        let samples = lit(64, 48, [100, 60, 60, 30], 9);
+        let (bytes, frame) = (le16(&samples), (64, 48, 128, 16, Packing::Le16));
+        let taken = |most: u64| choose_among(&bytes, vec![frame], most).is_some();
+        let band = |q: usize| camera::rough_score(&samples[8 * q * 64..][..16 * 64], 64, 16);
+        let score: u64 = (1..=3).map(band).sum();
+        assert!(taken(score) && !taken(score - 1));
+    }
+
+    /// A filter shows inside the edges, in the rows and columns its four colours are in.
+    #[test]
+    fn a_filter_shows_inside_the_edges() {
+        let (w, h) = (64, 48);
+        let edge = |i: usize| {
+            let (x, y) = (i % w, i / w);
+            x < w / 8 || x >= w * 7 / 8 || y < h / 8 || y >= h * 7 / 8
+        };
+        let (shown, plain) = (lit(w, h, [100, 60, 60, 30], 9), lit(w, h, [100; 4], 9));
+        let mix = |inner: &[u16], outer: &dyn Fn(usize) -> u16| -> Vec<u16> {
+            let at = |i: usize| if edge(i) { outer(i) } else { inner[i] };
+            (0..w * h).map(at).collect()
+        };
+        for outer in
+            [&|i| shown[i], &|i| plain[i], &|i| chance(i) as u16] as [&dyn Fn(usize) -> u16; 3]
+        {
+            assert!(filtered(&mix(&shown, outer), w, h));
+            assert!(!filtered(&mix(&plain, outer), w, h));
+        }
+        // Bytes of YUV outside them are not looked at.
+        let (w, h) = (128, 48);
+        let shown = lit(w, h, [100, 60, 60, 30], 9);
+        assert!(filtered(&shown, w, h));
+        for outside in
+            [&|_, y| y < 6, &|x, _| x < 16, &|x, _| x >= 118] as [&dyn Fn(usize, usize) -> bool; 3]
+        {
+            let at = |i: usize| match outside(i % w, i / w) {
+                true => (i as u16 & 2) * 9000,
+                false => shown[i],
+            };
+            assert!(filtered(&(0..w * h).map(at).collect::<Vec<_>>(), w, h));
+        }
+        // Two apart six fifths as far as four apart, and a little further.
+        let steps = |step: usize| -> Vec<u16> {
+            let at = |i: usize| match (i / 64 % 2, i % 64) {
+                (0, x) => 100 + (x as u16 & 2) * step as u16,
+                (_, x) => 100 + 5 * x as u16,
+            };
+            (0..64 * 16).map(at).collect()
+        };
+        assert!(filtered(&steps(7), 64, 16));
+        assert!(!filtered(&steps(8), 64, 16));
+        // Of a large image a row in four is looked at, and the one after it.
+        for (row, column, want) in [
+            (2, 0, true),
+            (2, 1, true),
+            (3, 0, true),
+            (3, 1, true),
+            (0, 0, false),
+            (1, 1, false),
+        ] {
+            let level = |i: usize| {
+                let (x, y) = (i % 64, i / 64);
+                let wide = y % 4 == row && x % 2 == column;
+                200 + (y / 4 % 7) as u16 * if wide { 90 } else { 10 }
+            };
+            let data: Vec<u16> = (0..64 * 400).map(level).collect();
+            assert_eq!(filtered(&data, 64, 400), want, "{row} {column}");
+        }
     }
 }

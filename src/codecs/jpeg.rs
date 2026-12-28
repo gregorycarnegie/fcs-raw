@@ -1172,4 +1172,148 @@ pub(crate) mod tests {
         // A tile smaller than declared decodes; the DNG reader then finds it short.
         expect_that!(decode_baseline(&jpeg, 32, 32), ok(anything()));
     }
+    /// Streams of every layout, read a run at a time, into parts, in turn and in pieces, and with
+    /// each byte of their headers changed.
+    #[test]
+    fn streams_are_read_as_they_were() {
+        use crate::pinned::{pinned, sum};
+        let of = |v: &[u16]| sum(v.iter().map(|&v| v.into()));
+        let mut lines = Vec::new();
+        let mut scratch = Scratch::default();
+        let mut streams = Vec::new();
+        for predictor in [1, 4, 7] {
+            for (width, rows, comps) in [(7, 5, 3), (9, 33, 1), (4, 64, 2), (5, 65, 4), (3, 1, 1)] {
+                for restart in [0, 2] {
+                    let samples = pseudo_random(width * rows * comps, 4095);
+                    let name = format!("{predictor}-{width}x{rows}x{comps}-{restart}");
+                    let coded =
+                        encode_restarting(&samples, width, comps, 12, predictor, restart, false);
+                    streams.push((name, samples, coded));
+                }
+            }
+        }
+        // Long enough that it is decoded on every core: a little past the most, and not.
+        for width in [700, 760] {
+            let samples = pseudo_random(width * 501, 0x3FFF);
+            let coded = encode(&samples, width, 1, 14, 1);
+            streams.push((format!("long-{width}"), samples, coded));
+        }
+        let luma = pseudo_random(6 * 5 * 4, 32767);
+        let sampled = encode_sampled(&luma, 5, 4, 15, Luma::Canon);
+        streams.push(("sampled".into(), luma, sampled));
+        for (name, samples, coded) in &streams {
+            let n = samples.len();
+            // The low bits left out: shifted back in.
+            let mut shifted = coded.clone();
+            let scan = at(&shifted, 0xDA);
+            let len = usize::from(shifted[scan + 3]);
+            shifted[scan + 1 + len] = 2;
+            for (kind, coded) in [("whole", coded), ("shifted", &shifted)] {
+                let mut put = Vec::new();
+                let mut all = vec![0; n];
+                let read = lossless_runs(coded, n..=n, false, &mut scratch, |at, run| {
+                    put.push((at, run.len()));
+                    all[at..][..run.len()].copy_from_slice(run);
+                });
+                if kind == "whole" {
+                    assert!(all == *samples, "{name}");
+                }
+                put.dedup_by_key(|p| p.1);
+                lines.push(format!("{name} {kind} {read:?} {put:?} {}", of(&all)));
+            }
+            // Into places that are not the rows'.
+            for (k, part) in [n, n / 3 + 1].into_iter().enumerate() {
+                let mut out = vec![0; n];
+                let read = lossless_into(coded, n, out.chunks_mut(part)).is_some();
+                assert!(!read || out == *samples, "{name}");
+                lines.push(format!("{name} parts{k} {read}"));
+            }
+            let scan = Scan::read(coded, n..=n, &mut Vec::new()).unwrap();
+            if scan.luma == 1 && scan.interval == 0 && n < 9999 {
+                let (tables, stride, mut out) = (scan.tables(), scan.stride, vec![0; n]);
+                let (p, initial) = (scan.predictor, scan.initial);
+                decode_in_turn(scan.entropy, &tables, &mut out, stride, p, initial, false).unwrap();
+                assert!(out == *samples, "{name}");
+            }
+        }
+        // Tables are kept from stream to stream, but not all of them.
+        assert_eq!(scratch.tables.len(), 1);
+        for k in 0..6 {
+            let mut spec = vec![0, 0, 0, 0, 17];
+            spec.extend([0; 11]);
+            spec.extend((0..17).map(|v| (v + k) % 17));
+            assert!(table(&mut scratch.tables, &spec).is_some());
+        }
+        assert_eq!(scratch.tables.len(), 4);
+        for (name, samples, coded) in &streams {
+            if samples.len() > 130 {
+                continue;
+            }
+            let n = samples.len();
+            let mut told = String::new();
+            for i in 0..at(coded, 0xDA) + 14 {
+                for v in [0, 1, 2, 0x11, 0x22, 0xC0, 0xFF] {
+                    let mut coded = coded.clone();
+                    coded[i] = v;
+                    let read = match decode_lossless(&coded, 1..=2 * n, false) {
+                        Ok(v) => of(&v),
+                        Err(e) => sum(e.to_string().bytes().map(u32::from)),
+                    };
+                    let frame = format!("{:?}", lossless_frame(&coded));
+                    told += &sum((read + &frame).bytes().map(u32::from))[..2];
+                }
+            }
+            lines.push(format!("{name} changed {told}"));
+        }
+        pinned("lossless", &lines, |_| 0.0);
+    }
+
+    /// Each luma sample takes the first component's table, and each chroma its own.
+    #[test]
+    fn samples_take_their_components_tables() {
+        for (luma, want) in [(2, &[0, 0, 1, 2][..]), (4, &[0, 0, 0, 0, 1, 2])] {
+            let n = luma + 2;
+            let mcus = vec![100; 8 * n];
+            let one = encode_sampled(&mcus, 4, luma, 12, Luma::Canon);
+            // The table under other numbers, no two the same.
+            let mut file = one[..2].to_vec();
+            for id in 0..3u8 {
+                let mut table = one[2..2 + 2 + 19 + 17].to_vec();
+                table[4] = id;
+                let last = table.len() - 1;
+                table[last] -= id;
+                file.extend(table);
+            }
+            let rest = &one[2 + 2 + 19 + 17..];
+            assert_eq!(rest[..2], [0xFF, 0xC3]);
+            let scan = rest.windows(2).position(|m| m == [0xFF, 0xDA]).unwrap();
+            let from = file.len() + scan;
+            file.extend(rest);
+            (file[from + 6], file[from + 8], file[from + 10]) = (0x00, 0x10, 0x20);
+            let read = Scan::read(&file, 0..=1 << 20, &mut Vec::new()).unwrap();
+            assert_eq!(read.ids, want);
+        }
+    }
+
+    /// A stream may claim eight samples for each of its bytes, and no more.
+    #[test]
+    fn samples_cost_a_bit_at_least() {
+        let small = encode(&[7; 8], 8, 1, 12, 1);
+        let frame = small.windows(2).position(|m| m == [0xFF, 0xC3]).unwrap();
+        let claimed = |rows: u16, long: usize| {
+            let mut file = small.clone();
+            file[frame + 5..][..2].copy_from_slice(&rows.to_be_bytes());
+            file.resize(long, 0);
+            let told = decode_lossless(&file, 0..=1 << 20, false).err();
+            told.is_some_and(|e| e.to_string().contains("claims"))
+        };
+        assert!(claimed(300, 299) && !claimed(300, 300));
+        // None at all are not worth a part of their own.
+        let mut none = small.clone();
+        none[frame + 5..][..2].fill(0);
+        assert!(lossless_into(&none, 0, std::iter::empty()).is_none());
+        let mut row = [0; 8];
+        assert!(lossless_into(&small, 8, std::iter::once(&mut row[..])).is_some());
+        assert_eq!(row, [7; 8]);
+    }
 }

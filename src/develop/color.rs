@@ -1110,4 +1110,45 @@ mod tests {
             prop_assert!(at(t) > at(t + 0.01));
         }
     }
+
+    /// What is right at a limit is on the side its rule says.
+    #[test]
+    fn limits_fall_on_their_side() {
+        let scaled = |v: f32| [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, v]];
+        assert!(inverse(&scaled(1e-12)).is_none());
+        assert!(inverse(&scaled(1.1e-12)).is_some());
+        assert_eq!(xyz_to_xy([1.0, 0.0, 1.0]), None);
+        assert_eq!(xyz_to_xy([-1.0, 1.0, 0.0]), None);
+        // A row that adds up to 1e-6 is left as it is, and one a step greater made to add up to 1.
+        let row = |x: f32| [[x, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let sum = |x: f32| mul(&row(x), &XYZ_FROM_SRGB)[0].iter().sum::<f32>();
+        let first = (1e-6f32 / sum(1.0)).to_bits() - 50;
+        let mut at = (first..first + 100).map(f32::from_bits);
+        let x = at.rfind(|&x| sum(x) == 1e-6).unwrap();
+        let red = |x: f32| srgb_from_camera(Some(&row(x)))[0][0];
+        assert!(red(x) > 1e3 * red(f32::from_bits(x.to_bits() + 1)), "{x:e}");
+    }
+
+    /// A map of one value takes the scale of light, whatever its encoding, and the last hue before
+    /// red is within it.
+    #[test]
+    fn maps_of_one_value_scale_light() {
+        let map = |hues: usize, srgb_value: bool| HueSatMap {
+            divisions: [hues, 2, 1],
+            srgb_value,
+            entries: vec![[0.0, 1.0, 0.5]; hues * 2],
+        };
+        for srgb in [false, true] {
+            let got = map(1, srgb).apply([0.8, 0.4, 0.2]);
+            for (got, want) in got.into_iter().zip([0.4, 0.2, 0.1]) {
+                assert!((got - want).abs() < 1e-6, "{srgb} {got}");
+            }
+            for hues in 1..200 {
+                for step in 1..40 {
+                    let got = map(hues, srgb).apply([1.0, 0.0, 2f32.powi(-step)]);
+                    assert!((got[0] - 0.5).abs() < 1e-5, "{hues} {step}");
+                }
+            }
+        }
+    }
 }

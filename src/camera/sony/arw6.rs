@@ -1353,4 +1353,115 @@ mod tests {
             }
         }
     }
+
+    /// Each thing a tile may not be is refused though all else is right.
+    #[test]
+    fn every_fault_of_a_tile_is_refused_alone() {
+        let table = |tiles: &[[u32; 4]], width, height| {
+            let mut strip = [(tiles.len() as u32).to_le_bytes(), [0; 4]].concat();
+            for (i, tile) in tiles.iter().enumerate() {
+                strip.extend((8 + 24 * tiles.len() as u64 + i as u64).to_le_bytes());
+                strip.extend(tile.iter().flat_map(|v| v.to_le_bytes()));
+            }
+            strip.extend([0; 16]);
+            parse_tile_table(&strip, width, height)
+        };
+        let good = [0, 0, 16, 4];
+        assert_eq!(table(&[good], 16, 4).unwrap().len(), 1);
+        for (place, value) in [
+            (2, 0),
+            (3, 0),
+            (0, 3),
+            (1, 3),
+            (2, 17),
+            (3, 5),
+            (2, 18),
+            (2, 8),
+        ] {
+            let mut tile = good;
+            tile[place] = value;
+            let told = table(&[tile], 100, 100).unwrap_err();
+            assert!(matches!(told, Error::Unsupported(_)), "{place} {value}");
+        }
+        // Side by side in any order, but not over one another.
+        for (other, w, h, apart) in [
+            ([16, 0, 16, 4], 32, 4, true),
+            ([0, 4, 16, 4], 16, 8, true),
+            ([14, 0, 16, 4], 32, 4, false),
+            ([0, 2, 16, 4], 16, 8, false),
+        ] {
+            assert_eq!(table(&[good, other], w, h).is_ok(), apart, "{other:?}");
+            assert_eq!(table(&[other, good], w, h).is_ok(), apart, "{other:?}");
+        }
+        // Every bit of the picture's header that is read.
+        let (tile, _) = one_tile(64, 48, 0, Qis::REAL);
+        for bit in (64..96).chain(102..108).chain(112..128) {
+            let mut tile = tile.clone();
+            tile[bit / 8] ^= 0x80 >> (bit % 8);
+            assert!(parse_tile_header(&tile, 64, 48).is_err(), "{bit}");
+        }
+        // Sizes its planes cannot have.
+        let sized = |w: usize, h: usize| {
+            let mut tile = tile.clone();
+            tile[8..10].copy_from_slice(&(w as u16).to_be_bytes());
+            tile[10..12].copy_from_slice(&(h as u16 / 2).to_be_bytes());
+            let told = decode_tile_planes(&tile, w, h).err().map(|e| e.to_string());
+            told.is_some_and(|told| told.contains("geometry"))
+        };
+        for (w, h, refused) in [
+            (64, 48, false),
+            (64, 0, true),
+            (65, 48, true),
+            (72, 48, true),
+        ] {
+            assert_eq!(sized(w, h), refused, "{w}x{h}");
+        }
+    }
+
+    /// A stream may end with the tile, and its index with its last entry.
+    #[test]
+    fn streams_may_end_with_their_tile() {
+        let of = |index_words, data_words| StreamRef {
+            group: 0,
+            comp: 0,
+            word: 0,
+            size_words: 0,
+            index_words,
+            data_words,
+        };
+        // An index of 5 words is of 16 entries.
+        let tile = [0; 16 * 8];
+        assert_eq!(stream_halves(&tile, &of(5, 2), 16).unwrap().len(), 32);
+        assert!(stream_halves(&tile, &of(5, 2), 17).is_err());
+        assert!(stream_halves(&tile, &of(5, 3), 16).is_err());
+    }
+
+    /// Planes of a size apart from the others' are refused, whichever it is.
+    #[test]
+    fn planes_of_other_sizes_are_refused() {
+        let planes = || TilePlanes {
+            m: Plane::zeros(8, 4),
+            c1: Plane::zeros(8, 4),
+            c2: Plane::zeros(8, 4),
+            res: Plane::zeros(8, 4),
+        };
+        assert!(colour(&planes()).is_ok());
+        for plane in 0..4 {
+            for fault in 0..3 {
+                let mut p = planes();
+                let q = match plane {
+                    0 => &mut p.m,
+                    1 => &mut p.c1,
+                    2 => &mut p.c2,
+                    _ => &mut p.res,
+                };
+                match fault {
+                    0 => q.width = 7,
+                    1 => q.height = 3,
+                    _ => q.data.truncate(31),
+                }
+                assert!(colour(&p).is_err(), "{plane} {fault}");
+            }
+        }
+    }
 }

@@ -721,4 +721,36 @@ pub(crate) mod tests {
         let err = decode(&w.bytes(), SIDE, SIDE, true).err().unwrap();
         expect_that!(err.to_string(), contains_substring("component transforms"));
     }
+
+    /// Both sides are even and hold three levels, and of a level's size the stream says more.
+    #[gtest]
+    fn a_stream_is_held_to_its_sizes() {
+        let of = |w: usize, h: usize| Stream {
+            width: w,
+            height: h,
+            channels: CHANNELS,
+            format: RAW_FORMAT,
+            pattern: (2, 2),
+            components: 1,
+            later: Some(Vec::new()),
+            ..Stream::default()
+        };
+        let fits = |w, h| of(w, h).prepare(w, h).is_ok();
+        expect_that!(fits(48, 48), eq(true));
+        for (w, h) in [(47, 48), (48, 47), (48, 16), (16, 48)] {
+            expect_that!(fits(w, h), eq(false), "{w}x{h}");
+        }
+        let mut stream = of(48, 48);
+        let mut told = |tag: u16, value: usize| {
+            let bits = &mut Bits::new(&[0; 64]);
+            let done = stream.segment(tag as i16, value as u16, bits, 48, 48);
+            done.is_ok()
+        };
+        expect_that!(told(SUBBAND_COUNT, SUBBANDS), eq(true));
+        expect_that!(told(SUBBAND_COUNT, SUBBANDS + 1), eq(false));
+        expect_that!(told(LARGE_CODEBLOCK, 16), eq(true));
+        expect_that!(told(LARGE_CODEBLOCK, 17), eq(false));
+        // 65,536 words.
+        expect_that!(told(LARGE_CODEBLOCK | 1, 0), eq(false));
+    }
 }

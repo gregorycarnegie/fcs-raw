@@ -479,4 +479,31 @@ pub(super) mod tests {
             expect_that!(value(12), some(eq(b"IPTC:01000000:::")));
         }
     }
+
+    /// Only the envelope's own mark leaves other texts as they are; a cut never halves a letter.
+    #[gtest]
+    fn a_change_turns_unmarked_texts_into_utf_8() {
+        for (mark, marked) in [
+            (record(1, 90, UTF8), true),
+            (record(1, 90, b"\x1B%/"), false),
+            (record(1, 91, UTF8), false),
+            (record(2, 90, UTF8), false),
+        ] {
+            let old = [mark.clone(), record(2, 4, b"\xE9")];
+            let mut e = editorial(&old);
+            e.set(Field::Title, "x");
+            let new = read(&updated(&old, &e));
+            let text = if marked {
+                &b"\xE9"[..]
+            } else {
+                "é".as_bytes()
+            };
+            expect_that!(new, contains(eq(&record(2, 4, text))), "{mark:?}");
+        }
+        let mut e = Editorial::default();
+        e.set(Field::Caption, "道".repeat(1000));
+        let new = read(&updated(&[], &e));
+        let text = "道".repeat(666);
+        expect_that!(new, contains(eq(&record(2, 120, text.as_bytes()))));
+    }
 }

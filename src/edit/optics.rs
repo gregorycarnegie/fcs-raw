@@ -717,4 +717,94 @@ mod tests {
         expect_that!(close(100.0, 4.0), eq(-20.0));
         expect_that!(close(1.5, 16.0), eq(-30.0));
     }
+
+    /// Of several focal lengths, the nearest on either side.
+    #[gtest]
+    fn numbers_come_from_the_nearest_focal_lengths() {
+        let points = [(20, 0.05), (28, 0.01), (42, 0.03), (70, 0.06), (24, 0.04)];
+        let points = points
+            .map(|(focal, k)| format!(r#"<distortion model="poly3" focal="{focal}" k1="{k}"/>"#));
+        let file = format!(
+            "<lensdatabase><lens><model>Z</model><cropfactor>1.5</cropfactor>\
+             <calibration>{}</calibration></lens></lensdatabase>",
+            points.concat()
+        );
+        let p = LensProfile::from_lensfun(&file, "Z", SHOT, (300, 200)).unwrap();
+        // Halfway from 28 to 42; in the middle a poly3's scale is 1 - k1.
+        expect_that!(p.distortion.unwrap()[1][0], near(0.98, 1e-6));
+    }
+
+    /// A sensor a twentieth smaller is still as good, whatever others are as near.
+    #[gtest]
+    fn a_sensor_a_twentieth_smaller_is_none() {
+        let entry = |crop: &str, k: &str| {
+            format!(
+                r#"<lens><model>Z</model><cropfactor>{crop}</cropfactor><calibration>
+                <distortion model="poly3" focal="35" k1="{k}"/></calibration></lens>"#
+            )
+        };
+        let entries = [entry("1.05", "0.1"), entry("0.9", "0.2")].concat();
+        let file = format!("<lensdatabase>{entries}</lensdatabase>");
+        let full = Shooting {
+            crop_factor: 1.0,
+            ..SHOT
+        };
+        let p = LensProfile::from_lensfun(&file, "Z", full, (300, 200)).unwrap();
+        expect_that!(p.distortion.unwrap()[1][0], near(0.9, 1e-6));
+    }
+
+    /// Apertures are told apart by the stop in both kinds of file.
+    #[gtest]
+    fn the_nearest_aperture_is_taken() {
+        let shot = Shooting {
+            aperture: 8.0,
+            ..SHOT
+        };
+        let points = [(4, "-0.1"), (5, "-0.2"), (8, "-0.3"), (16, "-0.4")];
+        let points = points.map(|(aperture, k)| {
+            format!(
+                r#"<vignetting model="pa" focal="35" aperture="{aperture}" distance="10" k1="{k}"/>"#
+            )
+        });
+        let file = format!(
+            "<lensdatabase><lens><model>Z</model><cropfactor>1.5</cropfactor>\
+             <calibration>{}</calibration></lens></lensdatabase>",
+            points.concat()
+        );
+        let p = LensProfile::from_lensfun(&file, "Z", shot, (300, 200)).unwrap();
+        expect_that!(p.vignetting.unwrap()[STEPS], near(0.7, 1e-5));
+        // In an LCP by APEX: f/8 is 6 stops from f/1.
+        let item = |stops: u32, by: f32| {
+            format!(
+                r#"<li FocalLength="35" ApertureValue="{stops}" FocusDistance="10">
+                <PerspectiveModel FocalLengthX="1" ChromaticGreenModel="">
+                <VignetteModel VignetteModelParam1="{by}"/></PerspectiveModel></li>"#
+            )
+        };
+        let items = [item(4, -0.1), item(5, -0.2), item(6, -0.3), item(7, -0.4)].concat();
+        let file = format!("<x><CameraProfiles><Seq>{items}</Seq></CameraProfiles></x>");
+        let p = LensProfile::from_lcp(&file, shot, (300, 200)).unwrap();
+        let r2 = (300f32.hypot(200.0) / 2.0 / 300.0).powi(2);
+        expect_that!(p.vignetting.unwrap()[STEPS], near(1.0 - 0.3 * r2, 1e-5));
+    }
+
+    /// A length of nothing is none: neither the bend nor the light is then known.
+    #[gtest]
+    fn a_model_without_a_length_is_left_out() {
+        let of = |main: &str, light: &str| {
+            let file = format!(
+                r#"<x><CameraProfiles><Seq><li FocalLength="35" ApertureValue="4">
+                <PerspectiveModel {main} RadialDistortParam1="-0.1">
+                <VignetteModel {light} VignetteModelParam1="-0.5"/></PerspectiveModel></li>
+                </Seq></CameraProfiles></x>"#
+            );
+            LensProfile::from_lcp(&file, SHOT, (300, 200))
+                .map(|p| (p.distortion.is_some(), p.vignetting.is_some()))
+        };
+        let (none, one) = (r#"FocalLengthX="0""#, r#"FocalLengthX="1""#);
+        expect_that!(of(one, ""), ok(eq(&(true, true))));
+        expect_that!(of(none, one), ok(eq(&(false, true))));
+        expect_that!(of(one, none), ok(eq(&(true, false))));
+        expect_that!(of(none, none), ok(eq(&(false, false))));
+    }
 }

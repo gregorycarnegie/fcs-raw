@@ -1360,3 +1360,125 @@ fn sharpening_steepens_edges_more_than_noise() {
     let (soft, sharp) = (measure(&none, small, 1.0), measure(&output, small, 1.0));
     expect_that!(sharp[0], gt(1.25 * soft[0]));
 }
+
+#[gtest]
+fn a_size_is_told_without_rendering() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 60, 40, scene);
+    let editor = Editor::new(&raw);
+    let mut params = DevelopParams::default();
+    expect_that!(editor.size(&params, None), ok(eq((60, 40))));
+    expect_that!(editor.size(&params, Some(30)), ok(eq((30, 20))));
+    params.frame.orientation = Some(6);
+    expect_that!(editor.size(&params, None), ok(eq((40, 60))));
+    params.exposure = f32::NAN;
+    expect_that!(editor.size(&params, None), err(anything()));
+}
+
+/// The oldest go first, and only as many as have to.
+#[gtest]
+fn what_is_kept_fits_its_limit() {
+    let raw = sensor(None, 2, 2, scene);
+    let mut editor = Editor::new(&raw);
+    let block = |n: usize| Arc::new(Block::new(0..n, 0..1));
+    let kept = |editor: &Editor<&Raw>| {
+        let kept: Vec<String> = editor.kept().iter().map(|(k, _)| k.clone()).collect();
+        kept.join("")
+    };
+    editor.set_cache_limit(60 * 12);
+    for (name, n) in [("a", 20), ("b", 20), ("c", 20)] {
+        editor.keep(name, &block(n));
+    }
+    expect_that!(kept(&editor), eq("abc"));
+    editor.keep("d", &block(41));
+    expect_that!(kept(&editor), eq("d"));
+    expect_that!(editor.cached(), eq(41 * 12));
+
+    // The sensor's picture, only with room beside it for a preview.
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 40, 30, scene);
+    let bytes = 40 * 30 * 12;
+    let params = DevelopParams::default();
+    for (limit, kept) in [(bytes, 0), (bytes / 3 * 4 - 4, 0), (bytes / 3 * 4, 1)] {
+        let mut editor = Editor::new(&raw);
+        editor.set_cache_limit(limit);
+        let (control, plan) = (quiet(), editor.plan(&params, &View::full()));
+        let progress = Progress {
+            control: &control,
+            latest: &editor.latest,
+            done: Mutex::new(0.0),
+        };
+        let made = editor.camera(&plan, 0..40, 0..30, &progress, 1.0).unwrap();
+        expect_that!((made.w, made.h), eq((40, 30)));
+        expect_that!(editor.kept().len(), eq(kept), "{limit}");
+    }
+    // And a render's own, only where it and what sharpening looks at past it take half.
+    let mut params = DevelopParams::default();
+    params.detail.output = Sharpen {
+        amount: 0.5,
+        radius: 1.5,
+    };
+    let (editor, reach) = (
+        Editor::new(&raw),
+        detail::output_reach(params.detail.output),
+    );
+    let place = editor.plan(&params, &View::full()).place;
+    let half = 40 * (30 + 2 * reach) * 12;
+    for (limit, kept) in [(2 * half - 2, false), (2 * half, true)] {
+        let mut editor = Editor::new(&raw);
+        editor.set_cache_limit(limit);
+        editor.render(&params, &View::full(), &quiet()).unwrap();
+        let found = editor.kept().iter().any(|(k, _)| *k == place);
+        expect_that!(found, eq(kept), "{limit}");
+    }
+}
+
+/// What surrounds a place is worked out again only where it was from other samples.
+#[gtest]
+fn a_guide_is_kept_for_its_samples() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 40, 30, scene);
+    let editor = Editor::new(&raw);
+    let of = |hot_pixels| {
+        editor.guide(&SensorParams {
+            hot_pixels,
+            ..SensorParams::default()
+        })
+    };
+    let (first, again) = (of(true), of(true));
+    expect_true!(Arc::ptr_eq(&first, &again));
+    let other = of(false);
+    expect_false!(Arc::ptr_eq(&first, &other));
+    expect_true!(Arc::ptr_eq(&other, &of(false)));
+}
+
+/// However small a picture is asked for, at least two of its pixels are left each way.
+#[gtest]
+fn pixels_are_joined_up_to_half_the_picture() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 80, 60, scene);
+    let (editor, params) = (Editor::new(&raw), DevelopParams::default());
+    let bin = |longest| editor.plan(&params, &View::fit(longest)).bin;
+    expect_that!([80, 40, 20, 1].map(bin), eq([1, 2, 4, 30]));
+}
+
+/// The scene's light is nobody's taste, sharpened or not.
+#[gtest]
+fn linear_light_is_not_sharpened_for_display() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 40, 30, scene);
+    let editor = Editor::new(&raw);
+    let mut params = DevelopParams::default();
+    let light = |params: &DevelopParams| editor.render_linear(params, &View::full(), &quiet());
+    let plain = light(&params).unwrap();
+    params.detail.output.amount = 0.8;
+    expect_that!(light(&params), ok(eq(&plain)));
+}
+
+#[gtest]
+fn an_empty_crop_is_no_picture() {
+    for (w, h) in [(0, 30), (40, 0)] {
+        let mut raw = sensor(Some(Cfa::bayer(RGGB)), 40, 30, scene);
+        raw.crop = (0, 0, w, h);
+        let made = Editor::new(&raw).render(&DevelopParams::default(), &View::full(), &quiet());
+        expect_that!(
+            made.unwrap_err().to_string(),
+            contains_substring("empty crop")
+        );
+    }
+}

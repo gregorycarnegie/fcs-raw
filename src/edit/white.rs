@@ -439,4 +439,10 @@ mod tests {
             expect_that!(error, contains_substring("more than one"), "{cell}");
         }
     }
+
+    /// Columns so few that each cell has one: half of them without a colour.
+    #[gtest]
+    fn a_cell_without_a_colour_strays_from_nothing() {
+        expect_that!(grey_card(&card(cast), (0, 0, 4, 16)), ok(anything()));
+    }
 }

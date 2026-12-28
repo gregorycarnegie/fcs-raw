@@ -356,7 +356,7 @@ fn noise(tiff: &Tiff, directories: &[&Ifd], cfa: Option<Cfa>) -> Result<Option<[
             [a, b, c, d] => cfa.map(|cfa| {
                 let mut out = [[0.0; 2]; 3];
                 for (i, pair) in [a, b, c, d].into_iter().enumerate() {
-                    out[usize::from(cfa.at(i / 2, i % 2))] = pair;
+                    out[usize::from(cfa.at(i / 2, i))] = pair;
                 }
                 out
             }),

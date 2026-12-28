@@ -136,6 +136,7 @@ mod tests {
 
     #[rstest]
     #[case::nikon(&[1, 4, 5, 3], 2)]
+    #[case::four_across(&[1, 4, 5, 3, 5, 3, 1, 4], 4)]
     #[case::canon(&[5, 3, 4, 1, 3, 5, 1, 4, 5, 3, 1, 4, 3, 5, 4, 1], 2)]
     fn a_flat_colour_comes_back_as_itself(#[case] pattern: &[u8], #[case] width: usize) {
         let (w, h) = (6, 10);
@@ -164,8 +165,22 @@ mod tests {
         let image = || mosaic(4, 4, &[1, 4, 5, 3], 2, [1.0; 3], 0.0);
         expect_true!(developed(image(), &[0, 1, 1, 2], 2).is_none());
         expect_true!(developed(image(), &[1, 4, 5], 2).is_none());
+        expect_true!(developed(image(), &[], 2).is_none());
         // One row of all four: three across miss one.
         expect_true!(developed(image(), &[1, 4, 5, 3], 4).is_none());
         expect_true!(developed(image(), &[1, 4, 5, 3], 0).is_none());
+    }
+
+    /// Rows that each start one colour on: a corner sees three of them, and takes the fourth to
+    /// be as bright as those are.
+    #[gtest]
+    fn a_corner_that_misses_a_colour_takes_the_mean() {
+        let pattern = [1, 4, 5, 3, 4, 5, 3, 1, 5, 3, 1, 4, 3, 1, 4, 5];
+        let image = mosaic(4, 4, &pattern, 4, [70.0, 300.0, 130.0], 0.0);
+        let out = developed(image, &pattern, 4).unwrap();
+        // Green 300, magenta 200 twice and yellow 370, so cyan 290.
+        expect_that!(out.data[..3], eq([386, 516, 306]));
+        // One across from it sees all.
+        expect_that!(out.data[3..6], eq([326, 556, 386]));
     }
 }

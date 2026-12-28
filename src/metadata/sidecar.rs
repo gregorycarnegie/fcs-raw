@@ -258,6 +258,8 @@ mod tests {
         // No system has a file of this name, which is not the same as having none.
         expect_that!(contents(Path::new("a\0b")), err(pat!(Error::Io(_))));
         let file = fs::File::create(&path).unwrap();
+        file.set_len(MAX_SIZE).unwrap();
+        expect_that!(contents(&path).is_ok(), eq(true));
         file.set_len(MAX_SIZE + 1).unwrap();
         expect_that!(contents(&path), err(pat!(Error::TooLarge(_))));
     }

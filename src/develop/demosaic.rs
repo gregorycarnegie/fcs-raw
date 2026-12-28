@@ -940,4 +940,36 @@ mod tests {
             }
         }
     }
+
+    /// Colours too rare to be near every pixel leave no holes.
+    #[test]
+    fn rare_colours_leave_no_holes() {
+        let mut colours = [0; 36];
+        (colours[7], colours[8]) = (1, 2);
+        let cfa = Cfa::new(6, 6, &colours).unwrap();
+        let (w, h) = (41, 37);
+        let out = by_difference(&vec![0.25; w * h], w, h, &cfa);
+        assert!(
+            out.iter().all(|&v| (v - 0.25).abs() < 1e-6 || v == 0.0),
+            "{out:?}"
+        );
+        assert!(out.iter().any(|&v| v != 0.0));
+    }
+
+    /// Rows held are of the columns they were made for.
+    #[gtest]
+    fn rows_are_made_again_for_other_columns() {
+        let mut lines = Lines(std::array::from_fn(|_| Window::new(3, 4)));
+        for made in [true, false] {
+            for window in &mut lines.0 {
+                let mut again = false;
+                window.need(5, |_| again = true);
+                expect_that!(again, eq(made));
+            }
+        }
+        lines.reset();
+        let mut again = false;
+        lines.0[2].need(5, |_| again = true);
+        expect_that!(again, eq(true));
+    }
 }
