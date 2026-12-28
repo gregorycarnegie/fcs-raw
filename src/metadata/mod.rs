@@ -23,6 +23,10 @@ mod containers;
 mod editorial;
 #[cfg(feature = "metadata")]
 mod iptc;
+#[cfg(feature = "metadata")]
+mod iptc_places;
+#[cfg(feature = "metadata")]
+mod jpeg_parts;
 mod maker;
 #[cfg(feature = "metadata")]
 mod photo;
@@ -33,6 +37,8 @@ mod photo_tests;
 mod recipe;
 #[cfg(feature = "metadata")]
 mod sidecar;
+#[cfg(feature = "metadata")]
+mod spans;
 mod tags;
 #[cfg(test)]
 #[cfg(feature = "metadata")]

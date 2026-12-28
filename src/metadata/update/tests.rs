@@ -5,7 +5,7 @@ use crate::dng::tests::{Field as Entry, cfa_dng};
 use crate::metadata::iptc::tests::record;
 use crate::metadata::tests::{directory, holds, jpeg, text, with_segment};
 use crate::metadata::xmp::ArrayKind;
-use crate::metadata::{Tag, tags::Value};
+use crate::metadata::{Tag, iptc_places, tags::Value};
 use crate::tiff::tags::EXIF_IFD;
 use googletest::prelude::*;
 use rstest::rstest;
@@ -32,6 +32,32 @@ fn value(file: &[u8], id: u32) -> Option<Value> {
 
 fn words(text: &str) -> Vec<u8> {
     text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+/// Of a picture inside a file the orientation stays, but no serial number; and EXIF in a segment
+/// that is not EXIF's goes whole.
+#[gtest]
+fn a_picture_inside_keeps_its_orientation() {
+    let exif = small(&[Entry(0x0112, 3, vec![6]), text(0xA431, "S1234567")]);
+    let body = [jpeg_file::EXIF, &exif].concat();
+    let segment = jpeg_file::tests::segment;
+    let end = b"\xFF\xDA\0\x02\x09\xFF\xD9";
+    let file = [
+        &[0xFF, 0xD8][..],
+        &segment(APP1, &body),
+        &segment(0xE5, &body),
+        end,
+    ]
+    .concat();
+    let clean = redact_inside(&file, Redact::ALL).unwrap();
+    expect_that!(clean.len(), eq(file.len()));
+    expect_that!(
+        value(&clean[12..12 + exif.len()], 0x0112),
+        some(eq(&Value::Short(vec![6])))
+    );
+    expect_false!(holds(&clean, "S1234567"));
+    let other = 6 + body.len() + 4;
+    expect_that!(&clean[other..other + body.len()], each(eq(&0)));
 }
 
 /// A TIFF being changed is asked where there is room, and what else is there.
@@ -110,7 +136,8 @@ fn a_patch_knows_what_it_added() {
     expect_true!(patch.is_alone(&(at + 5..at + 6)));
     patch.used.push(at + 4..at + 5);
     expect_false!(patch.is_alone(&(at..at + 5)));
-    expect_true!(patch.is_alone(&(at..at + 4)));
+    // The rest of it is another's.
+    expect_false!(patch.is_alone(&(at..at + 4)));
     patch.clear(at..at + 5);
     expect_that!(&patch.bytes[at..at + 5], eq(b"abcde"));
     patch.used.pop();
@@ -289,7 +316,7 @@ fn redacted_records_and_blocks() {
     expect_false!(holds(&new, "hh"));
     expect_true!(new.starts_with(other));
     let new = blocks(&both, &vec![], CAMERA);
-    expect_that!(iptc::blocks(&new), len(eq(1)));
+    expect_that!(iptc_places::blocks(&new), len(eq(1)));
     expect_true!(new.starts_with(b"8BIM\x04\x04"));
     expect_that!(blocks(other, &vec![], CAMERA), len(eq(0)));
 }

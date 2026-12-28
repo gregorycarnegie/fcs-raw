@@ -92,3 +92,41 @@ theorem row_bytes_spec (cols bits : Usize) :
     step*
 
 #print axioms row_bytes_spec
+
+/-- The orientation that undoes `o`: turning left undoes turning right, and all others undo
+    themselves. The numbers are written as Aeneas writes those of a match. -/
+def undoes (o back : U16) : Prop :=
+  (o = ⟨6#16⟩ ∧ back = ⟨8#16⟩) ∨ (o = ⟨8#16⟩ ∧ back = ⟨6#16⟩) ∨
+  (o ≠ ⟨6#16⟩ ∧ o ≠ ⟨8#16⟩ ∧ back = o)
+
+/-- Every pixel of the upright picture comes from one inside the stored picture, whose own place
+    in the upright one is that pixel's: so each stored pixel is used, and once. The sizes are
+    those of a picture in memory. -/
+theorem upright_source_spec (width height x y : Usize) (o back : U16) (w h : Usize)
+    (hback : undoes o back)
+    (hsize : geometry.upright_size width height o = ok (w, h))
+    (hx : x.val < w.val) (hy : y.val < h.val) :
+    geometry.upright_source width height o x y ⦃ result =>
+      match result with
+      | (sx, sy) =>
+        sx.val < width.val ∧ sy.val < height.val ∧
+        geometry.upright_size w h back = ok (width, height) ∧
+        geometry.upright_source w h back sx sy ⦃ r => r = (x, y) ⦄ ⦄ := by
+  unfold geometry.upright_size at hsize
+  conv => arg 1; unfold geometry.upright_source
+  rcases hback with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨h6, h8, rfl⟩
+  all_goals split at hsize
+  all_goals try contradiction
+  all_goals simp only [ok.injEq, Prod.mk.injEq] at hsize
+  all_goals obtain ⟨rfl, rfl⟩ := hsize
+  all_goals split
+  all_goals try contradiction
+  all_goals step*
+  all_goals refine ⟨by scalar_tac, by scalar_tac, ?_, ?_⟩
+  all_goals first | unfold geometry.upright_size | unfold geometry.upright_source
+  all_goals split
+  all_goals try first | contradiction | rfl
+  all_goals step*
+  all_goals exact ⟨by scalar_tac, by scalar_tac⟩
+
+#print axioms upright_source_spec
