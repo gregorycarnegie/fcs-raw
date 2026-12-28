@@ -36,6 +36,7 @@
 pub(crate) use crate::camera::fuji::raf_lines::XTRANS;
 use crate::camera::fuji::raf_lines::{BLOCK, Groups, place};
 use crate::{Error, Result};
+use rayon::prelude::*;
 
 fn corrupt(why: &str) -> Error {
     Error::from(format!("Fujifilm compressed RAF: {why}"))
@@ -158,17 +159,11 @@ pub(crate) fn decode(
             rows.push(part);
         }
     }
-    // The stripes are independent: a thread each (a few to a dozen).
-    let decoded: Vec<usize> = std::thread::scope(|scope| {
-        let jobs: Vec<_> = stripes
-            .iter()
-            .zip(parts)
-            .map(|(s, rows)| scope.spawn(move || decode_stripe(s, rows, bits, xtrans)))
-            .collect();
-        jobs.into_iter()
-            .map(|j| j.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
-            .collect()
-    });
+    // The stripes are independent: a job each (a few to a dozen).
+    let jobs = stripes.par_iter().zip(parts).with_max_len(1);
+    let decoded: Vec<usize> = jobs
+        .map(|(s, rows)| decode_stripe(s, rows, bits, xtrans))
+        .collect();
     if decoded.iter().all(|rows| *rows == 0) {
         return Err(corrupt("no stripe decodes"));
     }

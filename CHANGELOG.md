@@ -23,6 +23,8 @@ Notable changes to fcs-raw, newest first, in the format of
   decode faster, and every camera format's colour is fitted faster. SRW, CR3 and NEF colour is
   now fitted to a smaller preview in the file, which changes it slightly; the raw samples are
   the same.
+- Canon's C-RAW files, the smaller of the two kinds of CR3, decode up to a fifth faster on all
+  cores.
 - Canon, Nikon, Sony, Fujifilm and Panasonic files' colour leans on their own maker's sensors
   as measured in a laboratory. On photos of colour charts the median error falls by a sixth.
 - Colour of camera formats is closer to calibrated. Files without a preview (many CRW, FFF,
@@ -31,6 +33,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Fixed
 
+- Compressed Fujifilm RAF files decode on rayon's current pool, so they keep to its number of
+  threads. They started one of their own for each stripe of the image.
 - Sony ARW files from before about 2017 and the DSC-R1's SR2, the Hasselblad Lunar and Nikon
   Coolpix NRW files develop with their own black level. It was read as 0, which left a purple
   or grey veil over the shadows.
