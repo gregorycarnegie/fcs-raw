@@ -33,12 +33,18 @@ jobs:
         with:
           key: ${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.140
       - name: Check formatting
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
-        run: cargo test --locked
+        run: cargo nextest run --locked --no-fail-fast
+      # nextest does not run these.
+      - name: Test the documentation's examples
+        run: cargo test --locked --doc
       # Each part of the crate must build without the others, and decoding without any of them.
       - name: Features
         if: matrix.os == 'ubuntu-latest'
@@ -47,7 +53,7 @@ jobs:
             echo "features: ${features:-none}"
             cargo clippy --locked --lib --tests --no-default-features --features "$features" -- -D warnings
           done
-          cargo test --locked --lib --no-default-features
+          cargo nextest run --locked --lib --no-default-features
       - name: Document
         if: matrix.os == 'ubuntu-latest'
         run: cargo doc --locked --no-deps
