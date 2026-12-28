@@ -388,6 +388,7 @@ pub(crate) fn image(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::pinned::{chance, pinned, sum};
     use googletest::prelude::*;
     use proptest::prelude::*;
 
@@ -669,6 +670,16 @@ pub(crate) mod tests {
     /// A format 8 file: its tags and data, coded from `samples` (`width` wide) in strips of
     /// `widths`, the inverse of [`decode_v8`].
     fn v8_file(samples: &[u16], width: usize, widths: &[usize]) -> (Vec<u8>, Vec<(u16, Vec<u8>)>) {
+        v8_file_of(&V8_TABLE, samples, width, widths)
+    }
+
+    /// As [`v8_file`], coded with `table`.
+    fn v8_file_of(
+        table: &[(u16, u16); 17],
+        samples: &[u16],
+        width: usize,
+        widths: &[usize],
+    ) -> (Vec<u8>, Vec<(u16, Vec<u8>)>) {
         let height = samples.len() / width;
         let mut file = vec![0u8; 8];
         let (mut offsets, mut lengths) = (Vec::new(), Vec::new());
@@ -690,7 +701,7 @@ pub(crate) mod tests {
                         let d = v - p[x & 1];
                         p[x & 1] = v;
                         let s = 32 - d.unsigned_abs().leading_zeros();
-                        let (len, code) = V8_TABLE[s as usize];
+                        let (len, code) = table[s as usize];
                         put(u32::from(len), u32::from(code));
                         put(
                             s,
@@ -719,7 +730,7 @@ pub(crate) mod tests {
             out
         };
         let tags = vec![
-            (0x40, v8_table(&V8_TABLE)),
+            (0x40, v8_table(table)),
             (
                 0x44,
                 array(offsets.iter().map(|o| o.to_le_bytes().to_vec()).collect()),
@@ -900,5 +911,246 @@ pub(crate) mod tests {
             v8_decode(&file, &tags, 2, 2).unwrap_err().to_string(),
             contains_substring("corrupt")
         );
+    }
+
+    /// A file of `size` and `bits`, coded as format `format` by `compression`, with `more` tags.
+    fn rw2(size: [u32; 2], codes: [u32; 3], more: &[(u16, u32)], data: &[u8]) -> Vec<u8> {
+        let tags = [
+            PANA_WIDTH,
+            PANA_HEIGHT,
+            PANA_BITS,
+            PANA_COMPRESSION,
+            PANA_FORMAT,
+        ];
+        let said = [&size[..], &codes].concat();
+        let mut entries: Vec<_> = tags
+            .into_iter()
+            .zip(said)
+            .chain(more.iter().copied())
+            .collect();
+        let at = 8 + 2 + 12 * (entries.len() as u32 + 1) + 4;
+        entries.push((STRIP_OFFSETS, at));
+        entries.sort_unstable();
+        let entries: Vec<_> = entries.into_iter().map(|(tag, v)| (tag, 4, 1, v)).collect();
+        [
+            b"IIU\0\x08\0\0\0",
+            &crate::camera::tests::directory(&entries)[..],
+            data,
+        ]
+        .concat()
+    }
+
+    /// `n` samples of `bits`, smooth, in 128-bit words of as many as fit.
+    fn words(n: usize, bits: usize) -> Vec<u8> {
+        let of = |word: usize| {
+            let samples = (0..128 / bits).map(|j| (300 + 3 * (word + j) as u128) << (bits * j));
+            samples.sum::<u128>().to_le_bytes()
+        };
+        (0..n.div_ceil(128 / bits)).flat_map(of).collect()
+    }
+
+    /// What a file says of its size, filter, borders, black and coding is taken as it was, and data a
+    /// byte short of what that needs is refused.
+    #[test]
+    fn files_of_every_format_are_read_as_they_were() {
+        let mut lines = Vec::new();
+        let mut one = |name: String, file: &[u8]| {
+            let told = crate::decode_within(file, 1 << 16).map(|raw| {
+                let data = sum(raw.data.iter().map(|&v| v.into()));
+                (
+                    raw.width,
+                    raw.active_area,
+                    raw.black.levels,
+                    raw.cfa.map(|c| format!("{c:?}")),
+                    data,
+                )
+            });
+            lines.push(format!("{name} {told:?}"));
+        };
+        let noise = |n: usize| (0..n).map(|i| chance(i) as u8).collect::<Vec<u8>>();
+        for (format, compression, bits) in [
+            (0, 34316, 12),
+            (2, 34316, 12),
+            (3, 34316, 12),
+            (4, 34316, 12),
+            (5, 34316, 12),
+            (0, 1, 12),
+            (4, 1, 14),
+            (5, 0, 12),
+            (5, 34316, 14),
+            (6, 34316, 12),
+            (6, 34316, 14),
+            (6, 34316, 13),
+            (7, 34316, 14),
+            (7, 34316, 12),
+            (9, 34316, 12),
+        ] {
+            for [w, h] in [[28, 6], [30, 4], [18, 10]] {
+                let codes = [bits, compression, format];
+                let n = (w * h) as usize;
+                let (per, needs) = match (format, bits) {
+                    (6, 12) => (14, n.div_ceil(14)),
+                    (6, _) => (11, n.div_ceil(11)),
+                    _ => (128 / bits as usize, n.div_ceil(128 / bits as usize)),
+                };
+                let aligned = (w as usize).div_ceil(per) * h as usize;
+                let data = if format == 6 {
+                    noise(16 * aligned)
+                } else {
+                    words(per * aligned, bits as usize)
+                };
+                for (k, len) in [
+                    16 * needs,
+                    16 * needs - 1,
+                    16 * aligned,
+                    16 * aligned - 1,
+                    24 * n / 16,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let file = rw2([w, h], codes, &[], &data[..len.min(data.len())]);
+                    one(format!("f{format}-{compression}-{bits} {w}x{h}/{k}"), &file);
+                }
+            }
+        }
+        for filter in 0..6 {
+            for (k, [top, left]) in [[0, 0], [1, 0], [0, 1], [3, 3]].into_iter().enumerate() {
+                let more = [
+                    (PANA_CFA, filter),
+                    (PANA_BORDERS[0], top),
+                    (PANA_BORDERS[1], left),
+                    (PANA_BORDERS[2], 8),
+                    (PANA_BORDERS[3], 24),
+                    (PANA_BLACK[0], 100),
+                    (PANA_BLACK[1], 110),
+                    (PANA_BLACK[2], 120),
+                ];
+                let file = rw2([28, 10], [14, 34316, 7], &more, &words(280, 14));
+                one(format!("filter{filter} {k}"), &file);
+            }
+        }
+        pinned("panasonic", &lines, |_| 0.0);
+    }
+
+    /// Blocks shared out are those read one after another.
+    #[rstest::rstest]
+    fn format_6_and_4_shared_out_are_what_they_are_at_once(#[values(12, 14)] bits: u32) {
+        let data: Vec<u8> = (0..16 * 9000).map(|i| chance(i) as u8).collect();
+        let (w, h) = (14 * 11, 800);
+        let mut whole = vec![0; w * h];
+        lines::decode_v6(&data, bits, &mut whole);
+        assert!(whole == decode_v6(&data, w, h, bits));
+        let (data, h) = ([&data[..], &data].concat(), 2 * h);
+        let whole = lines::decode_v4(&data, w, h, 0x2008);
+        assert!(whole == decode_v4(&data, w, h, 0x2008));
+    }
+
+    /// Strips are read on every core when nothing is amiss with them, and only then.
+    #[test]
+    fn whole_strips_are_read_on_every_core() {
+        // Differences of every length there is a code for.
+        let samples: Vec<u16> = (0..24 * 90)
+            .map(|i| match chance(i) % 4 {
+                0 => (chance(i + 1) % 16384) as u16,
+                k => [0, 16383, 8000][k as usize - 1],
+            })
+            .collect();
+        let widths = [6, 10, 8];
+        let (file, tags) = v8_file(&samples, 24, &widths);
+        let lut = panasonic_codes(&tags[0].1).unwrap();
+        let [offsets, lengths] = [1, 2].map(|k: usize| v8_array::<4>(&tags[k].1).unwrap());
+        let read = |offsets: &[usize], lengths: &[usize], widths: &[usize], width, height| {
+            on_every_core(&file, &lut, offsets, lengths, widths, width, height)
+        };
+        assert!(read(&offsets, &lengths, &widths, 24, 90) == Some(samples.clone()));
+        assert!(read(&offsets, &lengths, &widths, 24, 88).as_deref() == Some(&samples[..24 * 88]));
+        for (offsets, lengths, widths, width, height) in [
+            (&offsets[..], &lengths[..2], &widths[..], 24, 90),
+            (&offsets[..], &lengths[..], &widths[..2], 16, 90),
+            (&offsets[..2], &lengths[..2], &widths[..], 24, 90),
+            (&offsets[..], &lengths[..], &widths[..], 22, 90),
+            (&offsets[..], &lengths[..], &widths[..], 24, 0),
+            (&offsets[..], &lengths[..], &widths[..], 24, 89),
+            (&offsets[..], &lengths[..], &[6, 9, 9][..], 24, 90),
+            (&offsets[..], &lengths[..], &[24, 0, 0][..], 24, 90),
+            (&[][..], &[][..], &[][..], 0, 90),
+        ] {
+            assert!(read(offsets, lengths, widths, width, height).is_none());
+        }
+    }
+
+    #[gtest]
+    fn a_strip_that_starts_at_the_files_end_is_cut_short() {
+        let (file, mut tags) = v8_file(&[9; 16], 4, &[4]);
+        tags[1].1[2..].copy_from_slice(&(file.len() as u32).to_le_bytes());
+        let error = v8_decode(&file, &tags, 4, 4).unwrap_err();
+        expect_that!(error.to_string(), contains_substring("ends early"));
+    }
+
+    /// Differences past 16 bits, in every pair of rows and on every core.
+    #[gtest]
+    fn wide_differences_are_put_where_they_belong() {
+        let (width, height) = (24, 40);
+        for run in 0..8 {
+            let samples: Vec<u16> = (0..width * height)
+                .map(|i| match chance(i + 5000 * run) % 5 {
+                    0 => 65535,
+                    1 => 0,
+                    _ => (chance(i + 7) % 65536) as u16,
+                })
+                .collect();
+            let widths = vec![10, 14];
+            // The other table's longest codes begin as shorter ones do.
+            let table = std::array::from_fn(|s| (5, s as u16));
+            let (file, tags) = v8_file_of(&table, &samples, width, &widths);
+            let lut = panasonic_codes(&tags[0].1).unwrap();
+            let [offsets, lengths] = [1, 2].map(|k: usize| v8_array::<4>(&tags[k].1).unwrap());
+            let (whole, partial) =
+                panasonic_strips(&file, &lut, &offsets, &lengths, &widths, width, height).unwrap();
+            expect_false!(partial);
+            let shared = on_every_core(&file, &lut, &offsets, &lengths, &widths, width, height);
+            expect_true!(whole == samples);
+            expect_true!(shared == Some(samples));
+        }
+    }
+
+    #[gtest]
+    fn a_size_past_what_can_be_read_is_refused_as_one() {
+        let of = |w, h| {
+            crate::decode_within(&rw2([w, h], [12, 0, 0], &[], &[]), usize::MAX).unwrap_err()
+        };
+        expect_that!(
+            of(u32::MAX, u32::MAX).to_string(),
+            contains_substring("size")
+        );
+        // Not one that only has too little data.
+        expect_that!(
+            of(1 << 28, 1 << 28).to_string(),
+            not(contains_substring("size"))
+        );
+    }
+
+    #[gtest]
+    fn a_place_that_is_not_said_is_the_strips() {
+        let data = words(64 * 32, 12);
+        let mut file = rw2([64, 32], [12, 0, 0], &[(PANA_DATA, 7)], &data);
+        let want = crate::decode_within(&rw2([64, 32], [12, 0, 0], &[], &data), 1 << 20).unwrap();
+        let at = file
+            .windows(2)
+            .position(|b| b == PANA_DATA.to_le_bytes())
+            .unwrap();
+        file[at + 4..at + 8].fill(0);
+        expect_that!(
+            crate::decode_within(&file, 1 << 20).unwrap().data,
+            eq(&want.data)
+        );
+    }
+
+    #[gtest]
+    fn a_tall_picture_without_data_is_refused() {
+        let error =
+            crate::decode_within(&rw2([32, 640], [12, 0, 0], &[], &[0; 16]), 1 << 20).unwrap_err();
+        expect_that!(error.to_string(), contains_substring("ends early"));
     }
 }

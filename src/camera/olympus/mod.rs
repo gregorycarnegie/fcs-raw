@@ -813,4 +813,150 @@ pub(crate) mod tests {
             prop_assert_eq!(decode(&bytes, w, h).unwrap(), want);
         }
     }
+
+    /// A piece's codes are sought as by walking through them all.
+    #[test]
+    fn codes_are_sought_as_by_walking() {
+        let noise: Vec<u8> = (0..3000).map(|i| crate::pinned::chance(i) as u8).collect();
+        let piece = Piece::default().read(&noise, 0);
+        let mut places = vec![0];
+        for unit in &piece.units {
+            places.push(places[places.len() - 1] + (unit & 31) as usize);
+        }
+        let n = piece.units.len();
+        assert_eq!((piece.end, piece.at(n + 9)), (places[n], places[n]));
+        assert!((8 * 3000..8 * 3000 + 32).contains(&piece.end));
+        for (i, &at) in places.iter().enumerate() {
+            assert_eq!(piece.at(i), at);
+        }
+        for i in (0..n).step_by(7) {
+            for later in [0, 1, 3, 30, 64, 200, 9000] {
+                for past in [0, 1, 40] {
+                    let at = places[(i + later).min(n)] + past;
+                    let want = places.partition_point(|&p| p < at).min(n);
+                    assert_eq!(
+                        piece.seek(i, at),
+                        (want, places[want]),
+                        "{i} {later} {past}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The window holds the pieces about to be used, and gives up those before.
+    #[test]
+    fn the_window_moves_on() {
+        let stream = vec![0x5A; 5 * PIECE + 1];
+        let mut window = Window::default();
+        let ask = |window: &mut Window, to: usize| -> Vec<usize> {
+            let blank = window.blank(&stream, to);
+            let pieces = blank.iter().map(|b| b.0).collect();
+            window.add(blank.into_iter().map(|b| b.1).collect());
+            pieces
+        };
+        assert_eq!(ask(&mut window, 2 * PIECE_BITS - 1), [0, 1]);
+        assert_eq!(ask(&mut window, 2 * PIECE_BITS), [2]);
+        window.drop_before(2 * PIECE_BITS - 1);
+        assert_eq!(
+            (window.first, window.pieces.len(), window.spare.len()),
+            (1, 2, 1)
+        );
+        window.drop_before(2 * PIECE_BITS);
+        assert_eq!(
+            (window.first, window.pieces.len(), window.spare.len()),
+            (2, 1, 2)
+        );
+        assert_eq!(ask(&mut window, 4 * PIECE_BITS), [3, 4]);
+        assert_eq!(ask(&mut window, 40 * PIECE_BITS), [5]);
+        assert_eq!(window.spare.len(), 0);
+        window.drop_before(40 * PIECE_BITS);
+        assert_eq!((window.first, window.pieces.len()), (6, 0));
+    }
+
+    /// Streams of any bytes are read on every core as they are in one go, wherever they end; those
+    /// that end before the last code are left to the other reader.
+    #[test]
+    fn streams_end_where_their_last_code_does() {
+        for seed in 0..40 {
+            let samples: Vec<i32> = (0..8 * 4)
+                .map(|i| 500 + (crate::pinned::chance(seed * 32 + i) % 300) as i32)
+                .collect();
+            let bytes = encode(&samples, 8, 4, PREAMBLES[0]);
+            let stream = &bytes[PREAMBLES[0].len()..];
+            let want: Vec<u16> = samples.iter().map(|&v| v as u16).collect();
+            let mut window = Window::default();
+            let all = window.blank(stream, 0);
+            window.add(all.into_iter().map(|(k, p)| p.read(stream, k)).collect());
+            let mut chain = Chain {
+                stream,
+                at: 0,
+                near: 0,
+            };
+            chain.rows(&window, 8, 4, Rows::default()).unwrap();
+            let used = chain.at.div_ceil(8);
+            assert_eq!(on_every_core(&stream[..used], 8, 4), Some(want));
+            assert_eq!(on_every_core(&stream[..used - 1], 8, 4), None);
+        }
+        // The longest codes there are, and the shortest, over more pieces than are read at first.
+        for byte in [0, 0xFF, 0x55, 0x01] {
+            let (w, h) = (1000, 200);
+            let stream = vec![byte; w * h * 4];
+            let mut bits = Bits::new(&stream);
+            let want = image(w, h, |first, lines| {
+                olympus_lines(&mut bits, lines, w, first, lines.len() / w, h)
+            });
+            assert!(want.is_some());
+            assert!(on_every_core(&stream, w, h) == want, "{byte}");
+        }
+    }
+
+    /// The runs a stream is read in: long ones of its pieces, and few codes one by one.
+    #[test]
+    fn runs_are_what_they_were() {
+        let mut lines = Vec::new();
+        let (w, h) = (701, 260);
+        let samples: Vec<i32> = (0..w * h)
+            .map(|i| 500 + (crate::pinned::chance(i) % 256) as i32)
+            .collect();
+        let bytes = encode(&samples, w, h, PREAMBLES[0]);
+        let stream = &bytes[PREAMBLES[0].len()..];
+        assert!(stream.len() > 2 * PIECE);
+        let mut window = Window::default();
+        let all = window.blank(stream, 8 * stream.len());
+        window.add(all.into_iter().map(|(k, p)| p.read(stream, k)).collect());
+        let mut chain = Chain {
+            stream,
+            at: 0,
+            near: 0,
+        };
+        let rows = chain.rows(&window, w, h, Rows::default()).unwrap();
+        let mut from = 0;
+        for (y, &to) in rows.ends.iter().enumerate() {
+            let runs = rows.runs[from..to].iter();
+            let runs: Vec<_> = runs.map(|r| (r.piece, r.from, r.count)).collect();
+            lines.push(format!("row {y} {runs:?}"));
+            from = to;
+        }
+        crate::pinned::pinned("olympus_runs", &lines, |_| 0.0);
+    }
+
+    /// The odd rows' field begins at the next 2048 bytes.
+    #[test]
+    fn long_fields_are_put_back_in_order() {
+        let (w, h) = (64, 47);
+        let row = |y: usize| -> Vec<u8> {
+            (0..96)
+                .map(|i| crate::pinned::chance(y * 96 + i) as u8)
+                .collect()
+        };
+        let mut file: Vec<u8> = (0..h).step_by(2).flat_map(row).collect();
+        assert_eq!(file.len(), 2304);
+        file.resize(4096, 0);
+        file.extend((1..h).step_by(2).flat_map(row));
+        let got = fields(&file, w, h).unwrap();
+        let whole: Vec<u8> = (0..h).flat_map(row).collect();
+        let want = camera::unpack_as(&whole, w, h, 12, Packing::Msb, 96, "").unwrap();
+        assert_eq!(got, want);
+    }
 }

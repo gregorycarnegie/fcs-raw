@@ -567,6 +567,7 @@ impl Editorial {
         }
         for field in Field::ALL {
             let new = self.get(field).filter(|v| !v.is_blank());
+            // A rating of -1 is none here but a pick, and stays.
             if new == old.get(field) {
                 continue;
             }
@@ -589,11 +590,6 @@ impl Editorial {
                         };
                         xmp.set(Property::text(ns::DIGIKAM, "PickLabel", label));
                     }
-                }
-                Field::Rating
-                    if new.is_none() && xmp.text(space, name).is_some_and(|r| r.trim() == "-1") =>
-                {
-                    continue; // that is a pick
                 }
                 Field::Hierarchies => {
                     xmp.remove(ns::DIGIKAM, "TagsList");

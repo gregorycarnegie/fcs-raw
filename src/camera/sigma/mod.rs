@@ -1024,7 +1024,11 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
 #[cfg(test)]
 pub(crate) mod tests {
     pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
-        vec![("merrill.x3f", merrill())]
+        vec![
+            ("merrill.x3f", merrill()),
+            ("quattro.x3f", quattro()),
+            ("sd9.x3f", sd9()),
+        ]
     }
 
     #[gtest]
@@ -1036,6 +1040,8 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::bits::cursor::Bits;
+    use crate::pinned::{chance, pinned};
+    use crate::seeds::{decoded, digits};
     use googletest::prelude::*;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -1230,8 +1236,8 @@ pub(crate) mod tests {
         f
     }
 
-    #[gtest]
-    fn a_property_list_says_how_a_shot_was_taken() {
+    /// The property list of an SD9.
+    fn property_list() -> Vec<u8> {
         let pairs = [
             ("CAMMANUF", "SIGMA"),
             ("CAMMODEL", "SIGMA SD9"),
@@ -1251,7 +1257,12 @@ pub(crate) mod tests {
             }
         }
         list.extend(text.iter().flat_map(|c| c.to_le_bytes()));
-        let shot = Shot::of(&x3f(&[list]));
+        list
+    }
+
+    #[gtest]
+    fn a_property_list_says_how_a_shot_was_taken() {
+        let shot = Shot::of(&x3f(&[property_list()]));
         expect_that!(shot.make.as_deref(), some(eq("SIGMA")));
         expect_that!(shot.model.as_deref(), some(eq("SIGMA SD9")));
         expect_that!((shot.iso, shot.lens), eq(&(Some(100), None)));
@@ -1558,6 +1569,11 @@ pub(crate) mod tests {
 
     /// A Merrill-type file: 8 x 6, row 0 dark, the image 1 to 4 across and down.
     fn merrill() -> Vec<u8> {
+        merrill_at([400.0, 100.0])
+    }
+
+    /// As [`merrill`], shot at the first sensitivity on a sensor of the second.
+    fn merrill_at([shot, sensor]: [f32; 2]) -> Vec<u8> {
         let (cols, rows) = (8, 6);
         let plane = |c: i32| -> Vec<i32> {
             (0..cols * rows)
@@ -1586,8 +1602,8 @@ pub(crate) mod tests {
                 &[3, 3],
                 &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
             ),
-            floats("CaptureISO", &[1], &[400.0]),
-            floats("SensorISO", &[1], &[100.0]),
+            floats("CaptureISO", &[1], &[shot]),
+            floats("SensorISO", &[1], &[sensor]),
         ]);
         x3f(&[camf, image])
     }
@@ -1619,5 +1635,405 @@ pub(crate) mod tests {
         assert!(is_x3f(&file));
         let err = decode_within(&file, usize::MAX).err().unwrap();
         assert_that!(err.to_string(), contains_substring(message));
+    }
+
+    /// A Quattro file: two layers of 6 x 4, the third of 13 x 9, its block packed in twelve bits.
+    fn quattro() -> Vec<u8> {
+        quattro_of((13, 9))
+    }
+
+    /// As [`quattro`], its third layer of `top`.
+    fn quattro_of(top: (usize, usize)) -> Vec<u8> {
+        let layer = |c: usize, n: usize| -> Vec<i32> {
+            let value = |i| (900 * c + 400) as i32 + (chance(i + 1000 * c) % 900) as i32;
+            (0..n).map(value).collect()
+        };
+        let shapes = [(6, 4), (6, 4), top];
+        let mut s = section_header(IMAGE, [1, 0x23, 12, 8, 0]);
+        s.extend(shapes.iter().flat_map(|&(w, h)| [w as u8, 0, h as u8, 0]));
+        let seeds = [512, 700, 1300];
+        s.extend(seeds.iter().flat_map(|&v| (v as u16).to_le_bytes()));
+        s.extend([0, 0]);
+        s.extend(true_table());
+        s.extend([0; 4]);
+        let coded = [0, 1, 2].map(|c| {
+            let (w, h) = shapes[c];
+            true_plane_bytes(&layer(c, w * h), w, seeds[c])
+        });
+        s.extend(coded.iter().flat_map(|p| (p.len() as u32).to_le_bytes()));
+        let data = s.len();
+        for p in &coded {
+            s.extend(p);
+            s.resize(data + (s.len() - data).next_multiple_of(16), 0);
+        }
+        let mut plain = [
+            uints("CAMERAID", &[1], &[40]),
+            uints("KeepImageArea", &[4], &[2, 1, 13, 8]),
+            uints("ActiveImageArea", &[4], &[3, 2, 12, 7]),
+            uints("DarkShieldTop", &[4], &[2, 1, 13, 2]),
+            uints("DarkShieldBottom", &[4], &[2, 7, 13, 8]),
+            uints("DarkShieldColRange", &[2, 2], &[2, 3, 11, 12]),
+            matrix(
+                "RawSaturationLevel",
+                0,
+                &[3],
+                [0x10, 0x0E, 0, 0x0F, 0xA0, 0x0F].to_vec(),
+            ),
+            matrix("WhiteBalance", 5, &[1], vec![4]),
+            props(
+                "WhiteBalanceGains",
+                &[("Auto", "AutoGain"), ("Overcast", "CloudGain")],
+            ),
+            floats("AutoGain", &[3], &[1.0, 1.0, 1.5]),
+            floats("CloudGain", &[3], &[1.75, 1.0, 0.75]),
+            floats("DigitalISOGain", &[3], &[2.0, 2.0, 1.0]),
+            props("WhiteBalanceColorCorrections", &[("Overcast", "CloudCC")]),
+            floats(
+                "CloudCC",
+                &[3, 3],
+                &[1.5, -0.25, 0.0, -0.5, 1.75, -0.25, 0.125, -1.0, 2.0],
+            ),
+            floats("CaptureISO", &[1], &[100.0]),
+            floats("SensorISO", &[1], &[200.0]),
+        ]
+        .concat();
+        plain.resize(plain.len().next_multiple_of(3), 0);
+        let size = plain.len() as u32;
+        let packed = plain.as_chunks::<3>().0.iter().flat_map(|&[a, b, c]| {
+            let [a, b, c] = [a, b, c].map(i32::from);
+            [a << 4 | b >> 4, (b & 15) << 8 | c]
+        });
+        let packed: Vec<i32> = packed.collect();
+        let mut camf = section_header(CAMF, [4, size, 2000, packed.len() as u32 / 2, 2]);
+        camf.extend(true_table());
+        camf.resize(SECTION_HEADER + 32, 0);
+        camf.extend(true_plane_bytes(&packed, packed.len() / 2, 2000));
+        x3f(&[camf, s])
+    }
+
+    /// An SD9's file: the older layers, its colour by illuminants, and a preview.
+    fn sd9() -> Vec<u8> {
+        let rows: Vec<Vec<i16>> = (0..6)
+            .map(|y| {
+                let step =
+                    |i: usize| [5, 0, 100, -3][chance(100 * y + i) as usize % (2 + i.min(2))];
+                (0..24).map(step).collect()
+            })
+            .collect();
+        let mut camf = section_header(CAMF, [5, 0, 40, 0, 0]);
+        let plain = [
+            entry(b"CMbT", "Text", |_| b"no matter".to_vec()),
+            uints("KeepImageArea", &[4], &[0, 0, 15, 11]),
+            uints("DarkShieldTop", &[4], &[0, 0, 15, 1]),
+            uints("DarkShieldBottom", &[4], &[0, 10, 15, 11]),
+            matrix(
+                "SaturationLevel",
+                0,
+                &[3],
+                [0x84, 3, 0x20, 3, 0x40, 3].to_vec(),
+            ),
+            props(
+                "WhiteBalanceIlluminants",
+                &[("Flash", "FlashLight"), ("Sunlight", "Sun")],
+            ),
+            floats(
+                "Sun",
+                &[3, 3],
+                &[0.7, 0.2, 0.1, 0.3, 0.8, -0.1, 0.05, -0.2, 1.1],
+            ),
+            props("WhiteBalanceCorrections", &[("Sunlight", "SunToo")]),
+            floats(
+                "SunToo",
+                &[3, 3],
+                &[1.1, 0.0, 0.1, 0.0, 0.9, 0.1, 0.0, 0.1, 1.3],
+            ),
+            floats("SensorAdjustmentGainFact", &[3], &[1.0, 1.25, 1.5]),
+        ]
+        .concat();
+        let mut w = Writer::default();
+        let mut last = 40;
+        for &v in &plain {
+            put_diff(&mut w, i32::from(v) - last);
+            last = v.into();
+        }
+        camf[12..16].copy_from_slice(&(plain.len() as u32).to_le_bytes());
+        camf.extend(true_table());
+        camf.resize(SECTION_HEADER + 32, 0);
+        camf.extend(w.bytes);
+        let mut preview = section_header(IMAGE, [2, 0x12, 1, 1, 0]);
+        preview.extend(b"\xFF\xD8\xFF\xE1\0\x22Exif\0\0II*\0\x08\0\0\0");
+        preview.extend(b"\x01\0\x0f\x01\x02\0\x04\0\0\0FOV\0\0\0\0\0\xFF\xD9");
+        let mut file = x3f(&[property_list(), camf, preview, huffman_section(&rows, 8)]);
+        file[WHITE_BALANCE..][..8].copy_from_slice(b"Daylight");
+        file
+    }
+
+    /// Every byte that says something, changed to two others; what a file's parts are told to be;
+    /// and the arithmetic, on numbers by chance.
+    #[rstest]
+    #[case::merrill("merrill", merrill())]
+    #[case::quattro("quattro", quattro())]
+    #[case::sd9("sd9", sd9())]
+    fn files_are_read_as_they_were(#[case] name: &str, #[case] mut bytes: Vec<u8>) {
+        let parts = |bytes: &[u8]| {
+            let jpegs = jpegs(bytes)
+                .into_iter()
+                .map(<[u8]>::len)
+                .collect::<Vec<_>>();
+            format!(
+                "{:?} {jpegs:?} {:?} {:?}",
+                section_places(bytes),
+                shot(bytes),
+                properties(bytes)
+            )
+        };
+        let own = bytes.clone();
+        let mut lines = vec![format!("whole {name} {} {}", decoded(&own), parts(&own))];
+        for (k, part) in own.chunks(64).enumerate() {
+            // Nothing in the longest tables but zeros.
+            if part.iter().all(|&v| v == 0) {
+                continue;
+            }
+            let mut told = String::new();
+            for i in 64 * k..64 * k + part.len() {
+                for v in [own[i] ^ 1, chance(i) as u8] {
+                    bytes[i] = v;
+                    told += &digits(&(decoded(&bytes) + &parts(&bytes)));
+                }
+                bytes[i] = own[i];
+            }
+            lines.push(format!("from {} {told}", 64 * k));
+        }
+        pinned(&format!("sigma_{name}"), &lines, |_| 0.0);
+    }
+
+    #[test]
+    fn areas_blacks_and_layers_are_what_they_were() {
+        let mut lines = Vec::new();
+        let zeros = [section_header(CAMF, [2, 0, 0, 0, 77]), vec![0; 64]].concat();
+        lines.push(format!(
+            "key stream {:?}",
+            Camf::parse(&zeros).unwrap().data
+        ));
+        let some = |i: usize, n: u32| chance(i) % n;
+        for i in 0..400 {
+            let k = 100 * i;
+            let (width, height) = (2 + some(k, 9) as usize, 2 + some(k + 1, 9) as usize);
+            let channels = 1 + 2 * (i % 2);
+            let data: Vec<u16> = (0..width * height * channels)
+                .map(|j| chance(k + j) as u16)
+                .collect();
+            let plane = Plane {
+                data: &data,
+                width,
+                height,
+                channels,
+            };
+            let rect = |k| [0, 1, 2, 3].map(|j| some(k + j, 6) + if j > 1 { 4 } else { 0 });
+            let mut kept = rect(k + 4);
+            if i % 3 == 0 {
+                kept = [
+                    kept[0],
+                    kept[1],
+                    kept[0] + width as u32 - 1,
+                    kept[1] + height as u32 - 1,
+                ];
+            }
+            let c = camf(&[
+                uints("KeepImageArea", &[4], &kept),
+                uints("DarkShieldTop", &[4], &rect(k + 8)),
+                uints("DarkShieldBottom", &[4], &rect(k + 12)),
+                uints("DarkShieldColRange", &[2, 2], &rect(k + 16)),
+            ]);
+            let areas: Vec<_> = (0..8)
+                .map(|j| {
+                    keep_rect(
+                        &c,
+                        &plane,
+                        j % 2 == 0,
+                        [0, 1, 2, 3].map(|n| some(k + 20 + 4 * j + n, 14)),
+                    )
+                })
+                .collect();
+            let blacks = [true, false].map(|r| black_level(&c, &plane, r, channels));
+            lines.push(format!("areas {i} {areas:?} {blacks:.3?}"));
+        }
+        for (i, (w, h)) in [(1, 1), (2, 3), (5, 2), (7, 6)].into_iter().enumerate() {
+            let data = (0..3 * w * h).map(|j| chance(j) as u16 / 4).collect();
+            let low = Layers {
+                width: w,
+                height: h,
+                data,
+                top: None,
+            };
+            for tw in [2 * w, 2 * w + 3] {
+                let top: Vec<u16> = (0..tw * (2 * h + 1))
+                    .map(|j| chance(j + 999) as u16 / 4)
+                    .collect();
+                let out = expand_quattro(&low, (tw, &top), [0.7, 1.9]);
+                lines.push(format!("expanded {i}/{tw} {out:?}"));
+            }
+        }
+        pinned("sigma_areas", &lines, |_| 0.0);
+    }
+
+    #[gtest]
+    fn sections_of_metadata_are_told_by_their_kind() {
+        let camf = camf_section(&[]);
+        let mut file = x3f(&[camf.clone(), camf.clone()]);
+        let kind = file.len() - 8;
+        file[kind..kind + 4].copy_from_slice(b"CAMF");
+        let n = camf.len();
+        let places = vec![(256, n, false), (256 + n, n, true)];
+        expect_that!(section_places(&file), eq(&places));
+    }
+
+    #[gtest]
+    fn a_code_takes_up_to_a_whole_byte() {
+        expect_that!(true_codes(&[8, 0xFF, 0, 0]).unwrap().1, eq(4));
+        expect_true!(true_codes(&[9, 0xFF, 0, 0]).is_err());
+    }
+
+    #[gtest]
+    fn an_entry_is_at_least_its_header() {
+        let bare = |len: u32| {
+            let mut e = b"CMbT".to_vec();
+            e.extend([0, len, 20, 20].map(u32::to_le_bytes).as_flattened());
+            camf(&[e, props("P", &[])]).entries.len()
+        };
+        expect_that!((bare(20), bare(19)), eq((2, 0)));
+    }
+
+    #[gtest]
+    fn a_gain_of_nothing_is_none() {
+        let of = |blue: f32| {
+            let c = camf(&[
+                props("WhiteBalanceGains", &[("Sunlight", "SunGain")]),
+                floats("SunGain", &[3], &[2.0, 1.0, blue]),
+            ]);
+            gain(&c, "Daylight")
+        };
+        expect_that!(of(0.0), none());
+        expect_that!(of(0.5), some(eq([2.0, 1.0, 0.5])));
+    }
+
+    /// Where highlights clip is read from the samples when enough are past twice what is stated.
+    #[gtest]
+    fn white_is_where_more_than_a_thousandth_clip() {
+        let (cols, rows) = (20, 20);
+        let white = |bright: &[i32]| {
+            let mut plane = vec![500; cols * rows];
+            plane[cols + 3..][..bright.len()].copy_from_slice(bright);
+            let dark = vec![500; cols * rows];
+            let image = true_section([&plane, &dark, &dark], cols, rows, [512; 3]);
+            let camf = camf_section(&[
+                uints("KeepImageArea", &[4], &[0, 0, 19, 19]),
+                uints("DarkShieldTop", &[4], &[0, 0, 19, 0]),
+                matrix("ImageDepth", 6, &[1], 10u16.to_le_bytes().to_vec()),
+            ]);
+            let raw = decode_within(&x3f(&[camf, image]), usize::MAX).unwrap();
+            raw.white[0]
+        };
+        // Of 1200 samples one is a thousandth; twice the stated white is 2046.
+        expect_that!(white(&[]), eq(1023.0));
+        expect_that!(white(&[3000]), eq(1023.0));
+        expect_that!(white(&[3000, 2046]), eq(1023.0));
+        expect_that!(white(&[3000, 4000, 5000]), eq(4000.0));
+    }
+
+    #[gtest]
+    fn a_top_layer_too_small_either_way_is_refused() {
+        for top in [(11, 9), (13, 7)] {
+            let error = decode_within(&quattro_of(top), usize::MAX).err().unwrap();
+            expect_that!(
+                error.to_string(),
+                contains_substring("smaller than its lower")
+            );
+        }
+        expect_true!(decode_within(&quattro_of((12, 8)), usize::MAX).is_ok());
+    }
+
+    #[gtest]
+    fn a_sensitivity_of_nothing_changes_no_exposure() {
+        for (iso, want) in [
+            ([400.0, 100.0], 2.0),
+            ([0.0, 100.0], 0.0),
+            ([400.0, 0.0], 0.0),
+        ] {
+            let raw = decode_within(&merrill_at(iso), usize::MAX).unwrap();
+            expect_that!(raw.exposure, eq(want), "{iso:?}");
+        }
+    }
+
+    #[gtest]
+    fn a_plane_of_other_rows_or_fewer_columns_is_refused() {
+        // A Quattro's own sizes, its layers as tall as the picture's 8 rows.
+        let of = |shapes: [(usize, usize); 3]| {
+            let mut s = section_header(IMAGE, [1, 0x23, 12, 8, 0]);
+            s.extend(shapes.iter().flat_map(|&(w, h)| [w as u8, 0, h as u8, 0]));
+            s.extend([0; 8]);
+            s.extend(true_table());
+            s.extend([0; 4]);
+            let coded = shapes.map(|(w, h)| true_plane_bytes(&vec![0; w * h], w, 0));
+            s.extend(coded.iter().flat_map(|p| (p.len() as u32).to_le_bytes()));
+            let data = s.len();
+            for p in &coded {
+                s.extend(p);
+                s.resize(data + (s.len() - data).next_multiple_of(16), 0);
+            }
+            decode_true(&s, QUATTRO, (12, 8), 1 << 10).map(|l| (l.width, l.height))
+        };
+        expect_that!(of([(12, 8); 3]), ok(eq((12, 8))));
+        expect_that!(of([(12, 8), (13, 8), (12, 8)]), ok(eq((12, 8))));
+        for other in [(11, 8), (12, 7), (12, 9)] {
+            let refused = of([(12, 8), other, (12, 8)]).err().unwrap().to_string();
+            expect_that!(refused, contains_substring("does not cover"), "{other:?}");
+        }
+    }
+
+    /// Without a calibration the colour is fitted to the file's own JPEG.
+    #[cfg(feature = "export")]
+    #[gtest]
+    fn a_file_without_a_calibration_is_fitted_to_its_jpeg() {
+        let (cols, rows) = (192, 129);
+        // The first row is dark.
+        let light = |x: usize, y: usize, c: usize| {
+            0.05 + 0.02 * ((x / 8 * 7 + y / 8 * 13) % [7, 11, 17][c]) as f32
+        };
+        let planes = [0, 1, 2].map(|c| {
+            let level = |i: usize| match i / cols {
+                0 => 30,
+                y => 30 + (light(i % cols, y - 1, c) * 4000.0) as i32,
+            };
+            (0..cols * rows).map(level).collect::<Vec<_>>()
+        });
+        let image = true_section([&planes[0], &planes[1], &planes[2]], cols, rows, [512; 3]);
+        let [right, bottom] = [cols as u32 - 1, rows as u32 - 1];
+        let camf = camf_section(&[
+            uints("KeepImageArea", &[4], &[0, 0, right, bottom]),
+            uints("ActiveImageArea", &[4], &[0, 1, right, bottom]),
+            uints("DarkShieldTop", &[4], &[0, 0, right, 0]),
+            matrix("ImageDepth", 6, &[1], 12u16.to_le_bytes().to_vec()),
+        ]);
+        let shown: Vec<u8> = (0..cols * (rows - 1) * 3)
+            .map(|i| light(i / 3 % cols, i / 3 / cols, i % 3))
+            .map(|v| (color::srgb_encode(v) * 255.0) as u8)
+            .collect();
+        let mut jpeg = section_header(IMAGE, [2, 0x12, cols as u32, rows as u32 - 1, 0]);
+        jpeg_encoder::Encoder::new(&mut jpeg, 97)
+            .encode(
+                &shown,
+                cols as u16,
+                rows as u16 - 1,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .unwrap();
+        let source = |sections: &[Vec<u8>]| {
+            let raw = decode_within(&x3f(sections), usize::MAX).unwrap();
+            raw.color_source
+        };
+        use crate::ColorSource::{Maker, Preview};
+        expect_that!(source(&[camf.clone(), image.clone()]), eq(Maker));
+        expect_that!(source(&[camf, image, jpeg]), eq(Preview));
     }
 }

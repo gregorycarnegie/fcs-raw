@@ -559,3 +559,31 @@ fn deep_jpeg_xl_says_its_level() {
     expect_true!(has(&file(&Picture::rgb16(&fine, ColorSpace::Srgb))));
     expect_false!(has(&file(&Picture::rgb8(&coarse, ColorSpace::Srgb))));
 }
+
+/// A flat picture's thumbnail is as flat, and colours are named as such.
+#[googletest::test]
+fn a_flat_picture_stays_what_it_is() {
+    let flat = [200u8; 16 * 16 * 3];
+    let picture = Picture::of((16, 16), Samples::Eight(&flat), ColorSpace::Srgb);
+    let (jpeg, _, _) = super::small(&turned(&picture, 3).unwrap(), 160, 98).unwrap();
+    let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&jpeg));
+    expect_that!(decoder.decode().unwrap(), each(eq(&200)));
+    let file = Export::new(TIFF).encode(&picture).unwrap();
+    let tiff = Tiff::new(&file).unwrap();
+    let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+    expect_that!(tiff.need(&ifd, 262).unwrap(), eq(&vec![2.0]));
+}
+
+#[googletest::test]
+fn nothing_has_no_thumbnail() {
+    for (width, height) in [(0, 2), (2, 0), (0, 0)] {
+        let nothing = Upright {
+            width,
+            height,
+            channels: 3,
+            data: Data::Eight(Vec::new().into()),
+            space: Some(ColorSpace::Srgb),
+        };
+        expect_that!(super::small(&nothing, 160, 80), none(), "{width}x{height}");
+    }
+}

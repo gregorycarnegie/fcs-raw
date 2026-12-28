@@ -53,7 +53,7 @@ pub(crate) fn masked_black(data: &[u16], width: usize, (ax, ay, aw, ah): Rect) -
     for y in rows {
         for x in cols.clone() {
             // Positions counted from the area's corner, as Black holds them.
-            let p = ((y + 2 - ay % 2) & 1) * 2 + ((x + 2 - ax % 2) & 1);
+            let p = ((y + ay) & 1) * 2 + ((x + ax) & 1);
             sum[p] += u64::from(data[y * width + x]);
             n[p] += 1;
         }

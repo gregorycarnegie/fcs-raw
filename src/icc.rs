@@ -541,16 +541,17 @@ pub(crate) mod tests {
     /// Paper's white counts, and a screen's from version 4 on; one of no light never does.
     #[gtest]
     fn the_white_is_the_papers() {
-        let white = |class, version, y: f64| {
+        let of = |class, version, [x, y, z]: [f64; 3]| {
             let mut profile = IccProfile::of(ColorSpace::Srgb).profile;
             profile.profile_class = class;
-            profile.media_white_point = Some(moxcms::Xyzd { x: 0.9, y, z: 0.6 });
+            profile.media_white_point = Some(moxcms::Xyzd { x, y, z });
             let mut bytes = profile.encode().unwrap();
             bytes[8] = version;
             let mut profile = ColorProfile::new_from_slice(&bytes).unwrap();
-            profile.media_white_point = Some(moxcms::Xyzd { x: 0.9, y, z: 0.6 });
+            profile.media_white_point = Some(moxcms::Xyzd { x, y, z });
             IccProfile { profile, bytes }.white()
         };
+        let white = |class, version, y| of(class, version, [0.9, y, 0.6]);
         let (screen, paper) = (ProfileClass::DisplayDevice, ProfileClass::OutputDevice);
         let (old, new) = (2, 4);
         expect_that!(white(paper, old, 1.0), eq([0.9, 1.0, 0.6]));
@@ -558,6 +559,8 @@ pub(crate) mod tests {
         expect_that!(white(screen, new, 1.0), eq([0.9, 1.0, 0.6]));
         expect_that!(white(screen, old, 1.0), eq(color::D50));
         expect_that!(white(paper, old, 0.0), eq(color::D50));
+        expect_that!(of(paper, old, [0.0, 1.0, 0.6]), eq(color::D50));
+        expect_that!(of(paper, old, [0.9, 1.0, 0.0]), eq(color::D50));
     }
 
     /// In 8 bits as in 16, and by runs of pixels as well as at once.
@@ -639,9 +642,11 @@ pub(crate) mod tests {
     #[case::steps(ToneReprCurve::Lut(vec![0, 0, 0, 65535]), true)]
     #[case::table(table(32768, 480, 1), true)]
     #[case::table_dark(table(32768, 2049, 1), false)]
+    #[case::table_dark_enough(table(32768, 2048, 1), true)]
     #[case::table_full(table(32768, 1, 2049), false)]
     #[case::short_table_dark(table(1100, 276, 1), false)]
     #[case::short_table(table(1100, 275, 275), true)]
+    #[case::a_table_of_no_cost(table(1024, 600, 1), true)]
     fn a_curve_that_clips_most_is_refused(#[case] curve: ToneReprCurve, #[case] taken: bool) {
         assert_eq!(!is_mostly_clipped(&curve), taken);
         let mut profile = space_profile(ColorSpace::Srgb);
@@ -867,5 +872,64 @@ pub(crate) mod tests {
                 let _ = way.out_of_gamut(&picture(ColorSpace::Srgb), 2.0);
             }
         }
+    }
+
+    /// Curves right at the limits, and ones a change of a sign would put on the other side.
+    #[rstest]
+    #[case::shifted(vec![1.0, 1.2, -0.28], true)]
+    #[case::raised(vec![1.0, 0.5, 0.0, 0.2], true)]
+    #[case::least(vec![1.0, 4.0 * 0.5 / 65535.0, 0.0], false)]
+    #[case::past_least(vec![1.0, 4.1 * 0.5 / 65535.0, 0.0], true)]
+    #[case::most_low(vec![-1.0, 1.0, 0.75], false)]
+    #[case::most_high(vec![1.0, 1.0, 0.25], false)]
+    #[case::under_most(vec![1.0, 1.0, 0.24], true)]
+    #[case::least_high(vec![1.0, -1.0, 0.75, 0.0, 0.0, 0.5 / 65535.0, 0.0], false)]
+    // The break is at -b / a, a line or a number below it.
+    #[case::from_below_zero(vec![2.0, 0.7, 0.3], true)]
+    #[case::constant_from_below_zero(vec![2.0, 0.6, 0.3, 0.0], true)]
+    #[case::constant_below(vec![2.2, 2.0, -1.0, 0.1], true)]
+    #[case::constant_too_high(vec![1.0, 2.0, -1.0, 0.9], false)]
+    #[case::line_and_more(vec![1.0, 1.0, 0.0, 4.0, 0.5, 0.0, 0.2], false)]
+    #[case::steep_line(vec![1.0, 1.0, 0.0, 0.9, 0.5, 0.0, 0.0], true)]
+    fn curves_at_the_limits(#[case] curve: Vec<f32>, #[case] taken: bool) {
+        assert_eq!(!is_mostly_clipped(&ToneReprCurve::Parametric(curve)), taken);
+    }
+
+    /// The two spaces with sRGB's curve have it written down, for those who read no code for it.
+    #[test]
+    fn srgbs_curve_is_written_down() {
+        for (space, count) in [
+            (ColorSpace::Srgb, 5),
+            (ColorSpace::DisplayP3, 5),
+            (ColorSpace::AdobeRgb, 1),
+        ] {
+            let Some(ToneReprCurve::Parametric(curve)) = space_profile(space).red_trc else {
+                panic!("no curve");
+            };
+            assert_eq!(curve.len(), count);
+            if let [g, a, b, c, d] = curve[..] {
+                for v in [0.02f32, 0.05, 0.5, 1.0] {
+                    let light = if v < d { c * v } else { (a * v + b).powf(g) };
+                    assert!((light - space.decode(v)).abs() < 1e-6, "{space:?} {v}");
+                }
+            }
+        }
+    }
+
+    /// Black and white are the ends of 16 bits, and black is no way out of reach.
+    #[test]
+    fn the_ends_are_the_ends() {
+        let way = IccTransform::new(&IccProfile::of(ColorSpace::Srgb), Intent::Relative, true);
+        let way = way.unwrap();
+        let ends = RgbF32 {
+            width: 2,
+            height: 1,
+            pixels: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            space: ColorSpace::LinearSrgb,
+        };
+        let got = way.to_16(&ends).unwrap();
+        assert_eq!((&got[..3], got[4]), (&[0; 3][..], u16::MAX));
+        assert!(got[3].min(got[5]) > 65500, "{got:?}");
+        assert!(!way.out_of_gamut(&ends, 0.0).unwrap()[0]);
     }
 }

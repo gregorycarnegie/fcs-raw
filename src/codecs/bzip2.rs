@@ -373,4 +373,104 @@ mod tests {
         // The CRC-32/BZIP2 check value.
         expect_that!(crc32(b"123456789"), eq(0xfc89_1918));
     }
+
+    /// A stream of one block of level `level`: `symbols` coded in two bits (two tables alike of
+    /// `groups`) over the bytes 'a' and 'b', and the CRC of what they stand for.
+    fn made(level: u8, groups: u32, symbols: &[u32], whole: &[u8]) -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut put = |v: u64, n: u32| bits.extend((0..n).rev().map(|i| v >> i & 1 == 1));
+        let crc = u64::from(crc32(whole));
+        put(BLOCK_MAGIC, 48);
+        put(crc, 32);
+        // Not randomised, from the first row.
+        put(0, 25);
+        // Of the bytes 0x60 to 0x6F, the second and the third.
+        put(0x8000 >> 6, 16);
+        put(0x6000, 16);
+        put(groups.into(), 3);
+        let selectors = symbols.len().div_ceil(50);
+        put(selectors as u64, 15);
+        (0..selectors).for_each(|_| put(0, 1));
+        (0..groups).for_each(|_| put(2 << 4, 9));
+        symbols.iter().for_each(|&s| put(s.into(), 2));
+        put(END_MAGIC, 48);
+        put(crc, 32);
+        let bytes = bits.chunks(8).map(|c| {
+            let bit = |(i, &b): (usize, &bool)| u8::from(b) << (7 - i);
+            c.iter().enumerate().map(bit).sum::<u8>()
+        });
+        [b'B', b'Z', b'h', level].into_iter().chain(bytes).collect()
+    }
+
+    /// `n` times the front byte, as run symbols.
+    fn run_of(mut n: usize) -> Vec<u32> {
+        let mut out = Vec::new();
+        while n > 0 {
+            out.push(1 - (n % 2) as u32);
+            n = (n - 1) / 2;
+        }
+        out
+    }
+
+    /// Blocks hold as much as their level says and no more, and streams as much as is allowed.
+    #[test]
+    fn blocks_are_as_long_as_their_level_says() {
+        // Four of a byte, and its code (97) as how many more.
+        let grown = |n: usize| vec![b'a'; n / 5 * 101 + n % 5];
+        let (end, other) = (3, 2);
+        for (level, n) in [(b'1', 100_000), (b'2', 200_000)] {
+            let whole = grown(n);
+            let symbols = [run_of(n), vec![end]].concat();
+            let file = made(level, 2, &symbols, &whole);
+            assert!(decompress(&file, whole.len()).unwrap() == whole);
+            assert!(decompress(&file, whole.len() - 1).is_err());
+            let symbols = [run_of(n + 1), vec![end]].concat();
+            let more = grown(n + 1);
+            assert!(decompress(&made(level, 2, &symbols, &more), 1 << 23).is_err());
+        }
+        // One more that is no run.
+        let pushed = |n: usize| {
+            let symbols = [run_of(n), vec![other, end]].concat();
+            decompress(&made(b'1', 2, &symbols, &[]), 1 << 23)
+                .unwrap_err()
+                .to_string()
+        };
+        // What the shorter one stands for is not worked out: only its CRC is wrong.
+        assert_eq!(pushed(100_000), corrupt().to_string());
+        assert_eq!(pushed(99_999), corrupt().to_string());
+        // The same block is whole where there is room for one more.
+        let symbols = [run_of(100_000), vec![other, end]].concat();
+        let read = |level| decompress(&made(level, 2, &symbols, &grown(100_001)), 1 << 23);
+        assert!(read(b'2').unwrap() == grown(100_001));
+        assert!(read(b'1').is_err());
+    }
+
+    /// From two to six tables, whatever the rest says.
+    #[test]
+    fn tables_number_two_to_six() {
+        for groups in 0..8 {
+            let file = made(b'1', groups, &[0, 3], b"a");
+            assert_eq!(
+                decompress(&file, 9).is_ok(),
+                (2..=6).contains(&groups),
+                "{groups}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stream_is_told_by_its_first_bytes() {
+        for (bytes, told) in [
+            (&b"BZh91"[..], true),
+            (b"BZh11", true),
+            (b"BZh9", false),
+            (b"BZh01", false),
+            (b"BZh:1", false),
+            (b"BZH91", false),
+            (b"BZ", false),
+            (b"", false),
+        ] {
+            assert_eq!(is_bzip2(bytes), told, "{bytes:?}");
+        }
+    }
 }

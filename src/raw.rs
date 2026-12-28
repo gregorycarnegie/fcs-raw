@@ -223,8 +223,8 @@ impl LensProfile {
     /// Whether its tables are long enough and their numbers sane.
     pub(crate) fn is_usable(&self) -> bool {
         let rises = |t: &Vec<f32>| {
-            let last = (t.len().max(2) - 1) as f32;
-            let r = |i: usize| i as f32 / last * t[i];
+            // Only which is farther out counts, not how far.
+            let r = |i: usize| i as f32 * t[i];
             t.len() >= 2
                 && t.iter().all(|v| (0.2..5.0).contains(v))
                 && (1..t.len()).all(|i| r(i) > r(i - 1))
@@ -321,6 +321,7 @@ mod tests {
             (&[1.0], false),
             (&[], false),
             (&[1.0, 0.1], false),
+            (&[1.0, 1.5, 0.7], false),
             (&[1.0, 5.0], false),
             (&[1.0, f32::NAN], false),
             // Thrice as far out in thirds: 2/3, then 0.7 and at last less again.
@@ -348,6 +349,21 @@ mod tests {
         for (n, good) in [(samples, true), (samples - 1, false), (samples + 1, true)] {
             raw.floats = Some(vec![0.0; n]);
             expect_that!(raw.check().is_ok(), eq(good), "{n} of {samples}");
+        }
+    }
+
+    /// Three samples to a pixel need three floats.
+    #[gtest]
+    fn floats_must_fill_every_plane() {
+        let (_, file) = crate::dng::tests::seed_files().swap_remove(0);
+        let mut raw = crate::decode(&file).unwrap();
+        let pixels = raw.width * raw.height;
+        (raw.cpp, raw.cfa) = (3, None);
+        raw.data = vec![0; pixels * 3];
+        raw.black = Black::default();
+        for (n, good) in [(pixels * 3, true), (pixels * 3 - 1, false), (pixels, false)] {
+            raw.floats = Some(vec![0.0; n]);
+            expect_that!(raw.check().is_ok(), eq(good), "{n} of {pixels} x 3");
         }
     }
 }

@@ -54,6 +54,8 @@ mod noise;
 mod optics;
 mod params;
 #[cfg(test)]
+mod pins;
+#[cfg(test)]
 mod saved;
 mod sensor;
 #[cfg(test)]

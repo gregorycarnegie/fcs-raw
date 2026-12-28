@@ -333,4 +333,40 @@ mod tests {
             let _ = parse(&text);
         }
     }
+
+    /// Up to the limits a document is read, and past them not.
+    #[gtest]
+    fn size_and_parts_are_bounded() {
+        let long = |n: usize| "<a/>".to_owned() + &" ".repeat(n - 4);
+        expect_that!(parse(&long(MAX_SIZE)), ok(anything()));
+        expect_that!(parse(&long(MAX_SIZE + 1)), err(pat!(Error::TooLarge(_))));
+        // The root, elements of two parts each, and `rest` more.
+        let many = |rest: usize| {
+            let two = "<b c=\"\"/>".repeat(MAX_PARTS / 2 - 1);
+            format!("<a>{two}{}</a>", "<d/>".repeat(rest))
+        };
+        expect_that!(parse(&many(1)).is_ok(), eq(true));
+        expect_that!(parse(&many(2)).err(), some(pat!(Error::TooLarge(_))));
+    }
+
+    /// Namespaces are declared once, and what is inside is set in.
+    #[gtest]
+    fn a_document_is_written_for_people_too() {
+        let mut root = Element::new("u:1", "x");
+        let mut child = Element::new("u:1", "y");
+        child.children.push(Element::new("u:1", "z"));
+        root.children.push(child);
+        let text = write(&root, &[("u:1", "a")]);
+        let lines: Vec<&str> = text.lines().collect();
+        expect_that!(
+            lines,
+            elements_are![
+                eq(&"<a:x xmlns:a=\"u:1\">"),
+                eq(&" <a:y>"),
+                eq(&"  <a:z/>"),
+                eq(&" </a:y>"),
+                eq(&"</a:x>")
+            ]
+        );
+    }
 }

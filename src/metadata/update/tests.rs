@@ -459,3 +459,88 @@ fn a_redacted_jpeg_keeps_what_its_colours_need() {
     let new = updated(&file, |_| Ok(()), Redact::default()).unwrap();
     expect_that!(new, eq(&file));
 }
+
+/// A directory whose end, where the next one's place is, the file lacks is not to be changed.
+#[gtest]
+fn a_directory_is_whole_to_its_end() {
+    let file = small(&[Entry(0x0100, 3, vec![1]), Entry(0x0101, 3, vec![1])]);
+    expect_that!(Patch::new(&file).is_ok(), eq(true));
+    for cut in 1..=4 {
+        let part = &file[..file.len() - cut];
+        expect_that!(Patch::new(part).is_err(), eq(true), "{cut}");
+    }
+}
+
+/// `main`, and those of `more` that each is chained to by the one before.
+fn chained(main: &[Entry], more: &[&[Entry]]) -> Vec<u8> {
+    let mut file = small(main);
+    let mut at = 8;
+    for fields in more {
+        let next = file.len();
+        let n = usize::from(u16::from_le_bytes([file[at], file[at + 1]]));
+        let end = at + 2 + n * 12;
+        file[end..end + 4].copy_from_slice(&(next as u32).to_le_bytes());
+        file.extend(directory(next, fields));
+        at = next;
+    }
+    file
+}
+
+/// Only what is of a picture has another after it.
+#[gtest]
+fn directories_of_pictures_are_followed() {
+    let count = |second: &[Entry]| {
+        let file = chained(&[], &[second, &[Entry(0x0100, 3, vec![1])]]);
+        Patch::new(&file).unwrap().tables().unwrap().len()
+    };
+    for place in [STRIPS[0], TILES[0], JPEG_STREAM[0]] {
+        expect_that!(count(&[Entry(place, 4, vec![8])]), eq(3), "{place:#x}");
+    }
+    expect_that!(count(&[Entry(0x0100, 3, vec![1])]), eq(2));
+}
+
+/// The rows of one strip as it is may be more than its length says; a compressed one's are not.
+#[gtest]
+fn a_strip_as_it_is_is_as_long_as_its_rows() {
+    let long = |compression: u32| {
+        let fields = [
+            Entry(0x0100, 3, vec![5]),
+            Entry(0x0101, 3, vec![4]),
+            Entry(0x0102, 3, vec![8]),
+            Entry(COMPRESSION, 3, vec![compression]),
+            Entry(STRIPS[0], 4, vec![200]),
+            Entry(0x0115, 3, vec![1]),
+            Entry(STRIPS[1], 4, vec![7]),
+        ];
+        let mut file = small(&fields);
+        file.resize(300, 0);
+        let patch = Patch::new(&file).unwrap();
+        patch.picture(&patch.tables().unwrap()[0])
+    };
+    expect_that!(long(1), elements_are![eq(&(200..220))]);
+    expect_that!(long(7), elements_are![eq(&(200..207))]);
+}
+
+/// XMP and records of the first directory are for later, others' go at once.
+#[gtest]
+fn only_the_first_directorys_own_packet_is_left() {
+    let xmp = |s: &str| Entry(XMP_TAG, 1, s.bytes().map(u32::from).collect());
+    let file = chained(&[xmp("main packet")], &[&[xmp("other packet")]]);
+    for (main, stays) in [(true, true), (false, false)] {
+        let mut patch = Patch::new(&file).unwrap();
+        redact_tiff(&mut patch, PLACE, main).unwrap();
+        expect_that!(holds(&patch.bytes, "main packet"), eq(stays));
+        expect_false!(holds(&patch.bytes, "other packet"));
+    }
+}
+
+/// A packet that comes before EXIF is written there again.
+#[gtest]
+fn a_packet_stays_before_exif() {
+    let mut xmp = Xmp::default();
+    xmp.set(Property::text(ns::DC, "source", "x"));
+    let packet = xmp.to_packet().unwrap();
+    let file = with_segment(&jpeg(), APP1, &[jpeg_file::XMP, packet.as_bytes()]);
+    let new = updated(&file, |_| Ok(()), Redact::default()).unwrap();
+    expect_that!(new, eq(&file));
+}

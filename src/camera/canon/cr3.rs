@@ -398,9 +398,10 @@ impl QpMap {
 }
 
 /// The width a stage's samples need for its coefficients at a right seam: the coefficients
-/// to reconstruct `m` samples there (section 4.2, rule 1).
+/// to reconstruct `m` samples there (section 4.2, rule 1): half of an odd `m` rounded up, or half
+/// of an even one and one more.
 fn need(m: usize) -> usize {
-    if m % 2 == 1 { m.div_ceil(2) } else { m / 2 + 1 }
+    m / 2 + 1
 }
 
 /// Per level (finest first): the high-pass width (with a left seam's extra column), the
@@ -959,9 +960,9 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             .ifd(note.first_ifd)
             .ok()
             .and_then(|ifd| note.get(&ifd, CANON_SENSOR_INFO).ok()?)
-            .filter(|info| info.len() > 8)
+        && let [_, _, _, _, _, left, top, right, bottom, ..] = info[..]
     {
-        let [left, top, right, bottom] = [info[5], info[6], info[7], info[8]].map(|v| v as u32);
+        let [left, top, right, bottom] = [left, top, right, bottom].map(|v| v as u32);
         area = crate::geometry::active_area(width, height, top, left, bottom + 1, right + 1)
             .unwrap_or(area);
     }
@@ -990,7 +991,11 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
 #[cfg(test)]
 pub(crate) mod tests {
     pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
-        vec![("canon.cr3", cr3(0, 14))]
+        vec![
+            ("canon.cr3", cr3(0, 14)),
+            ("canon_tiles.cr3", two_tiles(false, 1)),
+            ("canon_tiles_v2.cr3", two_tiles(true, 2)),
+        ]
     }
 
     use super::*;
@@ -998,6 +1003,8 @@ pub(crate) mod tests {
         Bits, ESCAPE, ESCAPE_BITS, QP_ESCAPE, adapt, blend, med, signed,
     };
     use crate::camera::canon::cr3_wavelet::line;
+    use crate::pinned::pinned;
+    use crate::seeds::digits;
     use googletest::prelude::*;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -1147,6 +1154,9 @@ pub(crate) mod tests {
                 expect_that!(extras, eq(EXTRAS[w % 8][l]), "w {w} level {}", l + 1);
                 n = n.div_ceil(2);
             }
+            // A left seam adds its column, whatever is on the right.
+            let both = widths(w, true, true);
+            expect_that!(both, eq(got.map(|(hw, lw, made)| (hw + 1, lw, made))));
         }
     }
 
@@ -1642,8 +1652,13 @@ pub(crate) mod tests {
         sample.extend([0; 4]);
         assert_eq!(sample.len(), 112);
         sample.extend(planes.concat());
+        in_boxes(&cmp1, &sample, &[])
+    }
+
+    /// The file of an image header and its sample, with `more` in its moov.
+    fn in_boxes(cmp1: &[u8], sample: &[u8], more: &[u8]) -> Vec<u8> {
         let mut craw = vec![0; 82];
-        craw.extend(boxed(b"CMP1", &cmp1));
+        craw.extend(boxed(b"CMP1", cmp1));
         let mut stsd = vec![0, 0, 0, 0, 0, 0, 0, 1];
         stsd.extend(boxed(b"CRAW", &craw));
         let mut stsz = vec![0; 4];
@@ -1662,10 +1677,229 @@ pub(crate) mod tests {
             ]
             .concat();
             let trak = boxed(b"mdia", &boxed(b"minf", &boxed(b"stbl", &stbl)));
-            boxed(b"moov", &boxed(b"trak", &trak))
+            boxed(b"moov", &[more, &boxed(b"trak", &trak)].concat())
         };
         let at = (ftyp.len() + moov_of(0).len() + 8) as u64;
-        [ftyp, moov_of(at), boxed(b"mdat", &sample)].concat()
+        [ftyp, moov_of(at), boxed(b"mdat", sample)].concat()
+    }
+
+    /// An image header for `[w, h]` in tiles of `tile` across, its sample's headers `headers` long.
+    fn cmp1_of(v2: bool, [w, h, tile, headers]: [u32; 4], kind: [u8; 3]) -> Vec<u8> {
+        let mut cmp1 = vec![0; 36];
+        cmp1[4] = 1 + u8::from(v2);
+        for (at, v) in [(8, w), (12, h), (16, tile), (20, h), (28, headers)] {
+            cmp1[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        cmp1[24..27].copy_from_slice(&kind);
+        cmp1
+    }
+
+    /// The headers of a sample's `tiles`: per plane its bands' sizes, each with three bytes unused.
+    /// A second version's tiles have five bytes of QP and three of something else before them.
+    fn heads_of(v2: bool, tiles: &[Vec<Vec<usize>>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let second = u8::from(v2) << 4;
+        for (t, planes) in tiles.iter().enumerate() {
+            let size = |n: usize| (n as u32).to_be_bytes();
+            let all = size(planes.iter().flatten().sum());
+            let tile = [&all[..], &[t as u8, 0, 0, 0]].concat();
+            let table = [size(5), [0, 3, 0, 0]].concat();
+            let tile = [&tile[..], if v2 { &table } else { &[] }].concat();
+            out.extend([&[0xff, 1 | second, 0, tile.len() as u8], &tile[..]].concat());
+            for (p, bands) in planes.iter().enumerate() {
+                out.extend([0xff, 2 | second, 0, 8]);
+                out.extend(size(bands.iter().sum()));
+                out.extend([(p as u8) << 4 | 8, 0, 0, 0]);
+                for (b, &n) in bands.iter().enumerate() {
+                    let q = 4 + (p + b) as u32;
+                    let how = if v2 {
+                        [
+                            &[b as u8 & 15, 0, 0, 7][..],
+                            &q.to_be_bytes(),
+                            &[0, 3, 0, 0],
+                        ]
+                        .concat()
+                    } else {
+                        (q << 19 | (b as u32 & 15) << 28 | 3).to_be_bytes().to_vec()
+                    };
+                    let band = [&size(n)[..], &how].concat();
+                    out.extend([&[0xff, 3 | second, 0, band.len() as u8], &band[..]].concat());
+                }
+            }
+        }
+        out.extend([0; 4]);
+        out
+    }
+
+    /// A lossless 32x12 CR3 of two tiles, 20 and 12 across, its left 4 columns masked, with its
+    /// metadata: orientation 6, an ISO and the sensor's borders.
+    fn two_tiles(v2: bool, layout: u8) -> Vec<u8> {
+        let (spans, ph) = ([(0, 10), (10, 6)], 6);
+        let value = |p: usize, x: usize, y: usize| match x {
+            0 | 1 => (p + (x + y) % 3) as i32 - 7680,
+            _ => (300 * p + 50 * y + 7 * x) as i32 - 5000,
+        };
+        let planes = spans.map(|(x0, tw)| {
+            let plane = |p| {
+                let rows = (0..ph).flat_map(|y| (x0..x0 + tw).map(move |x| value(p, x, y)));
+                [coded(&rows.collect::<Vec<_>>(), tw, true), vec![0; 3]].concat()
+            };
+            [0, 1, 2, 3].map(plane)
+        });
+        let sizes = planes
+            .each_ref()
+            .map(|t| t.iter().map(|p| vec![p.len()]).collect());
+        let mut sample = heads_of(v2, &sizes);
+        let cmp1 = cmp1_of(
+            v2,
+            [32, 12, 20, sample.len() as u32],
+            [14, 0x40 | layout, 0],
+        );
+        for tile in &planes {
+            sample.extend([0; 8].iter().filter(|_| v2));
+            sample.extend(tile.concat());
+        }
+        let tiff = |entry: [u8; 12], after: &[u8]| {
+            [&b"II*\0\x08\0\0\0\x01\0"[..], &entry, &[0; 4], after].concat()
+        };
+        let borders = [0u16, 32, 12, 0, 0, 5, 1, 30, 10, 0, 0, 0, 0];
+        let [tag, tag_high] = CANON_SENSOR_INFO.to_le_bytes();
+        let meta = [
+            &CANON_UUID[..],
+            &boxed(b"CMT1", &tiff(*b"\x12\x01\x03\0\x01\0\0\0\x06\0\0\0", &[])),
+            &boxed(
+                b"CMT2",
+                &tiff(*b"\x27\x88\x03\0\x01\0\0\0\x20\x03\0\0", &[]),
+            ),
+            &boxed(
+                b"CMT3",
+                &tiff(
+                    [tag, tag_high, 3, 0, 13, 0, 0, 0, 26, 0, 0, 0],
+                    borders.map(u16::to_le_bytes).as_flattened(),
+                ),
+            ),
+        ]
+        .concat();
+        in_boxes(&cmp1, &sample, &boxed(b"uuid", &meta))
+    }
+
+    /// Each byte of the headers changed, they are read or refused as they were.
+    #[test]
+    fn headers_are_read_as_they_were() {
+        let mut lines = Vec::new();
+        let mut each = |name: &str, bytes: &[u8], read: &dyn Fn(&[u8]) -> String| {
+            lines.push(format!("{name} whole {}", read(bytes)));
+            for at in 0..bytes.len() {
+                let mut bytes = bytes.to_vec();
+                let own = bytes[at];
+                let mut told = digits(&read(&bytes[..at]));
+                for v in [
+                    0,
+                    1,
+                    2,
+                    4,
+                    8,
+                    16,
+                    0x80,
+                    0xff,
+                    own ^ 1,
+                    own ^ 2,
+                    own.wrapping_add(4),
+                ] {
+                    bytes[at] = v;
+                    told += &digits(&read(&bytes));
+                }
+                lines.push(format!("{name} {at} {told}"));
+            }
+        };
+        for (name, v2, size, kind) in [
+            ("one", false, [30, 8, 16, 90], [14, 0x41, 0]),
+            ("two", true, [32, 6, 32, 90], [14, 0x42, 3]),
+        ] {
+            each(name, &cmp1_of(v2, size, kind), &|b| {
+                format!("{:?}", header(b))
+            });
+        }
+        for (name, v2, levels, tiles) in [
+            ("tiles", false, 0, 2),
+            ("tiles_v2", true, 0, 2),
+            ("bands", false, 3, 1),
+        ] {
+            let bands = if levels == 0 { 1 } else { 10 };
+            let plane = |p: usize| (0..bands).map(|b| 3 + p + b).collect::<Vec<_>>();
+            let heads = heads_of(v2, &vec![(0..4).map(plane).collect(); tiles]);
+            let h = Header {
+                v2,
+                width: 16 * tiles,
+                height: 4,
+                tile_width: 16,
+                layout: 0,
+                levels,
+                headers: heads.len(),
+            };
+            each(name, &heads, &|heads| {
+                let mut sample = heads.to_vec();
+                sample.resize(h.headers, 0);
+                sample.extend((0..400).map(|i| i as u8));
+                format!("{:?}", super::tiles(&sample, &h))
+            });
+        }
+        pinned("cr3_headers", &lines, |_| 0.0);
+    }
+
+    /// The file's borders, filter and black are those its boxes give, by where red sits.
+    #[rstest]
+    fn two_tiles_make_a_picture(#[values(false, true)] v2: bool, #[values(0, 1, 2, 3)] layout: u8) {
+        let file = two_tiles(v2, layout);
+        let raw = decode_within(&file, 32 * 12).unwrap();
+        assert_eq!((raw.width, raw.partial, raw.orientation), (32, false, 6));
+        assert_eq!(raw.active_area, (5, 1, 26, 10));
+        // The first colour of the area's corner, at column 5 and row 1.
+        let own = [[0, 1, 1, 2], [1, 0, 2, 1], [1, 2, 0, 1], [2, 1, 1, 0]][layout as usize];
+        assert_eq!(raw.cfa, Some(Cfa::bayer([own[3], own[2], own[1], own[0]])));
+        // The value of the plane's own sample at column 12 and row 4: the second tile's.
+        let (dy, dx) = (usize::from(layout >> 1), usize::from(layout & 1));
+        let at = |p: usize| raw.data[(8 + (p >> 1 ^ dy)) * 32 + 24 + (p & 1 ^ dx)];
+        let want = |p: u16| 8192 - 5000 + 300 * p + 200 + 84;
+        assert_eq!([0, 1, 2, 3].map(at), [0, 1, 2, 3].map(want));
+    }
+
+    #[gtest]
+    fn the_first_of_the_largest_tracks_is_the_image() {
+        let trak = |w, h| {
+            let file = in_boxes(&cmp1_of(false, [w, h, w, 4], [14, 0x40, 0]), &[0; 40], &[]);
+            boxed(b"trak", path(&file, &[b"moov", b"trak"]).unwrap())
+        };
+        for (sizes, want) in [
+            ([(20, 2), (8, 8)], "8x8 "),
+            ([(8, 8), (20, 2)], "8x8 "),
+            ([(4, 16), (8, 8)], "4x16 "),
+        ] {
+            let moov = boxed(b"moov", &sizes.map(|(w, h)| trak(w, h)).concat());
+            let file = [boxed(b"ftyp", b"crx "), moov, vec![0; 2000]].concat();
+            let error = decode_within(&file, 1).unwrap_err().to_string();
+            expect_that!(error, contains_substring(want));
+        }
+    }
+
+    /// A box may give its size in eight bytes, or none: it is then the rest.
+    #[gtest]
+    fn boxes_have_sizes_of_every_kind() {
+        let long = [
+            &[0, 0, 0, 1][..],
+            b"long",
+            &[0, 0, 0, 0, 0, 0, 0, 19],
+            b"abc",
+        ]
+        .concat();
+        let rest = [&[0; 4][..], b"restdefg"].concat();
+        let all = [boxed(b"some", b"xy"), long, rest].concat();
+        let want: [([u8; 4], &[u8]); 3] =
+            [(*b"some", b"xy"), (*b"long", b"abc"), (*b"rest", b"defg")];
+        expect_that!(boxes(&all).collect::<Vec<_>>(), eq(&want.to_vec()));
+        // No box is shorter than its own head.
+        expect_that!(boxes(&[0, 0, 0, 7, 0, 0, 0, 0]).count(), eq(0));
+        expect_that!(boxes(&[0, 0, 0, 8, 0, 0, 0, 0]).count(), eq(1));
     }
 
     #[gtest]

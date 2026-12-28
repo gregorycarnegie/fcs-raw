@@ -408,3 +408,83 @@ impl<'a> Sensor<'a> {
         sums.iter().map(mean).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{RGGB, scene, sensor};
+    use super::*;
+    use crate::Cfa;
+    use googletest::prelude::*;
+
+    /// A sample is mended for being past what its neighbours allow, not for being at it.
+    #[gtest]
+    fn a_sample_that_just_stands_out_is_left() {
+        let raw = sensor(None, 5, 5, scene);
+        let params = SensorParams::default();
+        let own = Sensor::new(&raw, &params);
+        let mended = |v: f32, around: f32, beside: f32| {
+            let mut plane = vec![around; 25];
+            for i in [7, 11, 13, 17] {
+                plane[i] = beside;
+            }
+            plane[12] = v;
+            own.mend(&mut plane, &(0..5), &(0..5));
+            plane[12] != v
+        };
+        // Beside a grey sample are ones of its own colour, half as bright or twice.
+        let at = 1.5 * 0.5 + 0.01;
+        expect_that!(
+            (mended(at, 0.5, 0.1), mended(1.0, 0.5, 0.1)),
+            eq((false, true))
+        );
+        let at = 0.5 * 0.5 - 0.01;
+        expect_that!(
+            (mended(at, 0.5, 0.9), mended(0.1, 0.5, 0.9)),
+            eq((false, true))
+        );
+    }
+
+    /// Rows of next to no light are not brought to others'.
+    #[gtest]
+    fn greens_of_no_light_are_left() {
+        let raw = sensor(Some(Cfa::bayer(RGGB)), 2, 2, scene);
+        let params = SensorParams::default();
+        let own = Sensor::new(&raw, &params);
+        let evened = |one: f32, two: f32| {
+            let mut plane = vec![0.5, one, two, 0.5];
+            own.even(&mut plane, &(0..2), &(0..2));
+            [plane[1], plane[2]]
+        };
+        expect_that!(evened(0.2, 0.21), each(near(0.205, 1e-6)));
+        for pair in [[1e-4, 2e-4], [2e-4, 1e-4], [0.5, 0.0], [0.0, 0.5]] {
+            expect_that!(evened(pair[0], pair[1]), eq(pair));
+        }
+    }
+
+    /// Wherever it starts, a part is that of the whole.
+    #[gtest]
+    fn a_part_may_start_anywhere() {
+        let params = SensorParams::default();
+        for cfa in [Cfa::bayer(RGGB), super::super::tests::x_trans()] {
+            let raw = sensor(Some(cfa), 80, 4, scene);
+            let own = Sensor::new(&raw, &params);
+            let whole = own.rgb(1, 0..80, 0..4);
+            for x in 0..79 {
+                let part = own.rgb(1, x..x + 1, 1..3);
+                expect_that!(part.data, eq(&whole.part(x..x + 1, 1..3).data), "{x}");
+            }
+        }
+    }
+
+    /// One column of a Bayer filter has no blue.
+    #[gtest]
+    fn a_colour_that_is_not_there_is_as_green_is() {
+        let raw = sensor(Some(Cfa::bayer(RGGB)), 1, 8, scene);
+        let params = SensorParams::default();
+        let made = Sensor::new(&raw, &params).rgb(2, 0..1, 0..4);
+        for [red, green, blue] in made.data {
+            expect_that!(blue, eq(green));
+            expect_that!(red, not(eq(green)));
+        }
+    }
+}

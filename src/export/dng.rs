@@ -79,31 +79,7 @@ impl<'a> Dng<'a> {
         }
         let bytes = self.file(raw)?;
         let again = dng::decode_within(&bytes, usize::MAX)?;
-        let count = raw.width * raw.height * raw.cpp;
-        let same = match (&raw.floats, &again.floats) {
-            (Some(old), Some(new)) => {
-                let bits = |v: &f32| v.to_bits();
-                old[..count].iter().map(bits).eq(new.iter().map(bits))
-            }
-            (None, None) => raw.data[..count] == again.data,
-            _ => false,
-        };
-        let placed = (
-            raw.width,
-            raw.height,
-            raw.cpp,
-            raw.active_area,
-            raw.crop,
-            raw.cfa,
-        ) == (
-            again.width,
-            again.height,
-            again.cpp,
-            again.active_area,
-            again.crop,
-            again.cfa,
-        );
-        match same && placed {
+        match is_same(raw, &again) {
             true => Ok(bytes),
             false => Err(Error::Unsupported(
                 "the image cannot be saved as a DNG without changing it".into(),
@@ -182,6 +158,35 @@ impl<'a> Dng<'a> {
     }
 }
 
+/// Whether `again` has the samples of `raw`, to the bit, in the same places.
+fn is_same(raw: &Raw, again: &Raw) -> bool {
+    let count = raw.width * raw.height * raw.cpp;
+    let same = match (&raw.floats, &again.floats) {
+        (Some(old), Some(new)) => {
+            let bits = |v: &f32| v.to_bits();
+            old[..count].iter().map(bits).eq(new.iter().map(bits))
+        }
+        (None, None) => raw.data[..count] == again.data,
+        _ => false,
+    };
+    let placed = (
+        raw.width,
+        raw.height,
+        raw.cpp,
+        raw.active_area,
+        raw.crop,
+        raw.cfa,
+    ) == (
+        again.width,
+        again.height,
+        again.cpp,
+        again.active_area,
+        again.crop,
+        again.cfa,
+    );
+    same && placed
+}
+
 /// The samples as the file has them.
 fn samples(raw: &Raw) -> Vec<u8> {
     let count = raw.width * raw.height * raw.cpp;
@@ -218,7 +223,7 @@ fn sensor<'a>(raw: &Raw, bytes: &'a [u8], version: &mut u8) -> Result<Directory<
             let (cols, rows) = cfa.size();
             out.short(tag::PHOTOMETRIC, &[tag::CFA as u16]);
             out.short(tag::CFA_REPEAT_PATTERN_DIM, &[rows as u16, cols as u16]);
-            let pattern = (0..rows * cols).map(|i| cfa.at(i / cols, i % cols));
+            let pattern = (0..rows * cols).map(|i| cfa.at(i / cols, i));
             out.set(tag::CFA_PATTERN, Value::Byte(pattern.collect()));
         }
         None => out.short(tag::PHOTOMETRIC, &[LOSSY_JPEG as u16]),
@@ -599,5 +604,63 @@ mod tests {
             let version = tiff.get(&ifd0, tag).unwrap();
             expect_that!(version.map(|v| v[0]), some(eq(1.0)));
         }
+    }
+
+    /// Rows go in strips of about a megabyte, and the levels of each of the samples come back.
+    #[googletest::test]
+    fn samples_go_in_strips() {
+        let mut raw = mosaic();
+        (raw.cpp, raw.cfa, raw.source) = (3, None, Source::LinearRaw);
+        (raw.width, raw.height) = (400, 1000);
+        (raw.active_area, raw.crop) = ((0, 0, 400, 1000), (0, 0, 400, 1000));
+        raw.data = (0..400 * 1000 * 3).map(|i| (i % 5003) as u16).collect();
+        (raw.xyz_to_cam, raw.hue_sat_map, raw.profile) = (None, None, None);
+        (raw.look_table, raw.tone_curve) = (None, None);
+        raw.black = Black {
+            repeat: (1, 2),
+            levels: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            ..Black::default()
+        };
+        let file = Dng::new().encode(&raw).unwrap();
+        let tiff = crate::tiff::Tiff::new(&file).unwrap();
+        let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+        let at = tiff.get(&ifd0, tag::SUB_IFDS).unwrap().unwrap()[0] as usize;
+        let sensor = tiff.ifd(at).unwrap();
+        let get = |tag| tiff.get(&sensor, tag).unwrap().unwrap();
+        expect_that!(get(ROWS_PER_STRIP), eq(&vec![436.0]));
+        let lengths = [436, 436, 128].map(|rows| f64::from(rows * 2400));
+        expect_that!(get(tag::STRIP_BYTE_COUNTS), eq(&lengths.to_vec()));
+        let again = decode(&file).unwrap();
+        expect_that!(again.black.repeat, eq((1, 2)));
+        expect_that!(again.black.levels, eq(&raw.black.levels));
+    }
+
+    #[googletest::test]
+    fn an_image_of_nothing_is_refused() {
+        let mut raw = mosaic();
+        for crop in [(0, 0, 0, 0), (0, 0, 0, 2), (2, 2, 2, 0)] {
+            raw.crop = crop;
+            expect_that!(Dng::new().encode(&raw).is_err(), eq(true), "{crop:?}");
+        }
+    }
+
+    #[googletest::test]
+    fn a_change_of_any_sample_or_place_is_seen() {
+        let raw = mosaic();
+        let sees = |change: fn(&mut Raw)| {
+            let mut other = raw.clone();
+            change(&mut other);
+            !is_same(&raw, &other)
+        };
+        expect_false!(sees(|_| ()));
+        expect_true!(sees(|r| r.data[23] ^= 1));
+        expect_true!(sees(|r| r.crop.0 = 0));
+        expect_true!(sees(|r| r.floats = Some(vec![0.0; 24])));
+        let mut old = raw.clone();
+        old.floats = Some(vec![0.0; 24]);
+        let mut new = old.clone();
+        expect_true!(is_same(&old, &new));
+        new.floats = Some(vec![-0.0; 24]);
+        expect_false!(is_same(&old, &new));
     }
 }

@@ -560,4 +560,22 @@ mod tests {
         let x = other.get("urn:mine", "n").unwrap().field("urn:mine", "x");
         expect_that!(x.and_then(Property::as_text), some(eq("1")));
     }
+
+    /// RDF's own marks are of the property, not fields of it.
+    #[gtest]
+    fn an_empty_property_with_a_mark_is_a_text() {
+        for mark in ["datatype", "ID", "nodeID"] {
+            let packet = PACKET.replace(
+                "<my:u my:x=\"1\" my:z=\"2\"/>",
+                &format!("<my:u rdf:{mark}=\"m\"/>"),
+            );
+            let x = Xmp::parse(packet.as_bytes()).unwrap();
+            let property = x.get("urn:mine", "u").unwrap();
+            expect_that!(property.value, eq(&XmpValue::Text(String::new())), "{mark}");
+            expect_that!(
+                property.qualifiers,
+                elements_are![eq(&Property::text(ns::RDF, mark, "m"))]
+            );
+        }
+    }
 }

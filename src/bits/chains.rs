@@ -658,4 +658,73 @@ mod tests {
         expect_that!(units(&codes, &data, bad * 8).is_some(), eq(true));
         expect_that!(units(&codes, &data, bad * 8 + 1).is_none(), eq(true));
     }
+
+    /// Markers are found where two pieces meet, and an 0xFF that ends the data is none of it.
+    #[gtest]
+    fn markers_are_found_where_pieces_meet() {
+        for at in [5, PIECE - 1, PIECE, PIECE + 7, 2 * PIECE - 1] {
+            let mut coded = vec![7u8; 2 * PIECE + 40];
+            coded[at..at + 2].copy_from_slice(&[0xFF, 0xD3]);
+            expect_that!(unstuffed(&coded).len(), eq(at));
+            let parts: Vec<usize> = intervals(&coded).iter().map(|p| p.len()).collect();
+            expect_that!(parts, eq(&vec![at, 2 * PIECE + 38 - at]));
+        }
+        expect_that!(unstuffed(&[1, 0xFF, 0, 2, 0xFF]), eq(&[1, 0xFF, 2]));
+    }
+
+    /// Differences that 16 bits do not hold are told apart by their numbers, across windows too.
+    #[gtest]
+    fn wide_differences_are_told_by_their_number() {
+        // Codes of 4 bits for categories 0 to 14 and of 5 for the last two, all followed by bits.
+        let counts = [0, 0, 0, 15, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let a = Huffman::new(&counts, &std::array::from_fn::<u8, 17, _>(|i| i as u8)).unwrap();
+        let codes = Steps::jpeg(&[&a], true);
+        let plain = noise(99, 5 * PIECE + 123);
+        let (total, stride) = (200_000, 700);
+        let one = run(&codes, &plain, 0, usize::MAX, total, 0, Vec::new());
+        assert!(one.wide.len() > 50);
+        for window in [1, 2, 9] {
+            let (mut got, mut from) = (Vec::new(), 0);
+            let read = rows_by(
+                window,
+                &codes,
+                Stored::Plain(&plain),
+                total,
+                stride,
+                |n, chain| {
+                    for y in 0..n {
+                        let first = from + y * stride;
+                        let want = one
+                            .wide
+                            .iter()
+                            .filter(|(i, _)| (first..first + stride).contains(i));
+                        let row = chain.wide(y * stride, stride);
+                        got.push(row.eq(want.map(|&(_, v)| v)));
+                    }
+                    from += n * stride;
+                    Some(())
+                },
+            );
+            expect_that!(read, some(eq(total)));
+            expect_that!(got, eq(&vec![true; total / stride]));
+        }
+    }
+
+    /// Those too wide for 16 bits are of a window from its first place to before its end.
+    #[gtest]
+    fn wide_ones_are_of_their_places() {
+        let chain = Chain {
+            parts: vec![((0..10).collect(), 0)],
+            wide: vec![(2, 70000), (5, 80000), (7, 90000)],
+            units: Vec::new(),
+            starts: vec![0],
+            len: 10,
+        };
+        let of = |chain: &Chain, at, n| chain.wide(at, n).collect::<Vec<_>>();
+        expect_that!(of(&chain, 2, 3), eq(&vec![70000]));
+        expect_that!(of(&chain, 3, 5), eq(&vec![80000, 90000]));
+        let after = chain.after(5);
+        expect_that!(after.wide, eq(&vec![(0, 80000), (2, 90000)]));
+        expect_that!(after.len, eq(5));
+    }
 }

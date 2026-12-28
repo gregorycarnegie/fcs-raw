@@ -357,6 +357,32 @@ mod tests {
             tiff.ifd_end(8, &inline),
             eq(8 + 2 + inline.0.len() * 12 + 4)
         );
+        // By how wide a value of each kind is.
+        for (kind, width) in [
+            (1, 1),
+            (2, 1),
+            (3, 2),
+            (4, 4),
+            (5, 8),
+            (7, 1),
+            (9, 4),
+            (12, 8),
+        ] {
+            let bytes = match little {
+                true => [
+                    &b"II*\0\x08\0\0\0\x01\0\x10\0"[..],
+                    &[kind, 0, 5, 0, 0, 0, 100, 0, 0, 0],
+                ],
+                false => [
+                    &b"MM\0*\0\0\0\x08\0\x01\0\x10"[..],
+                    &[0, kind, 0, 0, 0, 5, 0, 0, 0, 100],
+                ],
+            };
+            let bytes = [bytes.concat(), vec![0; 200]].concat();
+            let tiff = Tiff::new(&bytes).unwrap();
+            let end = tiff.ifd_end(8, &tiff.ifd(8).unwrap());
+            assert_that!(end, eq(100 + 5 * width), "{kind}");
+        }
     }
 
     #[rstest]

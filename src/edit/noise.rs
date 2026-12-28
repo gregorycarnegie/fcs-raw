@@ -183,4 +183,77 @@ mod tests {
         let still = measured(&steps(240, 160, [0.0; 2])).unwrap();
         expect_that!(still, each(all![ge(0.0), lt(1e-6)]));
     }
+
+    /// Black says nothing of how noise goes with light.
+    #[gtest]
+    fn noise_is_not_measured_in_the_dark() {
+        let is = [4e-4, 4e-5];
+        let mut raw = steps(240, 160, is);
+        let [scale, offset] = measured(&raw).unwrap();
+        let mut darken = |part: std::ops::Range<usize>, to: fn(usize) -> u16| {
+            let data = raw.data.iter_mut().enumerate();
+            let part = data.filter(|(i, _)| part.contains(&(i % 240)));
+            part.for_each(|(i, v)| *v = to(i));
+            measured(&raw).unwrap()
+        };
+        let dark = darken(0..40, |_| 100);
+        expect_that!(dark[0], near(scale, scale * 0.5));
+        expect_that!(dark[1], near(offset, offset * 0.5));
+        // Less than a level above it, on average, is as dark as is told apart.
+        let faint = darken(120..160, |i| 100 + (crate::pinned::chance(i) % 2) as u16);
+        expect_that!(faint, each(ge(0.0)));
+    }
+
+    /// Twelve even parts of a brightness are enough to tell its noise by.
+    #[gtest]
+    fn a_dozen_parts_tell_a_brightness() {
+        let found = |across: usize| {
+            // All clipped but three greys; the last holds four parts across and three down.
+            let area = |x: usize, y: usize| match (x, y) {
+                (0..60, 0..60) => Some(0.45),
+                (100..160, 0..60) => Some(0.22),
+                (200.., 100..125) if x < 200 + across => Some(0.1),
+                _ => None,
+            };
+            let mut raw = sensor(Some(Cfa::bayer(RGGB)), 338, 242, |_, _| [1.0; 3]);
+            for (i, v) in raw.data.iter_mut().enumerate() {
+                if let Some(light) = area(i % 338, i / 338) {
+                    let own = light + (4e-4 * light + 4e-6f32).sqrt() * noise(i);
+                    *v = (100.0 + own * 4000.0) as u16;
+                }
+            }
+            measured(&raw).is_some()
+        };
+        expect_that!((found(29), found(24)), eq((true, false)));
+    }
+
+    /// Noise as strong as the light is none a sensor has.
+    #[gtest]
+    fn too_much_noise_is_none() {
+        let raw = sensor(Some(Cfa::bayer(RGGB)), 240, 160, |_, _| [0.0; 3]);
+        let mut raw = raw;
+        for (i, v) in raw.data.iter_mut().enumerate() {
+            let one_in = [4, 8, 16, 32][i % 240 / 60];
+            *v = 100 + 3500 * u16::from(crate::pinned::chance(i).is_multiple_of(one_in));
+        }
+        expect_that!(measured(&raw), none());
+    }
+
+    /// Where samples reach nine tenths of white they may have clipped.
+    #[gtest]
+    fn noise_is_not_measured_near_white() {
+        let raw = steps(240, 160, [4e-4, 4e-6]);
+        let up_to = |most: f32| {
+            let mut floats = raw.clone();
+            (floats.white, floats.black.levels) = ([1.0; 3], vec![0.0]);
+            let level = |(i, v): (usize, &u16)| match i % 240 % 16 {
+                0 | 1 => most,
+                _ => ((f32::from(*v) - 100.0) / 4000.0).min(most),
+            };
+            floats.floats = Some(raw.data.iter().enumerate().map(level).collect());
+            floats.data.fill(0);
+            measured(&floats).is_some()
+        };
+        expect_that!((up_to(0.05), up_to(0.9)), eq((true, false)));
+    }
 }

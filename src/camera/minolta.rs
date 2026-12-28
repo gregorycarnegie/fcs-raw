@@ -336,4 +336,84 @@ pub(crate) mod tests {
         );
         expect_that!(decode_within(b"\0MRM\0\0\0\x40", 1 << 20), err(anything()));
     }
+
+    /// Files of both layouts and every filter, and of blocks to and past their most.
+    #[test]
+    fn files_are_read_as_they_were() {
+        use crate::pinned::{chance, pinned, sum};
+        let mut lines = Vec::new();
+        let block = |name: &[u8; 4], body: &[u8]| {
+            [&name[..], &(body.len() as u32).to_be_bytes(), body].concat()
+        };
+        for (layout, len) in [([12, 12, 0x59], 72), ([16, 12, 0x52], 96)] {
+            for filter in 0..=5 {
+                for (empty, ttw) in [(0, true), (3, false), (62, true), (63, true)] {
+                    let mut file = header(8, 6, layout);
+                    let end = file.len();
+                    file[end - 1] = filter;
+                    for _ in 0..empty {
+                        file.extend(block(b"\0PAD", &[]));
+                    }
+                    if ttw {
+                        let tiff = [
+                            &b"II*\0\x08\0\0\0"[..],
+                            &directory(&[(ORIENTATION, 3, 1, 6)]),
+                        ]
+                        .concat();
+                        file.extend(block(b"\0TTW", &tiff));
+                    }
+                    let size = (file.len() - 8) as u32;
+                    file[4..8].copy_from_slice(&size.to_be_bytes());
+                    // Noise, or samples whose greens are where red and green come first.
+                    let sample = |i: usize| match (len, (i / 2 + i / 16) % 2) {
+                        (96, 1) if filter < 3 => 1,
+                        _ => chance(i) as u8,
+                    };
+                    file.extend((0..len).map(sample));
+                    let told = decode_within(&file, 48).map(|raw| {
+                        let data = sum(raw.data.iter().map(|&v| v.into()));
+                        let filter = raw.cfa.map(|c| format!("{c:?}")[36..46].to_owned());
+                        (
+                            raw.width,
+                            raw.height,
+                            raw.crop,
+                            raw.orientation,
+                            filter,
+                            data,
+                        )
+                    });
+                    lines.push(format!("{}/{filter} {empty}{ttw} {told:?}", layout[0]));
+                }
+            }
+        }
+        let scan: Vec<u8> = (0..RD175_LEN).map(|i| chance(i) as u8).collect();
+        let raw = rd175(&scan).unwrap();
+        for (part, rows) in raw.data.chunks(raw.width * 100).enumerate() {
+            lines.push(format!(
+                "rd175 {part} {}",
+                sum(rows.iter().map(|&v| v.into()))
+            ));
+        }
+        assert!(rd175(&scan[1..]).is_none());
+        pinned("minolta", &lines, |_| 0.0);
+    }
+
+    /// Without a preview, the gains of whichever filter there is balance the picture.
+    #[gtest]
+    fn the_gains_are_of_the_stated_filter() {
+        let neutral = |filter: u8, gains: [u16; 4]| {
+            let mut file = header(128, 96, [12, 12, 0x59]);
+            let end = file.len();
+            file[end - 1] = filter;
+            file.extend([&b"\0WBG"[..], &[0, 0, 0, 12, 2, 2, 2, 2]].concat());
+            file.extend(gains.map(u16::to_be_bytes).as_flattened());
+            let len = (file.len() - 8) as u32;
+            file[4..8].copy_from_slice(&len.to_be_bytes());
+            file.extend([0xAB, 0xC1, 0x23].repeat(128 * 96 / 2));
+            decode_within(&file, 1 << 20).unwrap().neutral
+        };
+        let one = neutral(1, [512, 256, 256, 320]);
+        expect_that!(neutral(4, [256, 320, 512, 256]), eq(one));
+        expect_that!(neutral(0, [512, 256, 256, 320]), not(eq(one)));
+    }
 }

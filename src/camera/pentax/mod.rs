@@ -244,4 +244,19 @@ pub(crate) mod tests {
             prop_assert_eq!(decode(&bytes, w, h, &hex(K10D), false).unwrap(), want);
         }
     }
+
+    #[gtest]
+    fn no_samples_are_no_picture() {
+        let codes = pentax_table(&hex(K10D), false).unwrap();
+        expect_that!(on_every_core(&[0; 64], 4, 0, &codes, 0), none());
+    }
+
+    #[gtest]
+    fn an_aoc_notes_directory_follows_its_byte_order() {
+        let entry = crate::camera::tests::directory(&[(0x220, 4, 1, 7)]);
+        let file = crate::camera::tests::with_maker_note(&[b"AOC\0II", &entry[..]].concat());
+        let tiff = Tiff::new(&file).unwrap();
+        let (inner, ifd) = note(&tiff, &tiff.ifd(8).unwrap()).unwrap();
+        expect_that!(inner.uint(&ifd, 0x220).unwrap(), eq(7));
+    }
 }

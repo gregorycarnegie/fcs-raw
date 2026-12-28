@@ -180,7 +180,7 @@ impl GainTableMap {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::dng::tests::{Field, build, image_fields};
     use googletest::prelude::*;
@@ -343,5 +343,41 @@ mod tests {
         bytes[8..16].fill(0);
         let map = parse(&bytes, true, false).unwrap();
         expect_that!(map.gain(0.9, 0.5, [0.0; 3]), near(2.0, 1e-6));
+    }
+
+    /// Gains of three rows and brightnesses, rising with all.
+    pub(crate) fn sloped() -> GainTableMap {
+        let gains: Vec<f32> = (0..18).map(|i| 1.0 + 0.1 * i as f32).collect();
+        let head = header([3, 2, 3], [0.2, 0.3, 0.1, 0.0, 0.4]);
+        parse(&[head, floats(&gains)].concat(), true, false).unwrap()
+    }
+
+    #[gtest]
+    fn gains_run_through_every_row() {
+        let map = sloped();
+        // Rows at a quarter, three quarters and one and a quarter, six gains to each.
+        for (down, want) in [
+            (0.25, 1.0),
+            (0.5, 1.3),
+            (0.875, 1.75),
+            (1.25, 2.2),
+            (9.0, 2.2),
+        ] {
+            expect_that!(map.gain(down, 0.0, [0.0; 3]), near(want, 1e-5), "{down}");
+        }
+    }
+
+    /// Bytes after the gains are nothing, and so many gains are the most there may be.
+    #[gtest]
+    fn a_map_is_as_large_as_it_says() {
+        let of = |rows: u32, bytes: usize| {
+            let head = header([rows, 1, 1], [1.0; 5]);
+            let more = [0u32.to_le_bytes().to_vec(), floats(&[1.0, 1.0, 2.0])].concat();
+            let map = parse(&[head, more, vec![255; bytes]].concat(), true, true);
+            map.map(|map| map.gains.len())
+        };
+        expect_that!((of(3, 2), of(3, 3), of(3, 9)), eq((None, Some(3), Some(3))));
+        expect_that!(of(1 << 24, 1 << 24), some(eq(1 << 24)));
+        expect_that!(of((1 << 24) + 1, (1 << 24) + 1), none());
     }
 }

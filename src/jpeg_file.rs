@@ -143,6 +143,10 @@ pub(crate) mod tests {
         let main = segment(APP1, &[XMP, b"<x ", &guid, b"/>"].concat());
         let both = file(&[main.clone(), part(3, b"def"), part(0, b"abc")]);
         expect_that!(xmp(&both).unwrap().1, some(eq(&b"abcdef".to_vec())));
+        // One that names another's has none.
+        let other = segment(APP1, &[XMP, b"<x ", &[b'B'; 32], b"/>"].concat());
+        let both = file(&[other, part(0, b"abc"), part(3, b"def")]);
+        expect_that!(xmp(&both).unwrap().1, none());
         let missing = file(&[main, part(3, b"def")]);
         expect_that!(xmp(&missing).unwrap().1, none());
     }

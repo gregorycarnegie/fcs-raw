@@ -1,0 +1,58 @@
+small 3 grey area is too small
+small 4 grey area is too small
+small 5 grey area is too small
+small 6 grey area is too small
+small 7 grey area is too small
+small 8 Neutral([1.00000, 1.00000, 1.00000])
+small 9 Neutral([1.00000, 1.00000, 1.00000])
+small 10 Neutral([1.00000, 1.00000, 1.00000])
+dark 0 grey area is too dark
+clipped 0 Neutral([1.00000, 1.00000, 1.00000])
+uneven 0 Neutral([1.00000, 1.00000, 0.66667])
+dark 1 grey area is too dark
+clipped 1 Neutral([1.00000, 0.99420, 0.99420])
+uneven 1 Neutral([0.99330, 1.00000, 0.66220])
+dark 2 Neutral([1.00000, 1.00000, 1.00000])
+clipped 2 Neutral([1.00000, 0.98847, 0.98847])
+uneven 2 Neutral([0.98668, 1.00000, 0.65779])
+dark 3 Neutral([1.00000, 1.00000, 1.00000])
+clipped 3 grey area is of more than one tone
+uneven 3 Neutral([0.98015, 1.00000, 0.65343])
+dark 4 Neutral([1.00000, 1.00000, 1.00000])
+clipped 4 grey area is of more than one tone
+uneven 4 Neutral([0.97371, 1.00000, 0.64914])
+dark 5 Neutral([1.00000, 1.00000, 1.00000])
+clipped 5 grey area is overexposed
+uneven 5 grey area is of more than one tone
+dark 6 Neutral([1.00000, 1.00000, 1.00000])
+clipped 6 grey area is overexposed
+uneven 6 grey area is of more than one tone
+dark 7 Neutral([1.00000, 1.00000, 1.00000])
+clipped 7 grey area is overexposed
+uneven 7 grey area is of more than one tone
+dark 8 Neutral([1.00000, 1.00000, 1.00000])
+clipped 8 grey area is overexposed
+uneven 8 grey area is of more than one tone
+full whole Neutral([0.50000, 0.75000, 1.00000])
+full floats Neutral([0.50000, 0.75000, 1.00000])
+light 2000--60 [0.48419, 0.35693] 2000 -60.0
+light 2000-0 [0.52665, 0.41331] 2000 0.0
+light 2000-40 [0.55967, 0.45716] 2000 40.0
+light 2857--60 [0.41871, 0.35193] 2857 -60.0
+light 2857-0 [0.44759, 0.40775] 2857 -0.0
+light 2857-40 [0.47014, 0.45131] 2857 40.0
+light 5003--60 [0.34145, 0.31165] 5003 -60.0
+light 5003-0 [0.34496, 0.35123] 5003 -0.0
+light 5003-40 [0.34761, 0.38120] 5003 40.0
+light 6504--60 [0.31758, 0.29174] 6504 -60.0
+light 6504-0 [0.31347, 0.32346] 6504 -0.0
+light 6504-40 [0.31041, 0.34705] 6504 40.0
+light 12000--60 [0.28508, 0.25819] 12000 -60.0
+light 12000-0 [0.27175, 0.27771] 12000 0.0
+light 12000-40 [0.26215, 0.29177] 12000 40.0
+light 24000--60 [0.27040, 0.23949] 24000 -60.0
+light 24000-0 [0.25274, 0.25174] 24000 0.0
+light 24000-40 [0.24029, 0.26038] 24000 40.0
+light 0.2-0.2 25000 46.6
+light 0.6-0.35 1667 -32.6
+light 0.25-0.4 8714 190.7

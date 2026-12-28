@@ -404,4 +404,67 @@ pub(crate) mod tests {
         bytes.extend(1000u32.to_le_bytes());
         expect_that!(decode_within(&bytes, 1 << 20), err(anything()));
     }
+
+    /// Files of every format, their sizes and margins what they may be.
+    #[test]
+    fn files_of_every_format_are_read_as_they_were() {
+        use crate::pinned::{chance, pinned, sum};
+        let mut lines = Vec::new();
+        let noise: Vec<u8> = (0..64).map(|i| (chance(i) % 256) as u8).collect();
+        // Literals, which format 5 squares when small.
+        let small = (0..16).fold(String::from("000000000000"), |s, i| {
+            let v = [3, 100, 255, 256, 257, 0, 30, 9000][i % 8];
+            s + if i == 8 { "11" } else { "" } + &format!("{v:016b}")
+        });
+        for format in 0..=9 {
+            for (k, (row, w, most)) in [
+                (words(&small), 16, 16),
+                (words(&small), 16, 15),
+                (words(&small), 8, 16),
+                (words(&small), 7, 16),
+                (noise.clone(), 16, 16),
+                (noise[..32].to_vec(), 16, 16),
+                (noise[..28].to_vec(), 16, 16),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for margins in [false, true] {
+                    let mut file = iiq(format, &row, w);
+                    if margins {
+                        let more = [(LEFT, 2), (TOP, 0), (WIDTH, 6), (HEIGHT, 1), (LENS, 40)];
+                        let at = le32(&file, BASE + 8).unwrap() as usize + BASE;
+                        let count = le32(&file, at).unwrap() + more.len() as u32;
+                        file[at..at + 4].copy_from_slice(&count.to_le_bytes());
+                        for (tag, value) in more {
+                            let size = if tag == LENS { 5 } else { 4 };
+                            file.extend([tag, 4, size, value].map(u32::to_le_bytes).as_flattened());
+                        }
+                    }
+                    let told = decode_within(&file, most).map(|raw| {
+                        let data = sum(raw.data.iter().map(|&v| v.into()));
+                        (raw.width, raw.crop, data, raw.data[..8].to_vec())
+                    });
+                    let parts = header_parts(&file);
+                    lines.push(format!("{format}/{k} {margins} {parts:?} {told:?}"));
+                }
+            }
+        }
+        pinned("phaseone", &lines, |_| 0.0);
+    }
+
+    /// Samples as they are, a row of them after another.
+    #[gtest]
+    fn format_0_is_plain_samples() {
+        let samples: Vec<u8> = (0..16u16).flat_map(|v| (v * 700).to_le_bytes()).collect();
+        let mut file = iiq(0, &samples, 8);
+        let entries = le32(&file, BASE + 8).unwrap() as usize + BASE + 8;
+        assert_eq!(le32(&file, entries + 16), Some(RAW_HEIGHT));
+        file[entries + 16 + 12] = 2;
+        let raw = decode_within(&file, 16).unwrap();
+        expect_that!(
+            raw.data,
+            eq(&(0..16).map(|v| v * 700).collect::<Vec<u16>>())
+        );
+    }
 }

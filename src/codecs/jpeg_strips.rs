@@ -485,4 +485,69 @@ pub(crate) mod tests {
         );
         expect_that!(in_strips(&good[..100], &[0, 200]), none());
     }
+
+    /// Rows of whole intervals begin where both counts divide.
+    #[test]
+    fn the_greatest_common_divisor_is_the_greatest() {
+        for a in 1..40 {
+            for b in 1..40 {
+                let want = (1..=a.min(b)).rev().find(|d| a % d == 0 && b % d == 0);
+                assert_eq!(Some(gcd(a, b)), want, "{a} {b}");
+            }
+        }
+    }
+
+    /// Markers where none belong, and frames of no size or said twice, are left to others.
+    #[test]
+    fn strange_markers_are_left_to_be_decoded_whole() {
+        let good = jpeg(64, 64, false, 8, 3);
+        assert!(in_strips(&good, &[0, 64]).is_some());
+        let at = |marker: u8| good.windows(2).position(|m| m == [0xFF, marker]).unwrap();
+        let (frame, second, scan) = (at(0xC0), at(0xD0), at(0xDA));
+        let with = |at: usize, marker: &[u8]| [&good[..at], marker, &good[at..]].concat();
+        let end = good.len() - 2;
+        assert_eq!(good[end..], [0xFF, 0xD9]);
+        assert!(in_strips(&with(second, &[0xFF, 0xD9]), &[0, 64]).is_none());
+        assert!(in_strips(&with(end, &[0xFF, 0xDC]), &[0, 64]).is_none());
+        let twice = with(scan, &good[frame..frame + 19]);
+        assert!(parts(&good).is_some() && parts(&twice).is_none());
+        for (place, size) in [(5, "height"), (7, "width")] {
+            let mut none = good.clone();
+            none[frame + place..][..2].fill(0);
+            assert!(parts(&none).is_none(), "{size}");
+        }
+    }
+
+    /// Bits are copied from anywhere to anywhere.
+    #[test]
+    fn bits_are_copied_as_they_are() {
+        let data: Vec<u8> = (0..30)
+            .map(|i| (crate::pinned::chance(i) % 255) as u8)
+            .collect();
+        let bit = |i: usize| data[i / 8] >> (7 - i % 8) & 1;
+        for from in 0..40 {
+            for len in [0, 1, 7, 8, 31, 32, 33, 64, 100, 200 - from] {
+                let mut out = Vec::new();
+                let mut writer = Writer::new(&mut out);
+                writer.copy(&data, from, from + len);
+                writer.finish();
+                // Without the zeros that stuffing puts after a byte of ones.
+                let mut plain = Vec::new();
+                let mut bytes = out.iter();
+                while let Some(&b) = bytes.next() {
+                    plain.push(b);
+                    if b == 0xFF {
+                        assert_eq!(bytes.next(), Some(&0));
+                    }
+                }
+                for i in 0..len {
+                    assert_eq!(
+                        plain[i / 8] >> (7 - i % 8) & 1,
+                        bit(from + i),
+                        "{from} {len} {i}"
+                    );
+                }
+            }
+        }
+    }
 }

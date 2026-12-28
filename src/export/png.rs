@@ -269,4 +269,24 @@ mod tests {
             );
         }
     }
+
+    /// The standard's sides have 31 bits.
+    #[gtest]
+    fn a_side_of_2_to_the_31_is_too_long() {
+        for (width, height) in [(1 << 31, 1), (1, 1 << 31)] {
+            let picture = Upright {
+                width,
+                height,
+                channels: 3,
+                data: super::super::Data::Eight(vec![].into()),
+                space: None,
+            };
+            let about = About {
+                tags: Default::default(),
+                xmp: None,
+                icc: None,
+            };
+            expect_that!(encode(&picture, about), err(pat!(Error::TooLarge(_))));
+        }
+    }
 }

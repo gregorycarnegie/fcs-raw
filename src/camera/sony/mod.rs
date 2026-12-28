@@ -408,4 +408,60 @@ mod tests {
         expect_that!(decode(&[0; 31], 32, 1, &c), err(anything()));
         expect_that!(decode(&[0; 30], 30, 1, &c), err(anything()));
     }
+
+    /// Tiles of four-sample JPEGs hold two rows of pairs each, over an image their last ones pass.
+    #[test]
+    fn quads_land_two_by_two() {
+        use crate::codecs::jpeg::tests::encode;
+        // Two tiles of 8x8 across and two down, over 12x14 samples.
+        let (tw, th, w, h) = (8, 8, 12, 14);
+        let sample = |t: usize, y: usize, x: usize| (t * 1000 + y * 40 + x) as u16;
+        let tile = |t: usize, tw: usize, th: usize, comps: usize| {
+            let quads = (0..th / 2).flat_map(|y| (0..tw / 2).map(move |x| (y * 2, x * 2)));
+            let four = quads.flat_map(|(y, x)| {
+                [(y, x), (y, x + 1), (y + 1, x), (y + 1, x + 1)].map(|(y, x)| sample(t, y, x))
+            });
+            encode(&four.collect::<Vec<_>>(), tw / 2 * 4 / comps, comps, 14, 1)
+        };
+        let read = |tiles: &[Vec<u8>], tile_w, tile_h| {
+            let mut bytes = b"II*\0\x08\0\0\0".to_vec();
+            let (mut offsets, mut counts) = (Vec::new(), Vec::new());
+            for t in tiles {
+                offsets.push(bytes.len() as f64);
+                counts.push(t.len() as f64);
+                bytes.extend(t);
+            }
+            let layout = Layout {
+                tile_w,
+                tile_h,
+                across: 2,
+                height: h,
+                offsets,
+                counts,
+            };
+            quad_tiles(&Tiff::new(&bytes).unwrap(), &layout, w, h)
+        };
+        let tiles: Vec<_> = (0..4).map(|t| tile(t, tw, th, 4)).collect();
+        let got = read(&tiles, tw, th).unwrap().unwrap();
+        for y in 0..h {
+            for x in 0..w {
+                let t = y / th * 2 + x / tw;
+                assert_eq!(got[y * w + x], sample(t, y % th, x % tw), "{x} {y}");
+            }
+        }
+        // Tiles of other shapes are left to others: a side odd, or of another size or number.
+        for (tile_w, tile_h) in [(9, 8), (8, 9), (10, 8), (8, 10), (4, 8), (8, 4)] {
+            assert_eq!(
+                read(&tiles, tile_w, tile_h).unwrap(),
+                None,
+                "{tile_w}x{tile_h}"
+            );
+        }
+        // The others have to be as the first.
+        let mut short = tiles.clone();
+        short[1] = tile(1, tw, 2, 4);
+        assert!(read(&short, tw, th).is_err());
+        let two: Vec<_> = (0..4).map(|t| tile(t, tw, th, 2)).collect();
+        assert_eq!(read(&two, tw, th).unwrap(), None);
+    }
 }

@@ -292,9 +292,8 @@ pub(crate) fn load<R: Read + Seek>(reader: R) -> Result<Sparse<R>> {
     let mut file = Sparse::new(reader)?;
     file.fill(0, BLOCK)?;
     let format = Format::of(&file.bytes);
-    let whole = bzip2::is_bzip2(&file.bytes);
     match format {
-        _ if whole => file.fill(0, file.bytes.len())?,
+        // What bzip2 compressed is of no format either.
         Format::Lri | Format::Cam | Format::Headerless => file.fill(0, file.bytes.len())?,
         Format::Ari => {}
         Format::Dng | Format::Tiff => file.tiff(0)?,
@@ -1188,5 +1187,354 @@ mod tests {
             b"Nikon\0",
         ];
         expect_that!(of(&scanner.concat()), eq(Source::LinearRaw));
+    }
+
+    /// What is told of every container, whole and with bytes of it changed, and which parts of it
+    /// are read to tell that.
+    #[test]
+    fn files_are_told_from_the_parts_they_were() {
+        use crate::seeds::{changed, digits};
+        let told = |bytes: &[u8]| {
+            let mut reader = Counting {
+                file: Cursor::new(bytes.to_vec()),
+                read: Vec::new(),
+            };
+            let told = format!("{:?}", inspect_from(&mut reader));
+            (
+                told,
+                format!("{:?}", reader.read),
+                format!("{:?}", inspect(bytes)),
+            )
+        };
+        let mut lines = Vec::new();
+        let picture = jpeg(64, 32, true, 0, 7);
+        let mut files = crate::seeds::all_seeds();
+        files.push(("made.nef", high_efficiency_file(&picture)));
+        files.push(("made.jpg", picture));
+        for (name, mut bytes) in files {
+            let (parts, read, whole) = told(&bytes);
+            assert_eq!(parts, whole);
+            lines.push(format!("{name} read {read}"));
+            let all = (0..150).map(|i| {
+                let (parts, read, whole) = changed(&mut bytes, i, told);
+                digits(&(parts + &read + &whole))
+            });
+            lines.push(format!("{name} changed {}", all.collect::<String>()));
+        }
+        // Maker notes, by how they start.
+        for name in [
+            "Nikon\0",
+            "OLYMPUS\0",
+            "OM SYSTEM\0",
+            "OLYMP\0",
+            "EPSON\0",
+            "SONY",
+            "Panasonic\0",
+            "Other",
+        ] {
+            let mut bytes = vec![7; 300];
+            bytes[100..][..name.len()].copy_from_slice(name.as_bytes());
+            bytes[110..118].copy_from_slice(b"II*\0\x08\0\0\0");
+            let mut file = Sparse::new(Cursor::new(bytes)).unwrap();
+            let found = file.maker_note(20, 100, 50).unwrap();
+            let name = name.trim_end_matches('\0').replace(' ', "_");
+            lines.push(format!("note {name} {found:?} {:?}", file.loaded));
+        }
+        crate::pinned::pinned("inspect", &lines, |_| 0.0);
+        // What was read in turn, and what was not.
+        let mut file = Sparse::new(Cursor::new(vec![1; 100])).unwrap();
+        file.fill(10, 10).unwrap();
+        file.fill(20, 5).unwrap();
+        let has: Vec<_> = (8..12)
+            .map(|at| [13, 14, 15, 16].map(|n| file.has(at, n)))
+            .collect();
+        assert_eq!(
+            has,
+            [
+                [false; 4],
+                [false; 4],
+                [true, true, true, false],
+                [true, true, false, false]
+            ]
+        );
+        assert!(file.has(90, 0));
+    }
+
+    /// Directories in a chain, and `data` after them, whose place they are made with.
+    fn chain_of(dirs: impl Fn(u32) -> Vec<Vec<(u16, u16, u32, u32)>>, data: &[u8]) -> Vec<u8> {
+        use crate::camera::tests::directory;
+        let at = 8 + dirs(0).iter().map(|d| 6 + 12 * d.len()).sum::<usize>();
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        let all = dirs(at as u32);
+        for (i, entries) in all.iter().enumerate() {
+            let own = directory(entries);
+            let end = file.len() + own.len();
+            let next = if i + 1 < all.len() { end } else { 0 };
+            file.extend(&own[..own.len() - 4]);
+            file.extend((next as u32).to_le_bytes());
+        }
+        file.extend(data);
+        file
+    }
+
+    type Entries = Vec<(u16, u16, u32, u32)>;
+
+    /// A 4 x 2 picture's directory, its strips of these lengths, its depth at `at`.
+    fn thumbnail(at: u32, strips: [(u32, u32); 2]) -> (Entries, Vec<u8>) {
+        let words = [strips[0].0, strips[1].0, strips[0].1, strips[1].1];
+        let entries = vec![
+            (IMAGE_WIDTH, 4, 1, 4),
+            (IMAGE_LENGTH, 4, 1, 2),
+            (BITS_PER_SAMPLE, 3, 3, at),
+            (COMPRESSION, 3, 1, 1),
+            (PHOTOMETRIC, 3, 1, 2),
+            (STRIP_OFFSETS, 4, 2, at + 6),
+            (SAMPLES_PER_PIXEL, 3, 1, 3),
+            (STRIP_BYTE_COUNTS, 4, 2, at + 14),
+        ];
+        let data = [
+            &[8, 0, 8, 0, 8, 0][..],
+            &words.map(u32::to_le_bytes).concat(),
+        ]
+        .concat();
+        (entries, data)
+    }
+
+    #[gtest]
+    fn previews_come_once_and_largest_first() {
+        // As wide and high together, so only the area tells them apart.
+        let (long, square) = (jpeg(64, 16, true, 0, 7), jpeg(48, 32, true, 0, 7));
+        let (l, s) = (long.len() as u32, square.len() as u32);
+        let samples: Vec<u8> = (0..24).collect();
+        let place = |at, len| {
+            vec![
+                (camera::JPEG_OFFSET, 4, 1, at),
+                (camera::JPEG_LENGTH, 4, 1, len),
+            ]
+        };
+        let strips = |at| thumbnail(at + l + s, [(at + l + s + 22, 20), (at + l + s + 42, 9)]);
+        let file = |rgb: &[u8]| {
+            let dirs = |at| vec![place(at, l), place(at + l, s), place(at, l), strips(at).0];
+            let at = 8 + 3 * 30 + 6 + 8 * 12;
+            chain_of(dirs, &[&long[..], &square, &strips(at).1, rgb].concat())
+        };
+        let whole = file(&samples);
+        let told = inspect(&whole).unwrap();
+        let sizes: Vec<_> = told.previews.iter().map(|p| (p.width, p.height)).collect();
+        expect_that!(sizes, eq(&vec![(48, 32), (64, 16), (4, 2)]));
+        let rgb = &told.previews[2];
+        expect_that!((rgb.encoding, rgb.len()), eq((Encoding::Rgb8, 24)));
+        expect_that!(rgb.extract(&whole), ok(eq(&samples)));
+        expect_that!(rgb.is_empty(), eq(false));
+        let none = Preview {
+            pieces: Vec::new(),
+            ..rgb.clone()
+        };
+        expect_that!(none.is_empty(), eq(true));
+        // Cut by a sample.
+        let cut = inspect(&file(&samples[..23])).unwrap();
+        expect_that!(cut.previews.len(), eq(2));
+    }
+
+    #[gtest]
+    fn strips_that_hold_less_than_the_picture_are_none() {
+        let of = |second: u32| {
+            let strips = |at| thumbnail(at, [(at + 22, 20), (at + 42, second)]);
+            let file = chain_of(
+                |at| vec![strips(at).0],
+                &[&strips(110).1[..], &[7; 24]].concat(),
+            );
+            let tiff = Tiff::new(&file).unwrap();
+            rgb_preview(&tiff, &tiff.ifd(8).unwrap()).is_some()
+        };
+        expect_that!((of(3), of(4), of(5)), eq((false, true, true)));
+    }
+
+    #[gtest]
+    fn a_previews_colours_are_told_by_its_exif() {
+        use crate::camera::tests::directory;
+        let of = |space: u32, index: &[u8; 4]| {
+            let interop = directory(&[(1, 2, 4, u32::from_le_bytes(*index))]);
+            let exif = directory(&[(COLOR_SPACE, 3, 1, space), (INTEROP_IFD, 4, 1, 56)]);
+            let main = directory(&[(EXIF_IFD, 4, 1, 26)]);
+            let tiff = [b"Exif\0\0II*\0\x08\0\0\0", &main[..], &exif, &interop].concat();
+            let picture = jpeg(16, 8, true, 0, 7);
+            let segment = jpeg_file::tests::segment(0xE1, &tiff);
+            let file = [&picture[..2], &segment, &picture[2..]].concat();
+            jpeg_preview(&file, &file).unwrap().color
+        };
+        expect_that!(of(1, b"R98\0"), eq(PreviewColor::Srgb));
+        expect_that!(of(0xFFFF, b"R03\0"), eq(PreviewColor::AdobeRgb));
+        expect_that!(of(0xFFFF, b"R98\0"), eq(PreviewColor::Unknown));
+    }
+
+    #[gtest]
+    fn directories_are_checked_for_what_they_say() {
+        let warned = |dirs: Vec<Vec<(u16, u16, u32, u32)>>| {
+            let file = chain_of(|_| dirs.clone(), &[]);
+            let tiff = Tiff::new(&file).unwrap();
+            let mut warnings = Vec::new();
+            check(&tiff, &camera::chain(&tiff).unwrap(), &mut warnings);
+            format!("{warnings:?}")
+        };
+        let tags = |n: u16| (0..n).map(|i| (1000 + i, 1, 1, 0)).collect::<Vec<_>>();
+        expect_that!(warned(vec![tags(1024)]), eq("[]"));
+        expect_that!(warned(vec![tags(1025)]), contains_substring("more entries"));
+        expect_that!(warned(vec![tags(1026)]), contains_substring("more entries"));
+        let strip = |kind| {
+            vec![
+                (NEW_SUBFILE_TYPE, 4, 1, kind),
+                (STRIP_OFFSETS, 4, 1, 9999),
+                (STRIP_BYTE_COUNTS, 4, 1, 1),
+            ]
+        };
+        expect_that!(warned(vec![strip(1)]), contains_substring("of a preview"));
+        expect_that!(warned(vec![strip(0)]), contains_substring("of an image"));
+    }
+
+    /// Made by another program from a TIFF of black.
+    #[gtest]
+    fn a_compressed_file_is_told_as_what_is_in_it() {
+        let hex = "\
+425a683931415926535957e7e0a900005ffd40fdc060d0081040004020100040000008200050a069\
+a191931048929a60c87a9b51ba015ed337b5de76201885868a69258c432140b2c422dd773be92e13\
+60d0531e62980be17724538509057e7e0a90";
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        let told = inspect(&bytes).unwrap();
+        expect_that!((told.bzip2, told.format), eq((true, Format::Tiff)));
+        expect_that!(told.size, some(eq((64, 48))));
+        expect_that!(inspect_from(Cursor::new(&bytes)), ok(eq(&told)));
+        // More of it than is read at once.
+        let more = [&bytes[..], &[1; 300]].concat();
+        let read = load(Cursor::new(&more)).unwrap();
+        expect_that!(read.has(0, more.len()), eq(true));
+    }
+
+    #[gtest]
+    fn so_many_directories_are_read() {
+        let file = chain_of(|_| vec![vec![(1000, 1, 1, 0)]; 300], &[]);
+        let mut file = Sparse::new(Cursor::new(file)).unwrap();
+        file.tiff(0).unwrap();
+        let read = |i: usize| file.has(8 + 18 * i, 18);
+        expect_that!((read(0), read(255)), eq((true, true)));
+        expect_that!((read(256), read(299)), eq((false, false)));
+    }
+
+    /// The first bytes of a picture held as a value, as much of a note and of its values as is
+    /// worth it, and the raw image only a note places.
+    #[gtest]
+    fn values_are_read_as_far_as_they_say_something() {
+        use crate::camera::tests::directory;
+        const M: usize = 1 << 20;
+        let (picture, value, note) = (200_000, 300_000, M);
+        let (noted, other, stray, raw) = (4 * M, 4 * M + 200_000, 4 * M + 210_000, 4 * M + 220_000);
+        let mut bytes = vec![0; 4 * M + 300_000];
+        let mut put = |at: usize, part: &[u8]| bytes[at..at + part.len()].copy_from_slice(part);
+        put(0, b"II*\0\x08\0\0\0");
+        put(
+            8,
+            &directory(&[
+                (camera::PANA_JPEG, 7, 10_000, picture as u32),
+                (camera::CANON_RAW_DATA, 4, 1, stray as u32),
+                (0xC000, 7, 100_000, value as u32),
+                (EXIF_IFD, 4, 1, 1000),
+            ]),
+        );
+        put(1000, &directory(&[(MAKER_NOTE, 7, 2 << 20, note as u32)]));
+        put(
+            note,
+            &directory(&[
+                (camera::CANON_RAW_DATA, 4, 1, raw as u32),
+                (0x7000, 4, 1, other as u32),
+                (0x7001, 7, 100_000, noted as u32),
+            ]),
+        );
+        put(raw, b"\xFF\xD8\xFF\xDB\0\x20");
+        put(raw + 36, b"\xFF\xDA\0\x08");
+        let mut file = Sparse::new(Cursor::new(bytes)).unwrap();
+        file.tiff(0).unwrap();
+        let ends = |at: usize, len: usize| (file.has(at, len), file.has(at + len, 1));
+        expect_that!(ends(picture, 16), eq((true, false)));
+        expect_that!(ends(value, 100_000), eq((true, false)));
+        expect_that!(ends(note, M + 65536), eq((true, false)));
+        expect_that!(ends(noted, 65536), eq((true, false)));
+        expect_that!(ends(raw, 36 + 10), eq((true, false)));
+        expect_that!((file.has(other, 1), file.has(stray, 1)), eq((false, false)));
+    }
+
+    #[gtest]
+    fn a_nikons_note_is_a_file_of_its_own() {
+        use crate::camera::tests::directory;
+        let mut bytes = vec![0; 200_000];
+        bytes[500..][..18].copy_from_slice(b"Nikon\0\x02\x10\0\0II*\0\xF0\x49\x02\0");
+        let at = 510 + 0x249F0;
+        bytes[at..][..18].copy_from_slice(&directory(&[(1, 1, 1, 0)]));
+        let mut file = Sparse::new(Cursor::new(bytes)).unwrap();
+        expect_that!(file.maker_note(0, 500, 50), ok(none()));
+        expect_that!((file.has(at, 18), file.has(at + 18, 1)), eq((true, false)));
+    }
+
+    #[gtest]
+    fn a_jpegs_empty_segment_is_one() {
+        let read = |len: u8| {
+            let mut bytes = vec![0; 1000];
+            bytes[..6].copy_from_slice(&[0xFF, 0xD8, 0xFF, 0xFE, 0, len]);
+            bytes[6..14].copy_from_slice(&[0xFF, 0xFE, 0, 2, 0xFF, 0xDA, 0, 2]);
+            let mut file = Sparse::new(Cursor::new(bytes)).unwrap();
+            file.jpeg(0, usize::MAX).unwrap();
+            file.has(0, 1000)
+        };
+        expect_that!((read(0), read(1), read(2)), eq((true, true, false)));
+    }
+
+    /// A heap inside a heap, as deep as `crw::heap` looks.
+    #[gtest]
+    fn heaps_are_read_as_deep_as_they_are_looked_at() {
+        use crw::tests::heap_of;
+        let read = |deep: u8| {
+            let mut inner = heap_of(&[(0x0805, vec![1; 500])]);
+            for i in 0..deep {
+                inner = heap_of(&[(0x0801, vec![i; 5]), (0x2807, inner)]);
+            }
+            let end = 5 * usize::from(deep) + 516;
+            let len = inner.len();
+            let mut file = Sparse::new(Cursor::new(inner)).unwrap();
+            file.crw(0, len, 0).unwrap();
+            file.has(end - 4, 4)
+        };
+        expect_that!((read(1), read(8), read(9)), eq((true, true, false)));
+    }
+
+    #[gtest]
+    fn boxes_are_walked_to_the_one_that_is_read() {
+        let read = |parts: &[&[u8]], more: usize| {
+            let moov = [&3000u32.to_be_bytes()[..], b"moov", &[0; 2992]].concat();
+            let mut bytes = parts.concat();
+            bytes.resize(bytes.len() + more, 0);
+            let at = bytes.len();
+            bytes.extend(moov);
+            let mut file = Sparse::new(Cursor::new(bytes)).unwrap();
+            file.cr3().unwrap();
+            (file.has(at, 3000), file.has(at / 2, 1))
+        };
+        // Of 64 bits, of no more than its head, and one too short to be a box.
+        let long = |high: u32| {
+            [
+                [0, 0, 0, 1],
+                *b"free",
+                high.to_be_bytes(),
+                5000u32.to_be_bytes(),
+            ]
+        };
+        expect_that!(read(&[long(0).as_flattened()], 4984), eq((true, false)));
+        expect_that!(read(&[long(1).as_flattened()], 4984), eq((false, false)));
+        expect_that!(read(&[b"\0\0\0\x08free"], 0).0, eq(true));
+        expect_that!(read(&[b"\0\0\0\x04"], 0).0, eq(false));
+        // Another's box of its own is passed over.
+        expect_that!(read(&[b"\0\0\x13\x88uuid"], 4992), eq((true, false)));
+        let xmp = [b"\0\0\x13\x88uuid", &cr3::XMP_UUID[..]].concat();
+        expect_that!(read(&[&xmp], 5000 - xmp.len()), eq((true, true)));
     }
 }

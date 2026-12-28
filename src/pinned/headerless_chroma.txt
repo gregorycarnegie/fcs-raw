@@ -1,0 +1,144 @@
+pairs 128-0-18446744073709551615 Some((128, 60, "e0af16bca846"))
+pairs 128-0-7680 Some((128, 60, "e0af16bca846"))
+pairs 128-0-7679 None
+shared 128-0-18446744073709551615 Some((128, 60, "e0af16bca846"))
+shared 128-0-7680 Some((128, 60, "e0af16bca846"))
+shared 128-0-7679 None
+pairs 128-1-18446744073709551615 Some((128, 60, "cc54cb89d419"))
+pairs 128-1-7680 Some((128, 60, "cc54cb89d419"))
+pairs 128-1-7679 None
+shared 128-1-18446744073709551615 Some((128, 60, "cc54cb89d419"))
+shared 128-1-7680 Some((128, 60, "cc54cb89d419"))
+shared 128-1-7679 None
+pairs 128-2-18446744073709551615 Some((80, 128, "181396549dc2"))
+pairs 128-2-7680 Some((128, 60, "ac6d37bb9d50"))
+pairs 128-2-7679 None
+shared 128-2-18446744073709551615 None
+shared 128-2-7680 None
+shared 128-2-7679 None
+pairs 128-3-18446744073709551615 Some((80, 128, "75ffc9590172"))
+pairs 128-3-7680 Some((128, 60, "af64cbd2f9d6"))
+pairs 128-3-7679 None
+shared 128-3-18446744073709551615 None
+shared 128-3-7680 None
+shared 128-3-7679 None
+pairs 128-4-18446744073709551615 Some((80, 128, "273a084fb646"))
+pairs 128-4-7680 None
+pairs 128-4-7679 None
+shared 128-4-18446744073709551615 None
+shared 128-4-7680 None
+shared 128-4-7679 None
+pairs 128-5-18446744073709551615 None
+pairs 128-5-7680 None
+pairs 128-5-7679 None
+shared 128-5-18446744073709551615 None
+shared 128-5-7680 None
+shared 128-5-7679 None
+pairs 128-6-18446744073709551615 Some((128, 60, "125e9d2c6146"))
+pairs 128-6-7680 Some((128, 60, "125e9d2c6146"))
+pairs 128-6-7679 None
+shared 128-6-18446744073709551615 Some((128, 60, "125e9d2c6146"))
+shared 128-6-7680 Some((128, 60, "125e9d2c6146"))
+shared 128-6-7679 None
+pairs 128-7-18446744073709551615 Some((128, 60, "307b7681ccd1"))
+pairs 128-7-7680 Some((128, 60, "307b7681ccd1"))
+pairs 128-7-7679 None
+shared 128-7-18446744073709551615 Some((128, 60, "307b7681ccd1"))
+shared 128-7-7680 Some((128, 60, "307b7681ccd1"))
+shared 128-7-7679 None
+pairs 128-8-18446744073709551615 Some((128, 60, "2c3f5a22ed5c"))
+pairs 128-8-7680 Some((128, 60, "2c3f5a22ed5c"))
+pairs 128-8-7679 None
+shared 128-8-18446744073709551615 Some((128, 60, "2c3f5a22ed5c"))
+shared 128-8-7680 Some((128, 60, "2c3f5a22ed5c"))
+shared 128-8-7679 None
+pairs 128-9-18446744073709551615 Some((128, 60, "2ca9b1713d9e"))
+pairs 128-9-7680 Some((128, 60, "2ca9b1713d9e"))
+pairs 128-9-7679 None
+shared 128-9-18446744073709551615 Some((128, 60, "2ca9b1713d9e"))
+shared 128-9-7680 Some((128, 60, "2ca9b1713d9e"))
+shared 128-9-7679 None
+pairs 128-10-18446744073709551615 Some((128, 60, "adceef274f2a"))
+pairs 128-10-7680 Some((128, 60, "adceef274f2a"))
+pairs 128-10-7679 None
+shared 128-10-18446744073709551615 Some((128, 60, "adceef274f2a"))
+shared 128-10-7680 Some((128, 60, "adceef274f2a"))
+shared 128-10-7679 None
+pairs 128-11-18446744073709551615 Some((128, 60, "66a8320ca84e"))
+pairs 128-11-7680 Some((128, 60, "66a8320ca84e"))
+pairs 128-11-7679 None
+shared 128-11-18446744073709551615 None
+shared 128-11-7680 None
+shared 128-11-7679 None
+pairs 64-0-18446744073709551615 Some((64, 96, "ab6c147d8b80"))
+pairs 64-0-6144 Some((64, 96, "ab6c147d8b80"))
+pairs 64-0-6143 None
+shared 64-0-18446744073709551615 Some((64, 96, "ab6c147d8b80"))
+shared 64-0-6144 Some((64, 96, "ab6c147d8b80"))
+shared 64-0-6143 Some((64, 48, "479e6c3f91be"))
+pairs 64-1-18446744073709551615 Some((64, 96, "7396212e60f7"))
+pairs 64-1-6144 Some((64, 96, "7396212e60f7"))
+pairs 64-1-6143 None
+shared 64-1-18446744073709551615 Some((64, 96, "7396212e60f7"))
+shared 64-1-6144 Some((64, 96, "7396212e60f7"))
+shared 64-1-6143 Some((64, 48, "159df282ea4f"))
+pairs 64-2-18446744073709551615 Some((64, 96, "5b137a4bc01c"))
+pairs 64-2-6144 Some((64, 96, "5b137a4bc01c"))
+pairs 64-2-6143 None
+shared 64-2-18446744073709551615 Some((64, 96, "5b137a4bc01c"))
+shared 64-2-6144 Some((64, 96, "5b137a4bc01c"))
+shared 64-2-6143 None
+pairs 64-3-18446744073709551615 Some((64, 96, "2ccdbc275f2e"))
+pairs 64-3-6144 Some((64, 96, "2ccdbc275f2e"))
+pairs 64-3-6143 None
+shared 64-3-18446744073709551615 Some((64, 96, "2ccdbc275f2e"))
+shared 64-3-6144 Some((64, 96, "2ccdbc275f2e"))
+shared 64-3-6143 None
+pairs 64-4-18446744073709551615 None
+pairs 64-4-6144 None
+pairs 64-4-6143 None
+shared 64-4-18446744073709551615 None
+shared 64-4-6144 None
+shared 64-4-6143 None
+pairs 64-5-18446744073709551615 None
+pairs 64-5-6144 None
+pairs 64-5-6143 None
+shared 64-5-18446744073709551615 None
+shared 64-5-6144 None
+shared 64-5-6143 None
+pairs 64-6-18446744073709551615 Some((64, 96, "9ca20b9e0da1"))
+pairs 64-6-6144 Some((64, 96, "9ca20b9e0da1"))
+pairs 64-6-6143 None
+shared 64-6-18446744073709551615 Some((64, 96, "9ca20b9e0da1"))
+shared 64-6-6144 Some((64, 96, "9ca20b9e0da1"))
+shared 64-6-6143 Some((64, 48, "27ded789df8e"))
+pairs 64-7-18446744073709551615 Some((64, 96, "e221ade1eb76"))
+pairs 64-7-6144 Some((64, 96, "e221ade1eb76"))
+pairs 64-7-6143 None
+shared 64-7-18446744073709551615 Some((64, 96, "e221ade1eb76"))
+shared 64-7-6144 Some((64, 96, "e221ade1eb76"))
+shared 64-7-6143 Some((64, 48, "75dc3793821f"))
+pairs 64-8-18446744073709551615 Some((64, 96, "6af88622df17"))
+pairs 64-8-6144 Some((64, 96, "6af88622df17"))
+pairs 64-8-6143 None
+shared 64-8-18446744073709551615 Some((64, 96, "6af88622df17"))
+shared 64-8-6144 Some((64, 96, "6af88622df17"))
+shared 64-8-6143 Some((64, 48, "9b62f1c6b02a"))
+pairs 64-9-18446744073709551615 Some((64, 96, "aa50063fa276"))
+pairs 64-9-6144 Some((64, 96, "aa50063fa276"))
+pairs 64-9-6143 None
+shared 64-9-18446744073709551615 Some((64, 48, "8e1ab95199ad"))
+shared 64-9-6144 Some((64, 48, "8e1ab95199ad"))
+shared 64-9-6143 Some((64, 48, "8e1ab95199ad"))
+pairs 64-10-18446744073709551615 Some((64, 96, "37d14c9c1be1"))
+pairs 64-10-6144 Some((64, 96, "37d14c9c1be1"))
+pairs 64-10-6143 None
+shared 64-10-18446744073709551615 Some((64, 48, "79de24c020d8"))
+shared 64-10-6144 Some((64, 48, "79de24c020d8"))
+shared 64-10-6143 Some((64, 48, "79de24c020d8"))
+pairs 64-11-18446744073709551615 Some((64, 96, "e9f876afe5b3"))
+pairs 64-11-6144 Some((64, 96, "e9f876afe5b3"))
+pairs 64-11-6143 None
+shared 64-11-18446744073709551615 None
+shared 64-11-6144 None
+shared 64-11-6143 None

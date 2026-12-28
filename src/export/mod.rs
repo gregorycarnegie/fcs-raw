@@ -317,6 +317,10 @@ const THUMBNAIL: usize = 160;
 /// `None` for a device's colours.
 fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize, usize)> {
     let space = picture.space?;
+    // A caller's crop can be empty.
+    if picture.width == 0 || picture.height == 0 {
+        return None;
+    }
     let longest = picture.width.max(picture.height);
     let size = |side: usize| (side * most.min(longest) / longest).max(1);
     let (w, h) = (size(picture.width), size(picture.height));
@@ -330,7 +334,7 @@ fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize,
                 let mut sum = [0.0; 3];
                 let picks = |i: usize, small: usize, large: usize| {
                     let (from, to) = (i * large / small, (i + 1) * large / small);
-                    (from..to.max(from + 1)).step_by(((to - from) / 8).max(1))
+                    (from..to).step_by(((to - from) / 8).max(1))
                 };
                 let mut count = 0.0;
                 for sy in picks(y, h, picture.height) {

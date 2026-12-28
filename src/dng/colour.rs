@@ -981,4 +981,48 @@ pub(crate) mod tests {
         expect_that!(got[0], near(want[0], 1e-5));
         expect_that!(got[1], near(want[1], 1e-5));
     }
+
+    /// Three values, all of them positive.
+    #[test]
+    fn three_positive_values_are_taken() {
+        assert_eq!(positive(Some(vec![1.0, 2.0, 3.0])), Some([1.0, 2.0, 3.0]));
+        for odd in [
+            vec![1.0, 2.0],
+            vec![1.0; 4],
+            vec![1.0, 0.0, 3.0],
+            vec![1.0, -1.0, 3.0],
+        ] {
+            assert_eq!(positive(Some(odd)), None);
+        }
+        assert_eq!(positive(None), None);
+    }
+
+    /// A profile says what version its reader must know: the later one for a light without a
+    /// number among the first two. It has signatures only where it has one.
+    #[test]
+    fn a_profile_is_written_for_readers_that_know_its_lights() {
+        for (odd, version) in [(None, 4), (Some(0), 6), (Some(1), 6), (Some(2), 4)] {
+            for signature in ["", "com.a"] {
+                let mut profile = three(vec![light(2, 23)]);
+                if let Some(i) = odd {
+                    profile.calibrations[i].xy = [0.3, 0.31];
+                }
+                profile.signature = signature.into();
+                let mut out = Directory::default();
+                assert_eq!(profile.write(&mut out).unwrap(), version, "{odd:?}");
+                let signed = out.0.contains_key(&CAMERA_CALIBRATION_SIGNATURE);
+                assert_eq!(signed, !signature.is_empty());
+            }
+        }
+    }
+
+    /// An exposure offset that is no number is none.
+    #[test]
+    fn an_endless_offset_is_none() {
+        for (n, d, want) in [(1, 2, 0.5), (90, 1, 16.0), (1, 0, 0.0), (0, 0, 0.0)] {
+            let offset = Field(BASELINE_EXPOSURE_OFFSET, 10, vec![n, d]);
+            let profile = read([d65_identity(), vec![offset]].concat());
+            assert_eq!(profile.exposure_offset, want, "{n}/{d}");
+        }
+    }
 }

@@ -660,3 +660,33 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("photo.xmp", xmp.to_sidecar().unwrap().into_bytes()),
     ]
 }
+
+/// A redacted packet goes in one segment up to the last byte there is, and what was in others
+/// is left out for one more. If a change is lost by that, it is refused.
+#[gtest]
+fn a_packet_of_the_longest_segment_is_whole() {
+    let place = Redact {
+        location: true,
+        ..Default::default()
+    };
+    let made = |n: usize| {
+        let long = Property::text(ns::DC, "source", &"x".repeat(n));
+        let file = split(vec![], vec![long]);
+        let out = updated(&file, |_| Ok(()), place).unwrap();
+        let packet = jpeg_file::named(&out, jpeg_file::APP1, jpeg_file::XMP)[0].len();
+        let xmp = read(&out).unwrap().xmp.unwrap();
+        (packet, xmp.text(ns::DC, "source").map(str::len))
+    };
+    let (packet, _) = made(1);
+    let most = 1 + 0xFFFF - 2 - jpeg_file::XMP.len() - packet;
+    expect_that!(made(most).1, some(eq(most)));
+    expect_that!(made(most + 1).1, none());
+    let long = Property::text(ns::DC, "source", &"x".repeat(90_000));
+    let city = Property::text(ns::PHOTOSHOP, "City", "Paris");
+    let file = split(vec![], vec![long, city]);
+    let leave = |xmp: &mut Xmp| {
+        xmp.remove(ns::PHOTOSHOP, "City");
+        Ok(())
+    };
+    expect_that!(updated(&file, leave, place).is_err(), eq(true));
+}

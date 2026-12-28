@@ -859,11 +859,8 @@ fn gain_map<'a, T: Sample + 'a>(stage: &Stage<'a, T>, r: &mut Reader) -> Option<
     let (spacing_v, spacing_h, origin_v, origin_h) = (m.f64()?, m.f64()?, m.f64()?, m.f64()?);
     let map_planes = m.u32()? as usize;
     let n = points_v.checked_mul(points_h)?.checked_mul(map_planes)?;
-    if n == 0 || n > m.b.len() / 4 {
-        return None;
-    }
     let gains: Vec<f32> = (0..n).map_while(|_| m.f32()).collect();
-    if gains.len() != n || gains.iter().any(|g| !g.is_finite()) {
+    if n == 0 || gains.len() != n || gains.iter().any(|g| !g.is_finite()) {
         return None;
     }
     let (_, _, w, h) = stage.area;
@@ -1110,7 +1107,6 @@ impl<'a> Warper<'a> {
                 continue;
             }
             let planes = &self.warp.planes;
-            let c = c.min(planes.len() - 1);
             let [k0, k1, k2, k3, t0, t1] = planes[c];
             land.whole.clear();
             land.past.clear();
@@ -1766,5 +1762,295 @@ mod tests {
         expect_that!(data[12], eq(2.0));
         expect_that!(<f32 as Sample>::mean(5.0, 2), eq(2.5));
         expect_that!(<f32 as Sample>::put8(f32x8::splat(1.5)), eq([1.5; 8]));
+    }
+    /// Every opcode, on images of every kind, whole and damaged.
+    #[test]
+    fn opcodes_do_what_they_did() {
+        use crate::pinned::{chance, gist, pinned, runs};
+        let near = |i: usize, by: f64| 1.0 + by * (f64::from(chance(i)) / 4e9 - 0.5);
+        let near32 = |i: usize| near(i, 0.8) as f32;
+        let areas = [
+            [0, 0, 100, 200, 0, 9, 1, 1],
+            [1, 2, 11, 30, 0, 1, 1, 1],
+            [3, 1, 9, 70, 1, 2, 2, 3],
+            [0, 1, 13, 80, 1, 1, 2, 2],
+            [1, 3, 12, 69, 0, 3, 3, 3],
+        ];
+        let mut ops: Vec<(String, u32, Vec<u8>)> = Vec::new();
+        for (k, area) in areas.iter().enumerate() {
+            let own = || Params::default().u(area);
+            let maps = [(3, 4, 1), (1, 1, 1), (2, 5, 3), (4, 1, 2), (5, 6, 5)];
+            for (v, h, planes) in maps {
+                let n = (v * h * planes) as usize;
+                let gains: Vec<f32> = (0..n).map(near32).collect();
+                for (j, d) in [[0.3, 0.2, 0.1, 0.05], [0.0, 0.0, 0.2, 0.3]]
+                    .iter()
+                    .enumerate()
+                {
+                    let map = own().u(&[v, h]).d(d).u(&[planes]).f(&gains);
+                    ops.push((format!("map{k}-{v}{h}{planes}-{j}"), GAIN_MAP, map.0));
+                }
+            }
+            let table: Vec<u16> = (0..900).map(|i| (i * 70) as u16).collect();
+            ops.push((format!("table{k}"), MAP_TABLE, own().u(&[900]).h(&table).0));
+            let poly = own().u(&[3]).d(&[0.05, 0.5, -0.3, 0.6]);
+            ops.push((format!("poly{k}"), MAP_POLYNOMIAL, poly.0));
+            let lines = |from: u32, to: u32, pitch: u32| (to - from).div_ceil(pitch);
+            for id in [
+                DELTA_PER_ROW,
+                SCALE_PER_ROW,
+                DELTA_PER_COLUMN,
+                SCALE_PER_COLUMN,
+            ] {
+                let n = match id {
+                    DELTA_PER_ROW | SCALE_PER_ROW => lines(area[0], area[2], area[6]),
+                    _ => lines(area[1], area[3], area[7]),
+                };
+                let by: Vec<f32> = (0..n as usize).map(|i| near32(i) * 0.5).collect();
+                ops.push((format!("lines{k}-{id}"), id, own().u(&[n]).f(&by).0));
+            }
+        }
+        let k: Vec<f64> = (0..5).map(|i| near(i, 0.9) - 1.1).collect();
+        for (j, centre) in [[0.5, 0.5], [0.2, 0.9]].iter().enumerate() {
+            let vignette = Params::default().d(&k).d(centre);
+            ops.push((format!("vignette{j}"), FIX_VIGNETTE_RADIAL, vignette.0));
+        }
+        ops.push((
+            "constant".into(),
+            FIX_BAD_PIXELS_CONSTANT,
+            Params::default().u(&[200, 0]).0,
+        ));
+        // Single pixels, two of them just outside; then areas, up to the corners.
+        let points = [0, 0, 12, 69, 5, 66, 6, 64, 13, 0, 0, 70, 7, 63, 5, 5, 5, 7];
+        let rects = [2, 3, 4, 9, 9, 60, 30, 90, 0, 40, 1, 41];
+        let bad = Params::default().u(&[0, 9, 3]).u(&points).u(&rects);
+        ops.push(("list".into(), FIX_BAD_PIXELS_LIST, bad.0));
+
+        let stage = |cpp: usize, cfa: Option<Cfa>, black: Option<&Black>, op: &Opcode| {
+            // An image with a border, its samples in the middle of their range.
+            let (w, h) = (75, 17);
+            let area = (3, 2, 70, 13);
+            let of = |i: usize| match chance(i) % 11 {
+                0 => 200,
+                v => (v * 1000 + chance(i) % 1000) as u16,
+            };
+            let mut data: Vec<u16> = (0..w * h * cpp).map(of).collect();
+            let mut floats: Vec<f32> = data.iter().map(|&v| f32::from(v) / 12000.0).collect();
+            let levels = black.map(|b| (b, [12000.0, 11000.0, 13000.0]));
+            let ones = black.map(|_| Black {
+                repeat: (1, 1),
+                levels: vec![0.01; cpp],
+                ..Black::default()
+            });
+            let ones = ones.as_ref().map(|b| (b, [1.0; 3]));
+            let ops = std::slice::from_ref(op);
+            let whole = apply(
+                ops,
+                &mut Stage {
+                    data: &mut data,
+                    width: w,
+                    cpp,
+                    area,
+                    cfa,
+                    levels,
+                },
+            );
+            let float = apply(
+                ops,
+                &mut Stage {
+                    data: &mut floats,
+                    width: w,
+                    cpp,
+                    area,
+                    cfa,
+                    levels: ones,
+                },
+            );
+            let (Ok(_), Ok(_)) = (whole, float) else {
+                return None;
+            };
+            let per = w * h * cpp / 3 + 1;
+            let whole = gist(data.iter().map(|&v| f32::from(v) / 1000.0), per);
+            Some(format!("{whole} {}", gist(floats, per)))
+        };
+        let x_trans = [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1];
+        let x_trans = Cfa::new(6, 3, &x_trans);
+        let black = |repeat: (usize, usize), cpp: usize, cols: usize| Black {
+            repeat,
+            levels: (0..repeat.0 * repeat.1 * cpp)
+                .map(|i| 100.0 + 7.0 * i as f32)
+                .collect(),
+            rows: Vec::new(),
+            cols: (0..cols).map(|x| (x % 5) as f32 * 3.0).collect(),
+        };
+        let (plain, three, across) = (
+            black((2, 2), 1, 0),
+            black((1, 1), 3, 0),
+            black((1, 3), 1, 70),
+        );
+        let kinds = [
+            ("grey", 1, None, None),
+            ("bayer", 1, Some(Cfa::bayer([0, 1, 1, 2])), Some(&plain)),
+            ("trans", 1, x_trans, Some(&across)),
+            ("full", 3, None, Some(&three)),
+        ];
+        let mut lines = Vec::new();
+        for (name, id, params) in &ops {
+            for (kind, cpp, cfa, black) in kinds {
+                let made = stage(cpp, cfa, black, &Opcode { id: *id, params });
+                lines.push(format!("{name} {kind} {}", made.unwrap_or_default()));
+                // The same from any column of a row on.
+                let stage = Stage {
+                    data: &mut [],
+                    width: 70,
+                    cpp,
+                    area: (0, 0, 70, 13),
+                    cfa,
+                    levels: black.map(|b| (b, [12000.0, 11000.0, 13000.0])),
+                };
+                let Some(change) = row_op(&stage, &Opcode { id: *id, params }, 1.0) else {
+                    continue;
+                };
+                for y in 0..13 {
+                    let row: Vec<f32> = (0..70 * cpp).map(|i| chance(i + y) as f32 / 4e5).collect();
+                    let mut whole = row.clone();
+                    change(y, 0, &mut whole);
+                    for from in [1, 2, 3, 17, 40, 69] {
+                        let mut part = row[from * cpp..].to_vec();
+                        change(y, from, &mut part);
+                        let near = |(a, b): (&f32, &f32)| (a - b).abs() <= 1e-5 * a.abs();
+                        let alike = part.iter().zip(&whole[from * cpp..]).all(near);
+                        assert!(alike, "{name} {kind} {y} {from}");
+                    }
+                }
+            }
+            // Cut anywhere, and with a word of it changed.
+            let is = |params: &[u8]| stage(1, None, None, &Opcode { id: *id, params }).is_some();
+            let cut = (0..params.len().min(140)).map(|n| is(&params[..n]));
+            lines.push(format!("{name} cut {}", runs(cut)));
+            let odd = (0..params.len().min(120) / 4).flat_map(|i| {
+                [0u32, 1, 9, 0x7FF8_0000, u32::MAX].map(|v| {
+                    let mut params = params.clone();
+                    params[4 * i..][..4].copy_from_slice(&v.to_be_bytes());
+                    is(&params)
+                })
+            });
+            lines.push(format!("{name} odd {}", runs(odd)));
+        }
+        pinned("opcodes", &lines, |_| 2e-6);
+    }
+
+    /// Every kind of warp, in every part of a picture: where a pixel comes from by itself, and in
+    /// rows of eight.
+    #[test]
+    fn warps_take_pixels_from_where_they_did() {
+        use crate::pinned::{chance, gist, pinned};
+        let plane = |k: usize| {
+            let v = |i: usize| (f64::from(chance(6 * k + i)) / 4e9 - 0.5) * 0.1;
+            [1.0 + v(0), v(1), v(2), v(3), v(4), v(5)]
+        };
+        let radials = |n: usize| {
+            let terms = |k: usize| {
+                let v = |i: usize| (f64::from(chance(99 + 15 * k + i)) / 4e9 - 0.5) * 0.02;
+                std::array::from_fn(|i| if i == 0 { 1.0 } else { v(i) })
+            };
+            [
+                Radial::Even,
+                Radial::Fisheye,
+                Radial::Powers {
+                    terms: (0..n).map(terms).collect(),
+                    ranges: vec![[0.1, 0.8]; n],
+                    reciprocal: n == 1,
+                },
+            ]
+        };
+        let mut lines = Vec::new();
+        let (w, h) = (29, 19);
+        let rgb: Vec<f32> = (0..w * h * 3).map(|i| chance(i) as f32 / 4e9).collect();
+        for n in [1, 2, 3] {
+            for (k, radial) in radials(n).into_iter().enumerate() {
+                let warp = Warp {
+                    planes: (0..n).map(plane).collect(),
+                    centre: [0.4, 0.6],
+                    radial,
+                };
+                let made = super::warp(&rgb, w, h, &warp);
+                lines.push(format!("warp {n}-{k} {}", gist(made, w * h)));
+                let from = [[0.0, 0.0], [20.0, 3.0], [29.0, 19.0]];
+                let from = from.map(|at| [0, 1, 2].map(|c| warp.source(c, at, 29.0, 19.0)));
+                lines.push(format!("source {n}-{k} {from:.5?}"));
+                // The part of the picture that some of a row lands in.
+                let warper = Warper::new(w, h, &warp).unwrap();
+                let part = [(0, 0..9), (9, 8..29), (18, 24..29)]
+                    .map(|(y, xs)| warper.lands(y, xs, &mut Landings::default()));
+                lines.push(format!("lands {n}-{k} {part:?}"));
+            }
+        }
+        pinned("warps", &lines, |_| 2e-5);
+    }
+
+    /// Each diagonal neighbour counts where those across and down are bad too.
+    #[test]
+    fn diagonal_neighbours_count_alike() {
+        let list = [(0, 2), (2, 0), (2, 2), (2, 4), (4, 2)];
+        let list = list.iter().flat_map(|&(y, x)| [y, x]).collect::<Vec<u32>>();
+        let bad = Params::default().u(&[0, 5, 0]).u(&list).0;
+        let mut data: Vec<u16> = (0..25).map(|i| 1000 + 8 * i * i).collect();
+        let want = [0, 4, 20, 24]
+            .map(|i| u32::from(data[i]))
+            .iter()
+            .sum::<u32>()
+            / 4;
+        run(1, FIX_BAD_PIXELS_LIST, &bad, &mut data, 5).unwrap();
+        assert_eq!(u32::from(data[12]), want);
+    }
+
+    #[gtest]
+    fn a_columns_black_is_its_own_in_every_sample() {
+        let mut row = [10u16, 20, 30, 40, 50, 60];
+        let samples = Samples {
+            row: &mut row[1..],
+            from: 4,
+            columns: 4..6,
+            cpp: 3,
+            black: Some(0.0),
+            white: 1000.0,
+            deltas: &[0.0, 0.0, 0.0, 0.0, 5.0, 10.0],
+        };
+        // Twice what is above black.
+        samples.change(|_, v| v * 2.0);
+        expect_that!(row, eq([10, 35, 30, 40, 90, 60]));
+    }
+
+    /// Each row has its own gain, of the image it is in, whether a warp comes before or not.
+    #[gtest]
+    fn what_follows_a_warp_is_told_its_row() {
+        let (w, h) = (8, 100);
+        let gains: Vec<f32> = (0..h).map(|y| 0.2 + 0.008 * y as f32).collect();
+        let size = [0, 0, h as u32, w as u32, 0, 3, 1, 1, h as u32];
+        let params = Params::default().u(&size).f(&gains).0;
+        let mut raw = crate::develop::tests::raw(3, None, vec![500; w * h * 3], w, h);
+        raw.late = Late(vec![(SCALE_PER_ROW, params, 1.0)]);
+        raw.crop = (0, 5, 8, 90);
+        let plain = raw.develop().unwrap().pixels;
+        raw.warp = Some(Warp {
+            planes: vec![[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+            radial: Radial::Even,
+            centre: [0.5; 2],
+        });
+        let warped = raw.develop().unwrap().pixels;
+        let most = plain.iter().zip(&warped).map(|(a, b)| a.abs_diff(*b)).max();
+        expect_that!(most, some(le(1)));
+        expect_that!(plain[0], lt(plain[plain.len() - 1] - 50));
+    }
+
+    /// A run that is nothing but the bad value is mended as well.
+    #[gtest]
+    fn a_row_of_bad_pixels_is_mended() {
+        let mut data: Vec<u16> = (0..25).map(|i| 10 + i).collect();
+        data[10..15].fill(0);
+        let params = Params::default().u(&[0, 0]).0;
+        run(1, FIX_BAD_PIXELS_CONSTANT, &params, &mut data, 5).unwrap();
+        expect_that!(data[10..15], eq(&[20, 21, 22, 23, 24]));
     }
 }

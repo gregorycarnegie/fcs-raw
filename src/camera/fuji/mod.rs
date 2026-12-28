@@ -534,11 +534,7 @@ pub(crate) fn upright(
         Lines::Columns => data[(y0 + c) * w + x0 + r],
         _ => data[(y0 + r) * w + x0 + c],
     };
-    let (width, height) = (fw + hh, fw + hh - 1);
     let cell = |row: isize, col: isize| -> Option<f32> {
-        if row < 0 || col < 0 || row >= height as isize || col >= width as isize {
-            return None;
-        }
         let (r, c) = site(lines, fw, hh, row, col)?;
         Some((f32::from(at(r, c)) - black).max(0.0))
     };
@@ -621,10 +617,16 @@ pub(crate) fn upright(
 #[cfg(test)]
 pub(crate) mod tests {
     pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
-        vec![("compressed.raf", compressed_raf())]
+        vec![
+            ("compressed.raf", compressed_raf()),
+            ("f700.raf", f700()),
+            ("gx680.raf", gx680()),
+            ("xtrans.raf", xtrans()),
+        ]
     }
 
     use super::*;
+    use crate::pinned::{chance, pinned, sum};
     use googletest::prelude::*;
 
     #[gtest]
@@ -674,6 +676,8 @@ pub(crate) mod tests {
         expect_that!(site(Lines::Rows, 7, 5, 0, 0), none());
         expect_that!(site(Lines::Pairs, 7, 5, 0, 0), none());
         expect_that!(site(Lines::Pairs, 7, 5, 6, 0), some(eq((0, 0))));
+        // On a row of the sensor, left of its first column.
+        expect_that!(site(Lines::Rows, 7, 5, 10, 0), none());
     }
 
     #[gtest]
@@ -684,7 +688,10 @@ pub(crate) mod tests {
             untile(stored.clone(), 4, 3, 2),
             eq(&vec![1, 2, 7, 8, 3, 4, 9, 10, 5, 6, 11, 12])
         );
-        expect_that!(untile(stored.clone(), 4, 3, 1), eq(&stored));
+        // One tile is the image, and three do not make it up.
+        for tiles in [0, 1, 3] {
+            expect_that!(untile(stored.clone(), 4, 3, tiles), eq(&stored));
+        }
     }
 
     #[rstest::rstest]
@@ -988,5 +995,202 @@ pub(crate) mod tests {
                 expect_true!(matches!(error, Error::Damaged(_)), "{error}");
             }
         }
+    }
+
+    /// A header's table of `entries`, and one more past those it counts.
+    fn table_of(entries: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut table = (entries.len() as u32).to_be_bytes().to_vec();
+        for (tag, value) in [entries, &[(CROP_SIZE, &[0, 1, 0, 1])]].concat() {
+            table.extend(tag.to_be_bytes());
+            table.extend((value.len() as u16).to_be_bytes());
+            table.extend(value);
+        }
+        table
+    }
+
+    /// A RAF whose raw section is samples and nothing else.
+    fn bare_raf(name: &[u8], table: &[u8], samples: impl Iterator<Item = u16>) -> Vec<u8> {
+        let mut file = MAGIC.to_vec();
+        file.resize(84, 0);
+        file[28..][..name.len()].copy_from_slice(name);
+        let samples: Vec<u8> = samples.flat_map(u16::to_le_bytes).collect();
+        let (len, at) = (table.len() as u32, 108 + table.len() as u32);
+        for v in [0, 0, 108, len, at, samples.len() as u32] {
+            file.extend(v.to_be_bytes());
+        }
+        [&file, table, &samples].concat()
+    }
+
+    /// An F700's: a turned sensor with two photodiodes a site, the second a sixteenth as sensitive.
+    fn f700() -> Vec<u8> {
+        let (w, h) = (34, 130);
+        let table = table_of(&[
+            (RAW_SIZE, &[0, h as u8, 0, w as u8]),
+            (SENSOR_SIZE, &[0, 128, 0, 32]),
+            (LAYOUT, &[0, 0, 0, 0]),
+            (BLACK, &[0, 90, 0, 100, 0, 100, 0, 110]),
+            (OLD_BALANCE, &[1, 0, 2, 0, 1, 0, 1, 128]),
+        ]);
+        let light = |i: usize| (chance(i) % 12000) as f32;
+        let samples = (0..2 * h).flat_map(move |y| {
+            let of = move |x: usize| match (light(y / 2 * w + x), y % 2) {
+                (l, 0) => l.min(4000.0) as u16 + 100,
+                (l, _) => (l / 16.0) as u16 + 100,
+            };
+            (0..w).map(of)
+        });
+        bare_raf(b"FinePix F700", &table, samples)
+    }
+
+    /// A back's whose samples are in eight tiles.
+    fn gx680() -> Vec<u8> {
+        let table = table_of(&[
+            (RAW_SIZE, &[0, 10, 0, 32]),
+            (CROP_ORIGIN, &[0, 1, 0, 2]),
+            (CROP_SIZE, &[0, 8, 0, 24]),
+            (LAYOUT, &[8, 8, 0, 0]),
+        ]);
+        let samples = (0..320).map(|i| 500 + (chance(i) % 9000) as u16);
+        bare_raf(b"DBP for GX680", &table, samples)
+    }
+
+    /// A RAF of X-Trans samples, whole, a sample to a word.
+    fn xtrans() -> Vec<u8> {
+        let cells = stored_xtrans();
+        let table = table_of(&[
+            (XTRANS, &cells),
+            (CROP_ORIGIN, &[0, 1, 0, 2]),
+            (CROP_SIZE, &[0, 9, 0, 15]),
+        ]);
+        let samples: Vec<u8> = (0..18 * 12)
+            .flat_map(|i| (1000 + (chance(i) % 9000) as u16).to_le_bytes())
+            .collect();
+        let entries = [
+            (RAF_WIDTH, 18),
+            (RAF_HEIGHT, 12),
+            (RAF_BITS, 14),
+            (RAF_BLACK, 1000),
+        ];
+        raf(&table, &entries, &samples)
+    }
+
+    /// Sensors of every way to store them, with a margin and none, their samples by chance; and the
+    /// two photodiodes of a site made one.
+    #[test]
+    fn turned_sensors_come_out_as_they_did() {
+        let mut lines = Vec::new();
+        let mut one = |fw: usize, hh: usize, [w, h]: [usize; 2]| {
+            let data: Vec<u16> = (0..w * h).map(|i| chance(i) as u16 >> 3).collect();
+            let image = upright(&data, w, h, fw, hh, 300.0);
+            let told = image.map(|i| {
+                let shown = sum(i.data.iter().map(|&v| v.into()));
+                (
+                    i.width,
+                    i.height,
+                    i.white,
+                    i.crop,
+                    shown,
+                    i.data[..i.data.len().min(24)].to_vec(),
+                )
+            });
+            let line = format!("sensor {fw}x{hh}in{w}x{h} {told:?}");
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        };
+        for (fw, hh) in [
+            (0, 3),
+            (3, 0),
+            (1, 1),
+            (2, 5),
+            (5, 2),
+            (7, 7),
+            (9, 14),
+            (14, 9),
+        ] {
+            let sizes = [[2 * fw, hh], [fw, 2 * hh], [2 * hh, fw]];
+            for [w, h] in sizes {
+                for (dx, dy) in [(0, 0), (1, 0), (2, 4), (5, 3)] {
+                    if fw != hh || (dx, dy) != (0, 0) || [w, h] != sizes[2] {
+                        one(fw, hh, [w + dx, h + dy]);
+                    }
+                }
+            }
+            for less in sizes.map(|[w, h]| [w.saturating_sub(1), h]) {
+                if less != [2 * fw, hh] && less[0] > 0 && less[1] > 0 && fw > 9 {
+                    one(fw, hh, less);
+                }
+            }
+        }
+        for (i, (w, cols, black, n)) in
+            [(8, 2, 64.0, 9000), (9, 3, 0.0, 9000), (16, 2, 512.0, 6000)]
+                .into_iter()
+                .enumerate()
+        {
+            let light = |i: usize| (chance(i) % 40000) as f32;
+            let main: Vec<u16> = (0..n)
+                .map(|i| (light(i).min(12000.0) + black) as u16)
+                .collect();
+            let second: Vec<u16> = (0..n)
+                .map(|i| (light(i) / (12 + chance(i + 7) % 5) as f32 + black) as u16)
+                .collect();
+            let out = merged(&main, &second, w, black, cols);
+            lines.push(format!(
+                "merged {i} {} {:?}",
+                sum(out.iter().map(|&v| v.into())),
+                &out[..64]
+            ));
+        }
+        pinned("superccd", &lines, |_| 0.0);
+    }
+
+    #[gtest]
+    fn the_second_photodiode_takes_over_by_degrees() {
+        // Over black 100 with a clip of 4000: mid-tones 12 times the second's, some of which read
+        // nothing there, then sites between half and all of the clip whose second says 4800.
+        let mut sites = vec![(1300, 200); 4096];
+        sites.extend([(1300, 100); 1024 * 6]);
+        sites.extend([(2100, 500); 8]);
+        sites.extend([(2600, 500); 8]);
+        sites.extend([(3100, 500); 8]);
+        sites.extend([(4100, 500); 8]);
+        let (main, second): (Vec<u16>, Vec<u16>) = sites.into_iter().unzip();
+        let out = merged(&main, &second, 2, 100.0, 2);
+        let from = 4096 + 1024 * 6;
+        let of = |k: usize| out[from + 8 * k..][..8].to_vec();
+        expect_that!(out[..from], each(eq(&1300)));
+        expect_that!(of(0), each(eq(&2100)));
+        // Halfway from 2500 to 4800.
+        expect_that!(of(1), each(eq(&3750)));
+        expect_that!(of(2), each(eq(&4900)));
+        expect_that!(of(3), each(eq(&4900)));
+    }
+
+    #[gtest]
+    fn a_second_photodiode_is_told_by_a_quarter_of_the_light() {
+        let (w, h) = (16u16, 32u16);
+        let wide = |second: u16| {
+            let rows =
+                (0..2 * h).flat_map(|y| vec![if y % 2 == 0 { 400 } else { second }; w.into()]);
+            let raw: Vec<u8> = rows.flat_map(u16::to_le_bytes).collect();
+            let size = [h, w].map(u16::to_be_bytes);
+            let table = [
+                (RAW_SIZE, size.as_flattened()),
+                (SENSOR_SIZE, &[0, 32, 0, 16][..]),
+                (LAYOUT, &[0, 0]),
+            ];
+            bare(&raw, &raw, &table, 1, 1 << 20).unwrap().1.is_some()
+        };
+        expect_that!([99, 100, 133].map(wide), eq([true, false, false]));
+    }
+
+    /// A compressed Bayer file is no X-Trans one for having a table.
+    #[gtest]
+    fn a_tables_other_entries_are_no_xtrans_filter() {
+        let size = [(RAF_WIDTH, 780), (RAF_HEIGHT, 18), (RAF_BITS, 14)];
+        let stream = rafc::tests::compressed(14, false, None);
+        let table = table_of(&[(CROP_SIZE, &[0, 18, 3, 0])]);
+        let raw = decode_within(&raf(&table, &size, &stream), 1 << 20).unwrap();
+        expect_that!((raw.width, raw.partial), eq((780, false)));
     }
 }

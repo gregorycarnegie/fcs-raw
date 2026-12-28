@@ -6,6 +6,10 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Fixed
+
+- `Dng::encode` no longer panics on a picture whose crop is empty.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

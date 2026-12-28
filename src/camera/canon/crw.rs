@@ -397,7 +397,10 @@ const AC1: [(u16, u8, u8); 106] = [
 #[cfg(test)]
 pub(crate) mod tests {
     pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
-        vec![("canon.crw", earliest_crw())]
+        vec![
+            ("canon.crw", earliest_crw()),
+            ("canon_coded.crw", coded_crw(64, 24, 0, true)),
+        ]
     }
 
     /// An 8x8 frame of 534s, ten bits each, most significant first in little-endian words.
@@ -419,6 +422,7 @@ pub(crate) mod tests {
     }
 
     use super::*;
+    use crate::pinned::{chance, pinned, sum};
     use googletest::prelude::*;
     use proptest::prelude::*;
 
@@ -428,6 +432,12 @@ pub(crate) mod tests {
         out.extend(26u32.to_le_bytes());
         out.extend(SIGNATURE);
         out.resize(26, 0);
+        out.extend(heap_of(records));
+        out
+    }
+
+    /// A heap of `records`.
+    pub(crate) fn heap_of(records: &[(u16, Vec<u8>)]) -> Vec<u8> {
         let mut heap = Vec::new();
         let mut dir = (records.len() as u16).to_le_bytes().to_vec();
         for (tag, data) in records {
@@ -439,8 +449,115 @@ pub(crate) mod tests {
         let at = heap.len() as u32;
         heap.extend(dir);
         heap.extend(at.to_le_bytes());
-        out.extend(heap);
-        out
+        heap
+    }
+
+    /// A CRW of coded samples, `w` a multiple of 8, with low bits before them or none.
+    fn coded_crw(w: usize, h: usize, table: usize, low: bool) -> Vec<u8> {
+        let mut v = 500i32;
+        // A gentle walk, whose differences there are codes for.
+        let samples: Vec<u16> = (0..w * h)
+            .map(|i| {
+                v = (v + chance(i) as i32 % 5 - i32::from(i % w == 0) * (v - 500)).clamp(9, 1000);
+                v as u16
+            })
+            .collect();
+        let coded = encode(&samples, w, h, table).unwrap();
+        let low = if low { w * h / 4 } else { 0 };
+        // The record starts at byte 26, the samples at 540.
+        let mut data: Vec<u8> = (0..low).map(|i| chance(i) as u8).collect();
+        data.resize(CODED_START - LOW_BITS_START + low, 0);
+        // What tells low bits apart lies past their first.
+        if low > 0 {
+            data[CODED_START - LOW_BITS_START..][..2].copy_from_slice(&[0xFF, 1]);
+        }
+        data.extend(coded);
+        let sensor = [
+            18,
+            w as u16,
+            h as u16,
+            0,
+            0,
+            3,
+            2,
+            w as u16 - 2,
+            h as u16 - 4,
+        ];
+        let mut info = vec![0u8; 28];
+        info[12] = 90;
+        crw(&[
+            (RAW_DATA, data),
+            (SENSOR_INFO, sensor.map(u16::to_le_bytes).concat()),
+            (DECODER_TABLE, (table as u32).to_le_bytes().to_vec()),
+            (IMAGE_INFO, info),
+        ])
+    }
+
+    /// Coded and packed samples, with their borders, black and white, are read as they were.
+    #[test]
+    fn samples_are_read_as_they_were() {
+        let mut lines = Vec::new();
+        let mut one = |name: String, file: &[u8], most: usize| {
+            let told = decode_within(file, most).map(|raw| {
+                let data = sum(raw.data.iter().map(|&v| v.into()));
+                let first = raw.data[..8].to_vec();
+                (
+                    raw.width,
+                    raw.height,
+                    raw.active_area,
+                    raw.black.levels,
+                    raw.white,
+                    raw.orientation,
+                    data,
+                    first,
+                )
+            });
+            lines.push(format!("{name} {told:?}"));
+        };
+        for (w, h, table, low) in [
+            (64, 24, 0, true),
+            (64, 8, 1, false),
+            (128, 16, 1, true),
+            (72, 40, 0, false),
+            (2672, 8, 1, true),
+            (2672, 8, 1, false),
+        ] {
+            let file = coded_crw(w, h, table, low);
+            for most in [w * h, w * h - 1] {
+                one(format!("{w}x{h} {table}/{low}/{most}"), &file, most);
+            }
+        }
+        for (w, h) in [(8, 8), (16, 24), (24, 16)] {
+            let samples: Vec<u8> = (0..w * h * 10 / 8).map(|i| chance(i) as u8).collect();
+            let mut info = vec![0u8; 28];
+            info[4] = h as u8;
+            let file = crw(&[(RAW_DATA, samples), (IMAGE_INFO, info)]);
+            one(format!("packed {w}x{h}"), &file, w * h);
+        }
+        for size in [[0, 8], [8, 0], [0, 0]] {
+            let mut file = coded_crw(64, 8, 1, false);
+            let place = file.windows(4).rposition(|b| b == [18, 0, 64, 0]).unwrap() + 2;
+            file[place..][..4].copy_from_slice(&[size[0], 0, size[1], 0]);
+            one(format!("empty {}x{}", size[0], size[1]), &file, 1 << 20);
+        }
+        pinned("crw", &lines, |_| 0.0);
+    }
+
+    /// Heaps hold heaps, each where it says, up to eight deep: a ninth is a record as any other.
+    #[test]
+    fn heaps_nest_so_deep_and_no_deeper() {
+        let mut inner = heap_of(&[(0x0805, b"innermost".to_vec())]);
+        for depth in 1..=9 {
+            inner = heap_of(&[(0x0801, vec![depth; 5]), (0x2807, inner)]);
+            let mut file = crw(&[]);
+            file.truncate(26);
+            file.extend(&inner);
+            let found = heap(&file).unwrap();
+            let want = usize::from(depth) + 1;
+            assert_eq!(found.len(), want);
+            let innermost = found.last().unwrap().0;
+            assert_eq!(innermost, if depth > 8 { 0x2807 } else { 0x0805 });
+        }
     }
 
     #[gtest]
@@ -623,6 +740,14 @@ pub(crate) mod tests {
         bytes.extend([0b11_10_01_00, 0b00_01_10_11]);
         add_low_bits(&mut data, &bytes, 8, 1);
         expect_that!(data, eq(&vec![400, 401, 402, 403, 403, 402, 401, 400]));
+        // The low samples of one width are lifted.
+        for (w, want) in [(2672, [2, 511, 513, 512]), (2676, [0, 509, 511, 512])] {
+            let mut data = vec![127; w];
+            (data[0], data[3]) = (0, 128);
+            bytes[LOW_BITS_START] = 0b00_11_01_00;
+            add_low_bits(&mut data, &bytes, w, 1);
+            expect_that!(data[..4], eq(want), "{w}");
+        }
     }
 
     #[gtest]

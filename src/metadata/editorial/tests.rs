@@ -56,6 +56,8 @@ fn a_blank_says_nothing() {
 #[case(FieldValue::Point(1.0, 2.0), FieldValue::Point(1.00001, 2.00001), true)]
 #[case(FieldValue::Point(1.0, 2.0), FieldValue::Point(1.0001, 2.0), false)]
 #[case(FieldValue::Point(1.0, 2.0), FieldValue::Point(1.0, 2.0001), false)]
+#[case(FieldValue::Point(2e-5, 0.0), FieldValue::Point(0.0, 0.0), false)]
+#[case(FieldValue::Point(0.0, 2e-5), FieldValue::Point(0.0, 0.0), false)]
 #[case(list(&["a", "b"]), list(&["b", "a"]), true)]
 #[case(list(&["a", "b"]), list(&["a"]), false)]
 #[case(list(&["a"]), list(&["a", "b"]), false)]
@@ -252,4 +254,18 @@ fn sources_are_weighed() {
 #[case("NaNN")]
 fn a_coordinate_has_no_sign_of_its_own(#[case] text: &str) {
     assert_eq!(degrees(text, ['N', 'S']), None);
+}
+
+/// Of two as long that agree, the one before the other counts.
+#[gtest]
+fn the_first_of_two_as_long_counts() {
+    let of = |text: &str| {
+        let mut e = Editorial::default();
+        e.set(Field::Created, text);
+        e
+    };
+    let (a, b) = (of("2020-12-31T10:00:00.25"), of("2020-12-31T10:00:00.75"));
+    let (all, conflicts) = reconciled(&[(Origin::Iptc, &a), (Origin::Exif, &b)]);
+    expect_that!(conflicts, is_empty());
+    expect_that!(all.text(Field::Created), some(eq("2020-12-31T10:00:00.25")));
 }
