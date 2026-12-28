@@ -2,8 +2,11 @@
 
 use crate::develop::color::HueSatMap;
 use crate::develop::demosaic::Cfa;
-use crate::dng::opcodes::Warp;
+use crate::dng::colour::ColorProfile;
+use crate::dng::opcodes::{Late, Warp};
+use crate::edit::LensProfile;
 use crate::geometry::Rect;
+use crate::inspect::Source;
 use crate::shot::Shot;
 use crate::{Error, Result};
 
@@ -24,6 +27,11 @@ pub struct Raw {
     pub cpp: usize,
     /// The samples, row by row and interleaved, with any linearization table applied.
     pub data: Vec<u16>,
+    /// The samples of a floating-point DNG before they were rounded into [`Raw::data`], on its
+    /// scale: these go below 0 and past [`Raw::white`] where the file does. [`Raw::develop`]
+    /// takes `data`; [`Raw::render_linear`] and what is built on it take these, so set this to `None`
+    /// after changing `data`.
+    pub floats: Option<Vec<f32>>,
     /// The colour filter, from the active area's top-left corner; `None` for linear RGB
     /// or monochrome.
     pub cfa: Option<Cfa>,
@@ -57,16 +65,74 @@ pub struct Raw {
     /// A lens distortion correction to apply after demosaicing (the DNG's
     /// WarpRectilinear opcode), if the file asks for one.
     pub warp: Option<Warp>,
+    /// What the DNG has done to the picture after that correction (its OpcodeList3).
+    pub late: Late,
+    /// The colour profile that `xyz_to_cam`, the maps and the tone curve came from, when the file
+    /// is a DNG with one: what changing the white balance works them out again from.
+    pub profile: Option<ColorProfile>,
+    /// Where the colours of [`Raw::xyz_to_cam`] come from.
+    pub color_source: ColorSource,
+    /// What the decoder already did to the samples, for an editor not to do again.
+    pub corrected: Corrected,
+    /// The noise of each colour's samples, when the file says (a DNG's NoiseProfile): the
+    /// variance of a level `x`, 0 at black and 1 at white, is `scale * x + offset`, these two in
+    /// that order.
+    pub noise: Option<[[f32; 2]; 3]>,
+    /// What the lens does to the picture, where a camera's own file says (Sony's and Fujifilm's).
+    /// [`Raw::develop`] leaves it be; [`Editor`](crate::edit::Editor) corrects it.
+    pub lens: Option<LensProfile>,
     /// EXIF orientation, 1 to 8.
     pub orientation: u16,
     /// True when the file is damaged and only part of the image could be read: the rest
     /// is filled with zeros, which develop to black. Worth telling the user.
     pub partial: bool,
+    /// What the samples are: the sensor's own, or a picture the camera had already finished.
+    /// Damage is [`Raw::partial`]'s to tell, whichever this is.
+    pub source: Source,
     /// The camera and lens, the exposure and when the photo was taken.
     pub shot: Shot,
 }
 
+/// Where a picture's colours come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ColorSource {
+    /// Nowhere: the samples are taken as linear sRGB, or have no colour.
+    #[default]
+    None,
+    /// A colour profile measured for the camera, in the file or given with it.
+    Profile,
+    /// The file's one matrix.
+    Matrix,
+    /// Fitted to the picture the camera made itself, which the file embeds, with its style.
+    Preview,
+    /// The typical camera of the maker, or of all of them.
+    Maker,
+}
+
+/// What a decoder did to the samples because the file asked for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Corrected {
+    /// Mended the bad pixels the file lists (FixBadPixelsConstant, FixBadPixelsList).
+    pub bad_pixels: bool,
+    /// Evened out the light over the picture (GainMap, FixVignetteRadial), by the time it is
+    /// developed.
+    pub vignetting: bool,
+}
+
 impl Raw {
+    /// This image, or [`Error::Unsupported`] when it is a finished picture (a JPEG, or the one
+    /// a High Efficiency NEF opens as) rather than the sensor's samples.
+    pub fn require_sensor(self) -> Result<Self> {
+        match self.source.is_sensor() {
+            true => Ok(self),
+            false => Err(Error::Unsupported(
+                "file opens only as a finished picture, not as sensor data".into(),
+            )),
+        }
+    }
+
     /// Refuses parts that disagree, which the decoders never make but a caller can, as every
     /// field is public: developing them would panic or never end.
     pub(crate) fn check(&self) -> Result<()> {
@@ -84,6 +150,12 @@ impl Raw {
         if !holds(self.data.len(), &[self.width, self.height, self.cpp]) {
             return Err(Error::Inconsistent(
                 "RAW image has too few samples for its size".into(),
+            ));
+        }
+        let samples = self.width * self.height * self.cpp;
+        if self.floats.as_ref().is_some_and(|f| f.len() < samples) {
+            return Err(Error::Inconsistent(
+                "RAW image has too few floating-point samples for its size".into(),
             ));
         }
         // In 64 bits: a corner and a size can pass 32 together.
@@ -124,11 +196,7 @@ impl Raw {
                 "RAW tone curve has fewer than two points".into(),
             ));
         }
-        if self
-            .warp
-            .as_ref()
-            .is_some_and(|warp| warp.planes.is_empty())
-        {
+        if self.warp.as_ref().is_some_and(|warp| !warp.is_whole()) {
             return Err(Error::Inconsistent(
                 "RAW lens correction has no coefficients".into(),
             ));

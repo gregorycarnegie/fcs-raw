@@ -13,8 +13,8 @@
 
 </div>
 
-Camera RAW decoding in safe Rust, with the code that touches untrusted bytes
-machine-checked. It reads DNG and the camera makers' own formats.
+Camera RAW decoding, editing, metadata and export in safe Rust, with the decoders' code that
+touches untrusted bytes machine-checked. It reads DNG and the camera makers' own formats.
 [Face Crop Studio](https://github.com/gregorycarnegie/face-crop-studio) opens every RAW file
 with it.
 
@@ -28,30 +28,58 @@ let wide = raw.develop16_in(fcs_raw::ColorSpace::DisplayP3)?; // or LinearProPho
 let taken = &raw.shot;               // make, model, lens, ISO, shutter, aperture, date
 ```
 
+An edit is settings, kept apart from the photo, and rendered at any size:
+
+```rust
+use fcs_raw::edit::{Control, DevelopParams, Editor, View};
+use fcs_raw::export::{Codec, Export, Picture};
+
+let editor = Editor::new(raw);
+let mut edit = DevelopParams::default();
+edit.exposure = 0.5;
+let view = View::fit(2048);
+let image = editor.render_rgb8(&edit, &view, &Control::default())?;
+let about = fcs_raw::metadata::read(&bytes)?;
+let jpeg = Export::new(Codec::Jpeg { quality: 90 })
+    .metadata(&about)
+    .encode(&Picture::rgb8(&image, view.space))?;
+```
+
+| To | Read |
+|---|---|
+| Build an application: examples, limits, errors, threads, what stays the same | [GUIDE.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/GUIDE.md) |
+| Edit: coordinates, previews, speed, demosaics | [EDITING.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/EDITING.md) |
+| Read and write metadata and sidecars | [METADATA.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/METADATA.md) |
+| Export JPEG, PNG, TIFF, JPEG XL and DNG | [EXPORT.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/EXPORT.md) |
+| See how accurate colour and lens corrections are | [COLOR.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/COLOR.md) |
+| Call it from C or Python: not published, what was tried | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
+
 ## What it decodes
 
 DNG, colour-filter (Bayer and X-Trans) and linear (demosaiced) images:
 
 - uncompressed samples of 1 to 16 bits, lossless-JPEG tiles of 2 to 16 bits (8-bit
   included, which rawler 0.8 refuses; restart intervals of whole rows, as Samsung phones
-  write them; DNG 1.0's own coding of the 32768 difference), lossy-JPEG tiles, and DNG
+  write them; DNG 1.0's own coding of 16-bit differences), lossy-JPEG tiles, and DNG
   1.7's JPEG XL tiles (through jxl-oxide), and GoPro's VC-5 wavelet tiles (GPR), in
   tiles or strips; deflate tiles, and floating-point samples (TIFF predictors 3, 34894 and
   34895);
 - linearization tables, black-level patterns with row and column deltas, white levels,
   the active area and the default crop;
-- colour as chapter 6 of the DNG specification maps it: the two calibrations blended by
-  the shot's colour temperature, analog balance and camera calibration, forward matrices,
+- colour as chapter 6 of the DNG specification maps it: the two or three calibrations blended
+  by the shot's colour temperature, analog balance and camera calibration, forward matrices,
   the profile's hue/saturation maps, look table and tone curve, the as-shot neutral or
   white point, and the baseline exposure (highlights rolled off, not clipped, when it
   lifts; set `raw.exposure` before developing to cap or ignore it);
 - Fujifilm's older sensors as Adobe's converter writes them: SuperCCD's staggered filter,
   turned upright, and the two photodiodes a site of SuperCCD SR and EXR, joined into one;
-- opcodes: gain maps, map tables and polynomials, radial vignetting, bad-pixel fixes
-  (list 1) and rectilinear warps (list 3).
+- all 14 opcodes of the specification: gain maps, map tables and polynomials, deltas and
+  scales by row or column, radial vignetting, bad-pixel fixes, trimmed bounds, and
+  rectilinear (both kinds) and fisheye warps.
 
-Any other opcode marked required fails with an error that names it, never a wrong image;
-opcodes marked optional are skipped, as the DNG specification allows. JPEG XL tiles of
+An opcode in a list where it cannot be applied, or one of a later specification, fails with an
+error that names it if it is marked required, never a wrong image; opcodes marked optional are
+skipped, as the DNG specification allows. JPEG XL tiles of
 floating-point samples are refused too.
 
 Camera makers' formats, each read from its own container and coding: Canon CR2, CR3 and
@@ -85,8 +113,7 @@ lens, ISO, shutter speed, aperture and date, each `None` where the file does not
 come from EXIF or the format's own records (CRW, X3F), and the lens and ISO from Nikon's,
 Canon's, Olympus's, Panasonic's and Phase One's own tags where EXIF lacks them. A lens given
 only by its range reads `18-55mm f/3.5-5.6`, which is all most Nikon DSLRs give besides a
-number. Not read yet: Leaf MOS, ARRI and Light files, and the ISO of Kodak's DCR and KDC and
-Nikon's D1 series.
+number. `fcs_raw::metadata::read` gives everything else.
 
 Damaged files cost only what the damage touches, where a format's pieces decode on their
 own (RW2 strips, compressed RAF stripes, CR3 tiles and planes; a compressed NEF up to its
@@ -110,7 +137,13 @@ does not read), `TooLarge` (over the limit given to `decode_within`) or `Damaged
 | `codecs/` | Compressions that belong to no one maker: JPEG, VC-5, deflate, bzip2 |
 | `dng/` | DNG: its layout, colour and opcodes |
 | `camera/` | One module per maker; those with codecs of their own have a folder |
-| `develop/` | Samples to sRGB, Display P3 or linear ProPhoto: demosaic, colour, tone |
+| `develop/` | Samples to a picture in one go: demosaic, colour, tone |
+| `edit/` | The editor: settings, and the stages that render them |
+| `metadata/` | EXIF, IPTC, XMP, maker notes, sidecars and changed copies |
+| `export/` | JPEG, PNG, TIFF, JPEG XL and DNG |
+
+Beside them, `inspect.rs` says what a file holds without decoding it, and `icc.rs` has colour
+profiles.
 
 Loops driven by the file's bytes sit in `lines.rs` or `*_lines.rs` beside the format that
 calls them, apart from the code around them, because Verus checks those files.
@@ -119,6 +152,8 @@ calls them, apart from the code around them, because Verus checks those files.
 
 - **Verus** proves the readers, inline in the source:
   - `tiff/reads.rs`: TIFF integer reads;
+  - `jpeg_segments.rs`: the walk over a JPEG's segments, on which reading, changing and redacting
+    its metadata rest;
   - `bits/`: the JPEG bit reader and canonical Huffman decode (`huffman.rs`), the bit
     reader Nikon, Panasonic, Olympus, Sony and Pentax share (`msb.rs`), the one Sigma and
     VC-5 share (`cursor.rs`), the word reader Phase One, Hasselblad and Samsung share
@@ -134,8 +169,8 @@ calls them, apart from the code around them, because Verus checks those files.
   (the readers, Huffman decode, tile placement), every output equals it. For each file,
   deliberately broken copies must fail verification.
 - **Lean** proves the geometry (`geometry.rs`): an accepted active area or default crop
-  lies inside the image, one is refused only when it doesn't fit, and a packed row's byte
-  length is exact (`verification/`, translated by Charon and Aeneas).
+  lies inside the image, one is refused only when it doesn't fit, a crop trimmed by an opcode
+  stays inside both, and a packed row's byte length is exact (`verification/`, translated by Charon and Aeneas).
 - **Tests**: rstest cases, googletest matchers and proptest properties, including
   round trips of the lossless-JPEG and bit-packing paths against independent encoders,
   and every truncation of sample files decoding or erroring without a panic. That the
@@ -146,9 +181,21 @@ calls them, apart from the code around them, because Verus checks those files.
   (bounded `get`s and zipped iterators) and filters in 64-bit with saturating narrowing;
   a property test feeds it hostile bands (any sizes, any phase, `i32` extremes) under
   overflow checks.
+- **Tested and fuzzed, not proved**: everything in `metadata/`, `edit/`, `export/`, `icc.rs`,
+  `xml.rs` and `inspect.rs`, and what is above `tiff/reads.rs` in the TIFF directories: following
+  and writing them, and the maker notes. Those reads are bounded `get`s, sizes and counts have
+  [limits](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/GUIDE.md#limits), and a directory that
+  leads back to itself is read once. Nor are the crates it builds on proved.
 - **Parity**: `FCS_RAW_SAMPLES=<dir> cargo test --release --test rawler_parity` decodes
-  every DNG in a folder with fcs-raw and rawler. Colour-filter DNGs must match rawler
-  sample for sample, before the opcodes rawler does not apply.
+  every DNG under a folder with fcs-raw and rawler. Colour-filter DNGs must match rawler
+  sample for sample, before the opcodes rawler does not apply. Of the
+  corpus's 241 DNGs, 217 match exactly, 6 of them in floats, and 11 within the dither rawler adds
+  to a linearization table. rawler reads 4 not at all and 9 wrongly: of those 9 Adobe's DNG SDK
+  makes the same picture as of fcs-raw's samples.
+- **Other programs**: DNG colour and opcodes against Adobe's DNG SDK, ICC transforms against
+  LittleCMS, metadata against ExifTool, exported files in ffmpeg, Windows and Adobe's
+  validator, and colour on photos of test charts. [COLOR.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/COLOR.md)
+  and [EXPORT.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/EXPORT.md) have the figures.
 - **Corpus**: every file of the raw.pixls.us archive (1729 files, December 2026) was
   decoded in its own process, beside LibRaw 0.22.3, rawler 0.8 and FlashRaw as black-box
   oracles. fcs-raw opens 1726 with no crash or hang, 6 of them damaged and flagged
@@ -156,8 +203,10 @@ calls them, apart from the code around them, because Verus checks those files.
   past use (an EOS R6 Mark III CR3 and a DC-S1RM2 RW2) and one holds no raw image (a DP2
   Merrill X3F). Vendor codecs worked out from an oracle's output match it sample for
   sample on every undamaged corpus file.
-- **Fuzzing**: the `fuzz/` crate fuzzes decode and develop together, from one
-  small file per decoder. Fuzzing builds cut streams into pieces of 256 bytes, so small
+- **Fuzzing**: the `fuzz/` crate has three targets. `metadata` takes photos, XMP, camera profiles
+  and ICC profiles, writes what it read in every export format, and reads that again. `edit` takes
+  settings and a raw file, renders it, and saves it as a DNG that must open again. `raw` fuzzes
+  decode and develop together, from one small file per decoder. Fuzzing builds cut streams into pieces of 256 bytes, so small
   inputs reach the parallel readers too, and every input is also decoded in one pass: the
   two must give the same samples or the same error.
 - `#![forbid(unsafe_code)]`.
@@ -241,7 +290,10 @@ from the camera sensitivities of rawtoaces-data
 (<https://github.com/AcademySoftwareFoundation/rawtoaces-data>, Apache-2.0). LibRaw, rawloader and rawler
 (all LGPL) are consulted for facts about file formats, never copied, and no camera tables
 are taken from them. rawler is a dev-dependency used
-only as a test oracle; the library never links it.
+only as a test oracle; the library never links it. Editing, colour, metadata, export, test data
+and dependencies are in
+[PROVENANCE.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/PROVENANCE.md). JPEG export
+is based in part on the work of the Independent JPEG Group.
 
 **Patents.** The sensor data in Nikon's High Efficiency files is TicoRAW, a form of JPEG XS
 (ISO/IEC 21122), and both are patented. fcs-raw holds no decoder for either: it recognises
@@ -254,3 +306,16 @@ for how and why.
 A tag `v<version>` that matches `Cargo.toml` publishes that version to crates.io, once the
 tests and both provers pass. Move the changelog's Unreleased entries under the new version
 first: [CHANGELOG.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/CHANGELOG.md).
+
+Before that, on a computer that has photographs, which CI has not:
+
+```text
+FCS_RAW_SAMPLES=<folder> cargo test --release --test rawler_parity
+FCS_RAW_CORPUS=<folder>  cargo test --release --test corpus
+cargo run --release --example report -- <folder> > new.tsv
+cargo run --release --example report -- old.tsv new.tsv
+```
+
+The first two say how many files they compared, or that they were skipped. The last two list full
+sensor decodes, linear raws, finished pictures, damaged files and refusals apart, with their times,
+and the files whose samples or picture changed since the release `old.tsv` was made with.

@@ -196,6 +196,7 @@ pub(crate) fn private(tiff: &Tiff, ifd0: &Ifd, tags: &[u16]) -> Option<(u16, Vec
         bytes: &bytes,
         little: tiff.little,
         first_ifd: 0,
+        shift: 0,
     };
     let ifd = inner.ifd(0).ok()?;
     let (tag, entry) = tags

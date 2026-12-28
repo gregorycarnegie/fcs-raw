@@ -15,7 +15,7 @@
 )]
 
 use crate::bits::huffman::Huffman;
-use crate::bits::msb::{Bits, difference, eight, extend};
+use crate::bits::msb::{Bits, difference, eight, extend, sixteen};
 use vstd::prelude::*;
 
 verus! {
@@ -71,8 +71,8 @@ pub struct Steps<'a> {
 
 /// How a code without an entry in its table of steps is read.
 pub enum Far<'a> {
-    /// A lossless JPEG's, from the table of each component; `true` when DNG 1.0's 16 bits follow
-    /// the 32768 difference.
+    /// A lossless JPEG's, from the table of each component; `true` when a difference's bits
+    /// follow its code though they are 16, as in DNG 1.0.
     Jpeg(Vec<&'a Huffman>, bool),
     /// Nikon's, whose symbols also say how many low bits were dropped.
     Nikon(&'a Huffman),
@@ -157,10 +157,7 @@ impl<'a> Steps<'a> {
                 };
                 bits.consume(len);
                 if symbol == 16 {
-                    if *extra {
-                        bits.take(16);
-                    }
-                    return Some(32768);
+                    return Some(if *extra { sixteen(bits.take(16) as u16) } else { 32768 });
                 }
                 if symbol > 16 {
                     return None;

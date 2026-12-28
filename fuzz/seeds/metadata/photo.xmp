@@ -1,0 +1,18 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:fcsraw="https://github.com/gregorycarnegie/fcs-raw/ns/1.0/">
+ <rdf:RDF>
+  <rdf:Description rdf:about="">
+   <dc:description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">A caption: Ünï 道</rdf:li>
+    </rdf:Alt>
+   </dc:description>
+   <dc:subject>
+    <rdf:Bag>
+     <rdf:li>道</rdf:li>
+     <rdf:li>b</rdf:li>
+    </rdf:Bag>
+   </dc:subject>
+   <fcsraw:Develop>{&quot;version&quot;:1,&quot;rendering&quot;:&quot;file&quot;,&quot;profile&quot;:null,&quot;baseline_exposure&quot;:null,&quot;exposure&quot;:0.0,&quot;white_balance&quot;:&quot;as_shot&quot;,&quot;sensor&quot;:{&quot;hot_pixels&quot;:false,&quot;green_balance&quot;:false,&quot;demosaic&quot;:&quot;fast&quot;,&quot;highlights&quot;:&quot;clip&quot;},&quot;optics&quot;:{&quot;distortion&quot;:true,&quot;vignetting&quot;:true,&quot;barrel&quot;:0.0,&quot;red_blue_scale&quot;:[0.0,0.0],&quot;corners&quot;:0.0,&quot;defringe&quot;:0.0},&quot;detail&quot;:{&quot;luminance_noise&quot;:0.0,&quot;color_noise&quot;:0.0,&quot;color_filter&quot;:false,&quot;capture&quot;:{&quot;amount&quot;:0.0,&quot;radius&quot;:0.8},&quot;output&quot;:{&quot;amount&quot;:0.0,&quot;radius&quot;:0.8}},&quot;tone&quot;:{&quot;contrast&quot;:0.0,&quot;highlights&quot;:0.0,&quot;shadows&quot;:0.0,&quot;whites&quot;:0.0,&quot;blacks&quot;:0.0,&quot;texture&quot;:0.0,&quot;clarity&quot;:0.0,&quot;dehaze&quot;:0.0},&quot;curves&quot;:{&quot;parametric&quot;:{&quot;highlights&quot;:0.0,&quot;lights&quot;:0.0,&quot;darks&quot;:0.0,&quot;shadows&quot;:0.0},&quot;master&quot;:[],&quot;channels&quot;:[[],[],[]]},&quot;color&quot;:{&quot;saturation&quot;:0.0,&quot;vibrance&quot;:0.0,&quot;mixer&quot;:[{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0}],&quot;grading&quot;:{&quot;shadows&quot;:{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},&quot;midtones&quot;:{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},&quot;highlights&quot;:{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},&quot;global&quot;:{&quot;hue&quot;:0.0,&quot;saturation&quot;:0.0,&quot;luminance&quot;:0.0},&quot;balance&quot;:0.0}},&quot;display&quot;:&quot;rendering&quot;,&quot;frame&quot;:{&quot;angle&quot;:0.0,&quot;vertical&quot;:0.0,&quot;horizontal&quot;:0.0,&quot;crop&quot;:null,&quot;orientation&quot;:null},&quot;local&quot;:[]}</fcsraw:Develop>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

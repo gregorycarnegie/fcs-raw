@@ -292,6 +292,23 @@ pub fn extend(rest: u64, s: u32) -> (d: i32)
     v as i32 - low as i32
 }
 
+/// The difference that lossless JPEG's way of coding makes of the 16 bits `v`, modulo 2^16.
+#[inline]
+pub fn sixteen(v: u16) -> (d: i32)
+    ensures
+        -32768 < d <= 32768,
+        (d - (if v < 0x8000 { v - 0xFFFF } else { v as int })) % 0x10000 == 0,
+{
+    let v = v as i32;
+    if v < 0x8000 {
+        v + 1
+    } else if v == 0x8000 {
+        v
+    } else {
+        v - 0x10000
+    }
+}
+
 /// Nikon's difference of category `n` that dropped `shift` low bits, which read back as a
 /// half (binary 10...); a dropped difference that was negative was offset by 2^n, not
 /// 2^n - 1 as JPEG's are. `None` when more bits are dropped than the category has.

@@ -3,6 +3,7 @@
 
 pub(crate) mod reads;
 pub(crate) mod tags;
+pub(crate) mod write;
 
 use crate::{Error, Result};
 
@@ -16,6 +17,21 @@ pub(crate) struct Entry {
     pub field: usize,
 }
 
+impl Entry {
+    /// The bytes its values take; `None` for a type TIFF does not define.
+    pub fn size(&self) -> Option<usize> {
+        let width = match self.kind {
+            // 129 is EXIF 3.0's UTF-8.
+            1 | 2 | 6 | 7 | 129 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 | 13 => 4,
+            5 | 10 | 12 => 8,
+            _ => return None,
+        };
+        Some(self.count.saturating_mul(width))
+    }
+}
+
 /// One image file directory.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Ifd(Vec<Entry>);
@@ -25,16 +41,23 @@ impl Ifd {
         self.0.iter().copied().find(|e| e.tag == tag)
     }
 
+    pub fn entries(&self) -> &[Entry] {
+        &self.0
+    }
+
     pub fn has(&self, tag: u16) -> bool {
         self.find(tag).is_some()
     }
 }
 
 /// A TIFF file: its bytes, byte order and first directory.
+#[derive(Clone, Copy)]
 pub(crate) struct Tiff<'a> {
     pub bytes: &'a [u8],
     pub little: bool,
     pub first_ifd: usize,
+    /// Added to the offsets of values: for a maker note some program moved without rewriting.
+    pub shift: i64,
 }
 
 impl<'a> Tiff<'a> {
@@ -49,11 +72,24 @@ impl<'a> Tiff<'a> {
             bytes,
             little,
             first_ifd: 0,
+            shift: 0,
         };
         // 42, or the magic numbers Panasonic (0x55) and Olympus ("RO", "RS") write instead.
         if !matches!(tiff.u16_at(2)?, 42 | 0x55 | 0x4F52 | 0x5352) {
             return None;
         }
+        tiff.first_ifd = tiff.u32_at(4)? as usize;
+        Some(tiff)
+    }
+
+    /// A file laid out as a TIFF is, whatever its magic number.
+    pub fn like(bytes: &'a [u8], little: bool) -> Option<Self> {
+        let mut tiff = Tiff {
+            bytes,
+            little,
+            first_ifd: 0,
+            shift: 0,
+        };
         tiff.first_ifd = tiff.u32_at(4)? as usize;
         Some(tiff)
     }
@@ -113,12 +149,12 @@ impl<'a> Tiff<'a> {
     }
 
     /// Where `e`'s values start: in the entry itself when they fit in four bytes.
-    fn start(&self, e: Entry, bytes: usize) -> Result<usize> {
+    pub fn start(&self, e: Entry, bytes: usize) -> Result<usize> {
         if bytes <= 4 {
             Ok(e.field)
         } else {
             self.u32_at(e.field)
-                .map(|at| at as usize)
+                .and_then(|at| usize::try_from(i64::from(at) + self.shift).ok())
                 .ok_or_else(|| format!("TIFF tag {} lies outside the file", e.tag).into())
         }
     }
@@ -193,7 +229,7 @@ impl<'a> Tiff<'a> {
         let Some(e) = ifd.find(tag) else {
             return Ok(None);
         };
-        if !matches!(e.kind, 1 | 2 | 6 | 7) {
+        if !matches!(e.kind, 1 | 2 | 6 | 7 | 129) {
             return Err(format!("TIFF tag {tag} is not a byte array").into());
         }
         let start = self.start(e, e.count)?;

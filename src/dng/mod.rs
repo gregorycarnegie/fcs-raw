@@ -2,23 +2,26 @@
 //! tags needed to develop them. Every read and size is checked: the file is untrusted.
 
 pub(crate) mod colour;
-mod layout;
+pub(crate) mod gain_table;
+pub(crate) mod layout;
 pub(crate) mod opcodes;
 mod superccd;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use layout::{FloatTile, read_floats};
 pub(crate) use layout::{Layout, read_tiles};
 
 use crate::develop::DNG_TONE_CURVE;
 use crate::develop::demosaic::Cfa;
 use crate::geometry::{self, Rect};
-use crate::raw::{Black, Raw};
+use crate::raw::{Black, ColorSource, Raw};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
-use crate::{Error, Result, Shot};
+use crate::{Error, Result, Shot, Source};
 use colour::{colour, look_and_tone};
 use rayon::prelude::*;
+use std::ops::Range;
 
 pub(crate) const NEW_SUBFILE_TYPE: u16 = 254;
 pub(crate) const PLANAR_CONFIGURATION: u16 = 284;
@@ -33,6 +36,7 @@ pub(crate) const BLACK_LEVEL_DELTA_V: u16 = 50716;
 pub(crate) const ACTIVE_AREA: u16 = 50829;
 pub(crate) const BASELINE_EXPOSURE: u16 = 50730;
 pub(crate) const BASELINE_EXPOSURE_OFFSET: u16 = 51109;
+pub(crate) const NOISE_PROFILE: u16 = 51041;
 pub(crate) const OPCODE_LISTS: [u16; 3] = [51008, 51009, 51022];
 pub(crate) const PREDICTOR: u16 = 317;
 
@@ -96,6 +100,16 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let height = tiff.uint(&raw, IMAGE_LENGTH)?;
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 || w.saturating_mul(h) > max_pixels {
+        // A staggered image is turned, and a refusal names the size it would come out at.
+        let turned = tiff.uint_or(&raw, CFA_LAYOUT, 1)? == 2 && photometric == CFA;
+        if turned
+            && let Ok((x, _, w, h)) = active_area(&tiff, &raw, width, height)
+                .and_then(|area| default_crop(&tiff, &raw, area))
+        {
+            let (w, h) = superccd::turned_size(x as usize, w as usize, h as usize);
+            let message = format!("DNG has unsupported size {w}x{h}");
+            return Err(Error::TooLarge(message));
+        }
         return Err(Error::size("DNG", w, h, max_pixels));
     }
 
@@ -119,34 +133,60 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let dng_1_0 = version
         .get(..2)
         .is_some_and(|v| v[0] < 1.0 || (v[0] == 1.0 && v[1] < 1.0));
-    let mut data = read_tiles(
-        &tiff,
-        &layout,
-        w,
-        h,
-        cpp,
-        compression,
-        bits,
-        photometric,
-        dng_1_0,
-        float_predictor.map(|predictor| (predictor, scale)),
-        // VC-5 lays its channels out by the filter; a bad filter is refused further on.
-        (photometric == CFA)
-            .then(|| cfa_pattern(&tiff, &raw).ok())
-            .flatten(),
-    )?;
-
-    opcodes::apply(
-        &list1,
-        &mut opcodes::Stage {
-            data: &mut data,
-            width: w,
+    let mut floats = match float_predictor {
+        Some(predictor) => Some(read_floats(
+            &tiff,
+            &layout,
+            (w, h),
+            compression,
+            &FloatTile {
+                deflated: compression == layout::DEFLATE,
+                predictor,
+                scale,
+                bytes: bits as usize / 8,
+                cpp,
+                little: tiff.little,
+            },
+        )?),
+        None => None,
+    };
+    let mut data = match &floats {
+        Some(_) => Vec::new(),
+        None => read_tiles(
+            &tiff,
+            &layout,
+            w,
+            h,
             cpp,
-            area: (0, 0, w, h),
-            cfa: None,
-            levels: None,
-        },
-    )?;
+            compression,
+            bits,
+            photometric,
+            dng_1_0,
+            // VC-5 lays its channels out by the filter; a bad filter is refused further on.
+            (photometric == CFA)
+                .then(|| cfa_pattern(&tiff, &raw).ok())
+                .flatten(),
+        )?,
+    };
+    let area = (0, 0, w, h);
+    let asked = opcodes::apply_either(&list1, &mut data, &mut floats, w, cpp, area, None, None)?;
+    // List 1 trims the stored image itself: what follows counts from its new corner.
+    let (mut w, mut h, mut width, mut height) = (w, h, width, height);
+    if let Some([top, left, bottom, right]) = asked.trim {
+        let (from, to) = (left as usize * cpp, right as usize * cpp);
+        let rows = top as usize..bottom as usize;
+        data = cut(&data, w * cpp, rows.clone(), from..to);
+        floats = floats.map(|f| cut(&f, w * cpp, rows, from..to));
+        (width, height) = (right - left, bottom - top);
+        (w, h) = (width as usize, height as usize);
+    }
+    // A table's inputs are whole numbers, and what joins or turns samples takes those.
+    let staggered = photometric == CFA && tiff.uint_or(&raw, CFA_LAYOUT, 1)? == 2;
+    if (cpp == 2 || staggered || !table.is_empty())
+        && let Some(samples) = floats.take()
+    {
+        data = whole(&samples);
+    }
 
     let mut white_default = if float_white {
         1.0
@@ -166,14 +206,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         white_default = table.iter().copied().fold(0.0, f64::max) as f32;
     }
 
-    let area = match tiff.get(&raw, ACTIVE_AREA)? {
-        Some(v) if v.len() == 4 => {
-            let [t, l, b, r] = [v[0], v[1], v[2], v[3]].map(|x| x as u32);
-            geometry::active_area(width, height, t, l, b, r)
-                .ok_or("DNG active area leaves the image")?
-        }
-        _ => (0, 0, width, height),
-    };
+    let area = active_area(&tiff, &raw, width, height)?;
     let crop = default_crop(&tiff, &raw, area)?;
     let cfa = if photometric == CFA {
         Some(cfa_pattern(&tiff, &raw)?)
@@ -191,42 +224,47 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         widened = superccd::join(&mut data, w, &mut black, &mut white);
         cpp = 1;
     }
-    let staggered = cfa.is_some() && tiff.uint_or(&raw, CFA_LAYOUT, 1)? == 2;
     if staggered && !(list2.is_empty() && list3.is_empty()) {
         return Err(Error::Unsupported(
             "opcodes on a staggered colour filter are not supported".into(),
         ));
     }
     // Lists 2 and 3 work on the active area mapped to 0..1; list 3 per colour plane.
-    let mut warp = None;
+    let (mut warp, mut late) = (None, opcodes::Late::default());
+    let mut crop = crop;
     for (list, planes) in [(&list2, None), (&list3, cfa)] {
         let (x, y, aw, ah) = area;
-        warp = opcodes::apply(
-            list,
-            &mut opcodes::Stage {
-                data: &mut data,
-                width: w,
-                cpp,
-                area: (x as usize, y as usize, aw as usize, ah as usize),
-                cfa: planes,
-                levels: Some((&black, white)),
-            },
-        )?
-        .or(warp);
+        let area = (x as usize, y as usize, aw as usize, ah as usize);
+        let levels = Some((&black, white));
+        let asked =
+            opcodes::apply_either(list, &mut data, &mut floats, w, cpp, area, planes, levels)?;
+        (warp, late) = (asked.warp, asked.late);
+        if let Some(trim) = asked.trim {
+            let [top, left, bottom, right] = trim;
+            crop = geometry::trimmed_crop(crop, top, left, bottom, right);
+        }
     }
-    let (xyz_to_cam, neutral, hue_sat_map) = if cpp == 1 && cfa.is_none() {
-        (None, [1.0; 3], None)
+    if let Some(samples) = &floats {
+        data = whole(samples);
+    }
+    let (xyz_to_cam, neutral, hue_sat_map, mut profile) = if cpp == 1 && cfa.is_none() {
+        (None, [1.0; 3], None, None)
     } else {
         colour(&tiff, &ifd0)?
     };
+    // Version 1's place was the raw image's directory, and many put it in the first.
+    if let Some(profile) = &mut profile
+        && let Some(gains) = gain_table::read(&tiff, &[&ifd0, &raw])
+    {
+        profile.set_gains(gains);
+    }
     let (look_table, tone_curve) = if cpp == 1 && cfa.is_none() {
         (None, None)
     } else {
         look_and_tone(&tiff, &ifd0)?
     };
-    // A camera image whose profile has no tone curve is toned as Adobe's renderer tones
-    // it; a linear DNG, usually rendered already, is left as it is.
-    let tone_curve = tone_curve.or_else(|| cfa.map(|_| DNG_TONE_CURVE.to_vec()));
+    let unsaid = unsaid_curve(cfa.is_some(), look_table.is_some());
+    let tone_curve = tone_curve.or_else(|| unsaid.map(<[_]>::to_vec));
     // Held to 16 EV either way: a crafted value would otherwise overflow the gain.
     let ev = |tag| -> Result<f32> {
         Ok(match tiff.get(&ifd0, tag)?.as_deref() {
@@ -243,10 +281,12 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     exposure += widened;
     let orientation = tiff.uint_or(&ifd0, ORIENTATION, 1)?;
     let mut raw = Raw {
+        lens: None,
         width: w,
         height: h,
         cpp,
         data,
+        floats,
         cfa,
         active_area: area,
         crop,
@@ -260,12 +300,25 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         exposure,
         recover_highlights: false,
         warp,
+        late,
+        color_source: match profile {
+            Some(_) => ColorSource::Profile,
+            None => ColorSource::None,
+        },
+        profile,
+        corrected: opcodes::corrected([&list1, &list2, &list3]),
+        noise: noise(&tiff, &[&raw, &ifd0], cfa)?,
         orientation: if (1..=8).contains(&orientation) {
             orientation as u16
         } else {
             1
         },
         partial: false,
+        source: match (cpp, cfa) {
+            (3, _) => Source::LinearRaw,
+            (_, Some(_)) => Source::Mosaic,
+            _ => Source::Monochrome,
+        },
         shot: Shot::default(),
     };
     if staggered {
@@ -274,8 +327,63 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     Ok(raw)
 }
 
+/// The tone curve of an image whose profile states none. A camera image is toned as Adobe's
+/// renderer tones it. So is a linear DNG with a look table, which comes before a tone curve; any
+/// other, usually rendered already, is left as it is.
+pub(crate) fn unsaid_curve(mosaic: bool, look: bool) -> Option<&'static [[f32; 2]]> {
+    (mosaic || look).then_some(&DNG_TONE_CURVE[..])
+}
+
+/// The NoiseProfile of the first of `directories` with one: a pair for all colours, or one for
+/// each plane, in the order of the filter's colours. One that is no noise counts for nothing.
+fn noise(tiff: &Tiff, directories: &[&Ifd], cfa: Option<Cfa>) -> Result<Option<[[f32; 2]; 3]>> {
+    for ifd in directories {
+        let Some(values) = tiff.get(ifd, NOISE_PROFILE)? else {
+            continue;
+        };
+        let pairs: Vec<[f32; 2]> = values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| p.map(|v| v as f32))
+            .collect();
+        let sane = |p: &[f32; 2]| (0.0..1.0).contains(&p[0]) && (0.0..1.0).contains(&p[1]);
+        return Ok(match pairs[..] {
+            _ if !pairs.iter().all(sane) => None,
+            [all] => Some([all; 3]),
+            [r, g, b] => Some([r, g, b]),
+            // One for each place of a Bayer filter.
+            [a, b, c, d] => cfa.map(|cfa| {
+                let mut out = [[0.0; 2]; 3];
+                for (i, pair) in [a, b, c, d].into_iter().enumerate() {
+                    out[usize::from(cfa.at(i / 2, i % 2))] = pair;
+                }
+                out
+            }),
+            _ => None,
+        });
+    }
+    Ok(None)
+}
+
+/// The columns `xs` of the rows `ys` of samples `width` to a row; none of no samples.
+fn cut<T: Copy>(samples: &[T], width: usize, ys: Range<usize>, xs: Range<usize>) -> Vec<T> {
+    let rows = samples.chunks_exact(width).skip(ys.start).take(ys.len());
+    rows.flat_map(|row| &row[xs.clone()]).copied().collect()
+}
+
+/// Floating-point samples rounded and held to 0..=65535, NaN as 0.
+fn whole(samples: &[f32]) -> Vec<u16> {
+    let level = |v: &f32| v.round().clamp(0.0, 65535.0) as u16;
+    samples
+        .par_iter()
+        .with_min_len(1 << 14)
+        .map(level)
+        .collect()
+}
+
 /// The full-resolution image: IFD0 or one of its SubIFDs, whichever has NewSubFileType 0.
-fn main_image(tiff: &Tiff, ifd0: &Ifd) -> Result<Option<Ifd>> {
+pub(crate) fn main_image(tiff: &Tiff, ifd0: &Ifd) -> Result<Option<Ifd>> {
     let is_main = |ifd: &Ifd| -> Result<bool> {
         Ok(tiff.uint_or(ifd, NEW_SUBFILE_TYPE, 0)? == 0 && ifd.has(IMAGE_WIDTH))
     };
@@ -344,6 +452,17 @@ fn opcode_lists<'a>(tiff: &Tiff<'a>, raw: &Ifd) -> Result<[Vec<opcodes::Opcode<'
         opcodes::parse(bytes, n + 1)
     };
     Ok([list(0)?, list(1)?, list(2)?])
+}
+
+fn active_area(tiff: &Tiff, raw: &Ifd, width: u32, height: u32) -> Result<Rect> {
+    Ok(match tiff.get(raw, ACTIVE_AREA)? {
+        Some(v) if v.len() == 4 => {
+            let [t, l, b, r] = [v[0], v[1], v[2], v[3]].map(|x| x as u32);
+            geometry::active_area(width, height, t, l, b, r)
+                .ok_or("DNG active area leaves the image")?
+        }
+        _ => (0, 0, width, height),
+    })
 }
 
 fn default_crop(tiff: &Tiff, raw: &Ifd, area: Rect) -> Result<Rect> {

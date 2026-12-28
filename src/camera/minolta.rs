@@ -58,6 +58,17 @@ pub(crate) fn exif(bytes: &[u8]) -> Option<Tiff<'_>> {
 /// The preview, from the header's TIFF: the maker note's, else IFD0's. The cameras overwrite its
 /// first byte (with 0 or 2), so it comes with that put back.
 fn preview(ttw: &Tiff, ifd0: &Ifd) -> Option<Vec<u8>> {
+    let jpeg = placed_preview(ttw, ifd0)?;
+    (jpeg.get(1..3)? == [0xD8, 0xFF]).then(|| [&[0xFF], &jpeg[1..]].concat())
+}
+
+/// The preview as the file has it.
+pub(crate) fn stored_preview(bytes: &[u8]) -> Option<&[u8]> {
+    let ttw = exif(bytes)?;
+    placed_preview(&ttw, &ttw.ifd(ttw.first_ifd).ok()?)
+}
+
+fn placed_preview<'a>(ttw: &Tiff<'a>, ifd0: &Ifd) -> Option<&'a [u8]> {
     let placed = |ifd: &Ifd, start, len| {
         let [at, len] = [start, len].map(|tag| ttw.uint(ifd, tag).ok().map(|v| v as usize));
         ttw.bytes.get(at?..at?.checked_add(len?)?)
@@ -66,8 +77,7 @@ fn preview(ttw: &Tiff, ifd0: &Ifd) -> Option<Vec<u8>> {
         placed(&note, PREVIEW_START, PREVIEW_LENGTH)
             .or_else(|| ttw.bytes_of(&note, PREVIEW).ok().flatten())
     });
-    let jpeg = noted.or_else(|| placed(ifd0, JPEG_OFFSET, JPEG_LENGTH))?;
-    (jpeg.get(1..3)? == [0xD8, 0xFF]).then(|| [&[0xFF], &jpeg[1..]].concat())
+    noted.or_else(|| placed(ifd0, JPEG_OFFSET, JPEG_LENGTH))
 }
 
 /// The camera's neutral, from the gains of the filter's four positions after four bytes that

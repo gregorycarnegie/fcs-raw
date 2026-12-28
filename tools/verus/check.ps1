@@ -16,6 +16,7 @@ function Update-SourceOnce([string] $source, [string] $before, [string] $after) 
 # `crate::` paths name, at the module paths they have in their own crate.
 $files = [ordered]@{
     tiff_reads = 'src/tiff/reads.rs'
+    jpeg_segments = 'src/jpeg_segments.rs'
     msb_bits = 'src/bits/msb.rs'
     huffman = 'src/bits/huffman.rs'
     packed = 'src/bits/packed.rs'
@@ -110,6 +111,9 @@ try {
         @('tiles', '% 65536) as u16;', '% 65535) as u16;', 'reconstruction that wraps at the wrong modulus'),
         @('tiff_reads', 'let b = if little { bytes[at + width - 1 - k] } else { bytes[at + k] };', 'let b = if little { bytes[at + k] } else { bytes[at + width - 1 - k] };', 'TIFF read in the wrong byte order'),
         @('tiff_reads', 'let at = start + i * width;', 'let at = start + i;', 'TIFF array read whose values overlap'),
+        @('jpeg_segments', 'if len < 2 || len > jpeg.len() - at - 2 {', 'if len < 2 {', 'JPEG segment that runs past the file'),
+        @('jpeg_segments', 'if len < 2 || len > jpeg.len() - at - 2 {', 'if len > jpeg.len() - at - 2 {', 'JPEG segment that ends before it starts'),
+        @('jpeg_segments', '            if len > jpeg.len() - at - 2 {', '            if false {', 'JPEG scan search that leaves the file'),
         @('huffman', 'self.pos += 2;', 'self.pos += 1;', 'bit reader that keeps the stuffed zero byte'),
         @('huffman', '&= (1u64 << (k as u64)) - 1;', '&= 1u64 << (k as u64);', 'bit reader that keeps the wrong bits'),
         @('huffman', 'if code + count > limit {', 'if code + count > limit * 2 {', 'Huffman table whose codes overflow their lengths'),
@@ -186,6 +190,7 @@ try {
         @('samsung_lines', 'while tab + 15 < w', 'while tab + 14 < w', 'Samsung 32773 block past the row'),
         @('samsung_lines', 'if i < out.len() { out[i] as i32 } else { 0 }', 'if i <= out.len() { out[i] as i32 } else { 0 }', 'Samsung 32773 predictor past the image'),
         @('jpeg_lines', 'return Ok(32768);', 'return Ok(32769);', 'lossless JPEG difference past 32768'),
+        @('msb_bits', '        v - 0x10000', '        v - 0xFFFF', 'difference of 16 bits that is not the one coded'),
         @('jpeg_lines', 'if n == 0 || stride < n {', 'if n == 0 {', 'lossless JPEG rows narrower than a pixel'),
         @('jpeg_lines', 'out[i - stride]', 'out[i + stride]', 'subsampled JPEG prediction from below'),
         @('jpeg_lines', 'let k = col % n;', 'let k = col % (n + 1);', 'subsampled JPEG component past its tables'),

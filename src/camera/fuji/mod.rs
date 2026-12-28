@@ -23,7 +23,7 @@ const LAYOUT: u16 = 0x130;
 const XTRANS: u16 = 0x131;
 const BLACK: u16 = 0x4000;
 
-const RAF_DIRECTORY: u16 = 0xF000;
+pub(crate) const RAF_DIRECTORY: u16 = 0xF000;
 const RAF_WIDTH: u16 = 0xF001;
 const RAF_HEIGHT: u16 = 0xF002;
 const RAF_BITS: u16 = 0xF003;
@@ -67,6 +67,12 @@ fn tags(table: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
+/// The file's table.
+pub(crate) fn table(bytes: &[u8]) -> Option<Vec<(u16, &[u8])>> {
+    let (at, len) = (be32(bytes, 92)?, be32(bytes, 96)?);
+    Some(tags(bytes.get(at..at.checked_add(len)?)?))
+}
+
 /// The camera's neutral in an older file's table.
 fn old_balance(tags: &[(u16, &[u8])]) -> Option<[f32; 3]> {
     let (_, v) = tags.iter().find(|(t, _)| *t == OLD_BALANCE)?;
@@ -94,6 +100,12 @@ pub(crate) fn jpeg_orientation(jpeg: &[u8]) -> u32 {
             tiff.uint(&ifd0, ORIENTATION).ok()
         })
         .unwrap_or(1)
+}
+
+/// The preview, a whole JPEG.
+pub(crate) fn preview(bytes: &[u8]) -> Option<&[u8]> {
+    let (off, len) = (be32(bytes, PREVIEW)?, be32(bytes, PREVIEW + 4)?);
+    bytes.get(off..off.checked_add(len)?)
 }
 
 /// The EXIF of the preview.
@@ -291,8 +303,16 @@ fn bare(
 ) -> Result<(Image, Option<Image>)> {
     let (h, w) = pair(table, RAW_SIZE).ok_or("Fujifilm RAF gives no raw size")?;
     let (w, h) = (w as usize, h as usize);
+    let turned = is_turned(table);
     if w == 0 || h == 0 || w.saturating_mul(h) > max_pixels {
-        return Err(Error::size("Fujifilm RAW", w, h, max_pixels));
+        // A refusal names the size it would come out at.
+        return Err(match pair(table, SENSOR_SIZE).filter(|_| turned) {
+            Some((lh, lw)) if w > 0 && h > 0 => {
+                let (w, h) = upright_size(lw as usize / 2, lh as usize);
+                Error::TooLarge(format!("Fujifilm RAW has unsupported size {w}x{h}"))
+            }
+            _ => Error::size("Fujifilm RAW", w, h, max_pixels),
+        });
     }
     let data = untile(
         camera::unpack_choose(raw, w, h, 16, "Fujifilm", false)?,
@@ -310,10 +330,6 @@ fn bare(
         };
         Some([at(0)?, at(1)?, at(2)?, at(3)?])
     });
-    let layout = table.iter().find(|(t, _)| *t == LAYOUT);
-    let turned = layout
-        .and_then(|(_, v)| v.get(1))
-        .is_some_and(|b| b & 8 == 0);
     if !turned {
         let crop = crop_of(table, w, h);
         return Ok((
@@ -453,6 +469,32 @@ fn site(lines: Lines, fw: usize, hh: usize, row: isize, col: isize) -> Option<(u
         .then_some((r as usize, c as usize))
 }
 
+/// The size [`upright`] gives a sensor of `2 * fw` sites by `hh` rows.
+pub(crate) fn upright_size(fw: usize, hh: usize) -> (usize, usize) {
+    let side = |n: usize| (n.saturating_sub(1) as f64 / std::f64::consts::FRAC_1_SQRT_2) as usize;
+    (side(fw), side(hh))
+}
+
+/// Whether the header's table says the samples are a SuperCCD's, turned 45 degrees.
+fn is_turned(table: &[(u16, &[u8])]) -> bool {
+    let layout = table.iter().find(|(t, _)| *t == LAYOUT);
+    layout
+        .and_then(|(_, v)| v.get(1))
+        .is_some_and(|b| b & 8 == 0)
+}
+
+/// Whether decoding gives full colour a pixel: a SuperCCD's samples, which are put upright.
+pub(crate) fn is_linear(bytes: &[u8]) -> bool {
+    let place = |at| Some((be32(bytes, at)?, be32(bytes, at + 4)?));
+    let section = |(at, len): (usize, usize)| bytes.get(at..at.checked_add(len)?);
+    let bare = place(100)
+        .and_then(|(at, _)| bytes.get(at..at.checked_add(2)?))
+        .is_some_and(|b| !matches!(b, b"II" | b"MM"));
+    bare && place(92)
+        .and_then(section)
+        .is_some_and(|table| is_turned(&tags(table)))
+}
+
 /// A SuperCCD's samples, `w` x `h` as stored, put upright. Its sensor, `2 * fw` sites by
 /// `hh` rows, is centred in what is stored. Turned 45 degrees, each site is a cell of a
 /// Bayer grid (GBRG, as LibRaw has it) `fw + hh` wide: for the sensor's row `r` and
@@ -527,10 +569,7 @@ pub(crate) fn upright(
         }))
     };
     let half = std::f64::consts::FRAC_1_SQRT_2;
-    let (wo, ho) = (
-        ((fw - 1) as f64 / half) as usize,
-        ((hh - 1) as f64 / half) as usize,
-    );
+    let (wo, ho) = upright_size(fw, hh);
     let mut out = Vec::with_capacity(wo * ho * 3);
     for v in 0..ho {
         for u in 0..wo {

@@ -23,6 +23,7 @@ fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
         bytes: tiff.bytes.get(at..)?,
         little: tiff.little,
         first_ifd: 0,
+        shift: 0,
     };
     let ifd = note.ifd(0).ok()?;
     Some((note, ifd))

@@ -8,6 +8,21 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Added
 
+- `edit`: an editor. `DevelopParams` are the settings, saved as versioned JSON; `Editor` renders
+  them whole, in part or small, on a worker that can be stopped. White balance, exposure, tone,
+  curves, colour, detail, noise, lens corrections, crop, perspective, masks, and two demosaics of
+  higher quality.
+- `metadata`: EXIF, IPTC, XMP and eight makers' notes; `Sidecar` for settings, rating and keywords
+  beside a photo; and `updated`, a copy of a JPEG, TIFF or DNG with its XMP changed, or without its
+  place and serial numbers.
+- `export`: JPEG, PNG, TIFF and JPEG XL with colour profile, metadata and thumbnail; and `Dng`, a raw
+  image saved as DNG.
+- `inspect`: what a file holds, and its previews, without decoding it.
+- `IccProfile` and `IccTransform`: any device's colours, soft proofs and out-of-gamut warnings.
+- `ColorProfile`: camera profiles, a DNG's own or a DCP file, with a third light and gain tables.
+- `Raw::floats`: the samples of floating-point DNGs as they are, not rounded to 16 bits.
+- All 14 DNG opcodes. Those that were missing stopped a file from opening.
+- Adobe RGB, BT.2020, ACES AP1 and linear sRGB, beside the spaces there were.
 - `Raw::shot`: the camera's make and model, the lens, ISO, shutter speed, aperture and when
   the photo was taken, as far as the file says.
 - `Raw::develop16_in`: 16-bit development into Display P3 or linear ProPhoto RGB, which keep
@@ -33,6 +48,15 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Fixed
 
+- DNGs that say version 1.0 and hold 16-bit lossless JPEG, as Xiaoyi's YIAC 3 writes, decode without
+  broken tiles. The bits of their largest differences were skipped.
+- DNG opcodes are applied in the order the file lists them. Files with several kinds in one list, as
+  DJI's Osmo Action writes, develop differently.
+- DNG profiles whose hue map or look table works on sRGB-encoded brightness develop with the right
+  brightness. Its scale was applied to linear light.
+- Linear DNGs with a look table and no tone curve get Adobe's usual one, which that table is made for.
+- DNGs whose two calibrations are far apart no longer get the colours of a wrong light, when the search
+  for the shot's light swung between two.
 - Compressed Fujifilm RAF files decode on rayon's current pool, so they keep to its number of
   threads. They started one of their own for each stripe of the image.
 - Sony ARW files from before about 2017 and the DSC-R1's SR2, the Hasselblad Lunar and Nikon

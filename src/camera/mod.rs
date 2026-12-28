@@ -20,13 +20,14 @@ mod packing;
 mod panasonic;
 mod pentax;
 pub(crate) mod phaseone;
-mod samsung;
+pub(crate) mod samsung;
 pub(crate) mod sigma;
 mod sony;
 #[cfg(test)]
 pub(crate) mod tests;
 mod ycc;
 
+pub(crate) use canon::cr2::CANON_RAW_DATA;
 pub(crate) use finish::{finish, finish_fitted, masked_black, shifted};
 pub(crate) use packing::{
     Packing, looks_like_noise, rough_score, unpack_as, unpack_choose, unpack_guess,
@@ -36,6 +37,7 @@ use crate::develop::{cmyg, fit};
 use crate::dng::colour::{AS_SHOT_NEUTRAL, colour};
 use crate::dng::{self, Layout};
 use crate::geometry::{self, Rect};
+use crate::raw::ColorSource;
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Cfa, Error, Raw, Result, Rgb8};
@@ -91,31 +93,8 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let chain = chain(&tiff)?;
     let ifd0 = chain.first().ok_or("TIFF has no directories")?;
     let make = text(&tiff, ifd0, MAKE)?;
-    let mut ifds = chain.clone();
-    for ifd in &chain {
-        for at in tiff
-            .get(ifd, SUB_IFDS)?
-            .unwrap_or_default()
-            .into_iter()
-            .take(8)
-        {
-            if let Ok(sub) = tiff.ifd(at as usize) {
-                ifds.push(sub);
-            }
-        }
-    }
-    // IFD0's, else Leaf's rotation, else the first other directory's (Sinar's STI says it
-    // only of the raw).
-    let orientation = match tiff.uint_or(ifd0, ORIENTATION, 1)? {
-        1 => leaf::rotation(&tiff, ifd0)
-            .or_else(|| {
-                ifds.iter()
-                    .filter_map(|ifd| tiff.uint_or(ifd, ORIENTATION, 1).ok())
-                    .find(|&o| o != 1)
-            })
-            .unwrap_or(1),
-        o => o,
-    };
+    let ifds = with_subs(&tiff, &chain)?;
+    let orientation = orientation(&tiff, ifd0, &ifds)?;
     let mut previews = previews(&tiff, &ifds);
     if let Some(picture) = nikon::high_efficiency(&tiff, &ifds, &previews, max_pixels) {
         let orientation = match orientation {
@@ -146,16 +125,25 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
                 tiff_image(&tiff, &ifds, &make, max_pixels)
             }
         },
-        || previews.prefetch(),
+        // A limit of none asks only for the size: see `inspect`.
+        || {
+            if max_pixels > 0 {
+                previews.prefetch();
+            }
+        },
     );
     let (image, partial) = image?;
     let mut raw = finish_fitted(image, &previews, orientation);
     // Hasselblad's files give their colour in DNG's tags; the preview still sets the exposure.
     if ifd0.has(AS_SHOT_NEUTRAL)
-        && let Ok((matrix, neutral, _)) = colour(&tiff, ifd0)
+        && let Ok((matrix, neutral, _, profile)) = colour(&tiff, ifd0)
     {
         raw.neutral = neutral;
         raw.xyz_to_cam = matrix.or(raw.xyz_to_cam);
+        if profile.is_some() {
+            raw.color_source = ColorSource::Profile;
+        }
+        raw.profile = profile;
     }
     Ok(Raw { partial, ..raw })
 }
@@ -164,19 +152,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
 pub(crate) fn thumbnails(tiff: &Tiff, ifds: &[Ifd]) -> Vec<Rgb8> {
     ifds.iter()
         .filter_map(|ifd| {
-            let field = |tag, default| tiff.uint_or(ifd, tag, default).ok();
-            let rgb = field(COMPRESSION, 0)? == UNCOMPRESSED
-                && field(PHOTOMETRIC, 0)? == 2
-                && field(SAMPLES_PER_PIXEL, 1)? == 3
-                && tiff.get(ifd, BITS_PER_SAMPLE).ok()?? == [8.0; 3];
-            let (w, h) = (
-                field(IMAGE_WIDTH, 0)? as usize,
-                field(IMAGE_LENGTH, 0)? as usize,
-            );
-            // At most eight megapixels (Phase One's iXM has five): not some RGB main image.
-            if !rgb || w == 0 || h == 0 || w.saturating_mul(h) > 1 << 23 {
-                return None;
-            }
+            let (w, h) = thumbnail_size(tiff, ifd)?;
             let bytes = strips(tiff, ifd).ok()?;
             let pixels = bytes.get(..w * h * 3)?.to_vec();
             Some(Rgb8 {
@@ -188,8 +164,24 @@ pub(crate) fn thumbnails(tiff: &Tiff, ifds: &[Ifd]) -> Vec<Rgb8> {
         .collect()
 }
 
+/// The size of the uncompressed 8-bit RGB thumbnail a directory describes, if it does.
+pub(crate) fn thumbnail_size(tiff: &Tiff, ifd: &Ifd) -> Option<(usize, usize)> {
+    let field = |tag, default| tiff.uint_or(ifd, tag, default).ok();
+    let rgb = field(COMPRESSION, 0)? == UNCOMPRESSED
+        && field(PHOTOMETRIC, 0)? == 2
+        && field(SAMPLES_PER_PIXEL, 1)? == 3
+        && tiff.get(ifd, BITS_PER_SAMPLE).ok()?? == [8.0; 3];
+    let (w, h) = (
+        field(IMAGE_WIDTH, 0)? as usize,
+        field(IMAGE_LENGTH, 0)? as usize,
+    );
+    // At most eight megapixels (Phase One's iXM has five): not some RGB main image.
+    let fits = rgb && w > 0 && h > 0 && w.saturating_mul(h) <= 1 << 23;
+    fits.then_some((w, h))
+}
+
 /// IFD0 and the directories chained after it.
-fn chain(tiff: &Tiff) -> Result<Vec<Ifd>> {
+pub(crate) fn chain(tiff: &Tiff) -> Result<Vec<Ifd>> {
     let mut out = vec![tiff.ifd(tiff.first_ifd)?];
     let mut at = tiff.first_ifd;
     while out.len() < 16 {
@@ -207,6 +199,58 @@ fn chain(tiff: &Tiff) -> Result<Vec<Ifd>> {
     Ok(out)
 }
 
+/// IFD0's orientation, else Leaf's rotation, else the first other directory's (Sinar's STI says
+/// it only of the raw).
+pub(crate) fn orientation(tiff: &Tiff, ifd0: &Ifd, ifds: &[Ifd]) -> Result<u32> {
+    Ok(match tiff.uint_or(ifd0, ORIENTATION, 1)? {
+        1 => leaf::rotation(tiff, ifd0)
+            .or_else(|| {
+                ifds.iter()
+                    .filter_map(|ifd| tiff.uint_or(ifd, ORIENTATION, 1).ok())
+                    .find(|&o| o != 1)
+            })
+            .unwrap_or(1),
+        o => o,
+    })
+}
+
+/// Whether a maker's TIFF holds full colour a pixel rather than a mosaic: Canon's and Nikon's
+/// small raws and Sony's merged pixel shifts.
+pub(crate) fn is_linear(tiff: &Tiff, ifds: &[Ifd]) -> bool {
+    if tiff.bytes.get(8..10) == Some(b"CR") {
+        let frame = ifds
+            .get(3)
+            .and_then(|raw| tiff.uint(raw, STRIP_OFFSETS).ok())
+            .and_then(|at| crate::codecs::jpeg::lossless_frame(tiff.bytes.get(at as usize..)?));
+        return frame.is_some_and(|(_, _, _, luma)| luma > 1);
+    }
+    let Some(raw) = raw_directory(tiff, ifds) else {
+        // A film scanner's, or the F828's four colours made three.
+        let named = |tag| text(tiff, &ifds[0], tag).unwrap_or_default();
+        return named(MAKE) == "Nikon" || named(MODEL) == srf::MODEL;
+    };
+    let field = |tag| tiff.uint_or(raw, tag, 0).unwrap_or(0);
+    field(PHOTOMETRIC) == YCBCR
+        || field(SAMPLES_PER_PIXEL) == 4
+        // A four-colour filter is developed to red, green and blue.
+        || matches!(tiff.bytes_of(raw, CFA_PATTERN), Ok(Some(p)) if p.iter().any(|&c| c > 2))
+        || field(COMPRESSION) == NIKON && nikon::is_small(tiff, &ifds[0])
+}
+
+/// The directories of `chain`, and after them those their SubIFDs tags place.
+pub(crate) fn with_subs(tiff: &Tiff, chain: &[Ifd]) -> Result<Vec<Ifd>> {
+    let mut ifds = chain.to_vec();
+    for ifd in chain {
+        let subs = tiff.get(ifd, SUB_IFDS)?.unwrap_or_default();
+        ifds.extend(
+            subs.into_iter()
+                .take(8)
+                .filter_map(|at| tiff.ifd(at as usize).ok()),
+        );
+    }
+    Ok(ifds)
+}
+
 pub(crate) fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
     let bytes = tiff.bytes_of(ifd, tag)?.unwrap_or_default();
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
@@ -214,7 +258,7 @@ pub(crate) fn text(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Result<String> {
 }
 
 /// Where the maker note is, and its bytes.
-fn maker_note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(usize, &'a [u8])> {
+pub(crate) fn maker_note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(usize, &'a [u8])> {
     let exif = tiff.ifd(tiff.uint(ifd0, EXIF_IFD).ok()? as usize).ok()?;
     tiff.bytes_at(&exif, MAKER_NOTE).ok()?
 }
@@ -235,16 +279,17 @@ pub(crate) fn maker_note_ifd(tiff: &Tiff, ifd0: &Ifd) -> Option<Ifd> {
     tiff.ifd(maker_note(tiff, ifd0)?.0).ok()
 }
 
-/// The raw image of a TIFF-based file (the largest whose samples are deeper than eight
-/// bits), and whether damage cut it short.
-fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Result<(Image, bool)> {
-    let size = |ifd: &Ifd| -> (usize, usize) {
-        let w = tiff.uint_or(ifd, IMAGE_WIDTH, 0).unwrap_or(0) as usize;
-        let h = tiff.uint_or(ifd, IMAGE_LENGTH, 0).unwrap_or(0) as usize;
-        (w, h)
-    };
-    let raw = ifds
-        .iter()
+/// A directory's image size, zeros where it does not say.
+fn size_of(tiff: &Tiff, ifd: &Ifd) -> (usize, usize) {
+    let w = tiff.uint_or(ifd, IMAGE_WIDTH, 0).unwrap_or(0) as usize;
+    let h = tiff.uint_or(ifd, IMAGE_LENGTH, 0).unwrap_or(0) as usize;
+    (w, h)
+}
+
+/// The directory of the raw image: the largest whose samples are a mosaic, or deeper than eight
+/// bits.
+fn raw_directory<'a>(tiff: &Tiff, ifds: &'a [Ifd]) -> Option<&'a Ifd> {
+    ifds.iter()
         .filter(|ifd| {
             let bits = tiff.uint_or(ifd, BITS_PER_SAMPLE, 0).unwrap_or(0);
             let photometric = tiff.uint_or(ifd, PHOTOMETRIC, 0).unwrap_or(0);
@@ -254,10 +299,16 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         })
         // The largest; of equals (pixel-shift frames) the first, the primary one.
         .min_by_key(|ifd| {
-            let (w, h) = size(ifd);
+            let (w, h) = size_of(tiff, ifd);
             std::cmp::Reverse(w.saturating_mul(h))
-        });
-    let Some(raw) = raw else {
+        })
+}
+
+/// The raw image of a TIFF-based file (the largest whose samples are deeper than eight
+/// bits), and whether damage cut it short.
+fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Result<(Image, bool)> {
+    let size = |ifd: &Ifd| size_of(tiff, ifd);
+    let Some(raw) = raw_directory(tiff, ifds) else {
         return match make {
             "Nikon" => nikon::scan(tiff, ifds, max_pixels),
             "Canon" => cr2::tif(tiff, &ifds[0], max_pixels),
@@ -290,6 +341,21 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
     if w == 0 || h == 0 || w.saturating_mul(h + 8) > max_pixels {
         // The limit less those eight rows, so the refusal is of the same sizes as the check.
         let limit = max_pixels.saturating_sub(w.saturating_mul(8));
+        let columns = h > 0
+            && tiff.uint_or(raw, COMPRESSION, UNCOMPRESSED)? == SONY
+            && strips(tiff, raw).is_ok_and(|s| {
+                let (n, row) = (s.len(), w);
+                let area = w.saturating_mul(h);
+                n != area / 2 * 3 && !(area..area.saturating_add(row)).contains(&n)
+            });
+        let h = if columns { h.saturating_add(8) } else { h };
+        let radc = tiff.uint_or(raw, COMPRESSION, UNCOMPRESSED)? == RADC;
+        if radc && w.saturating_mul(h) > limit {
+            let (w, h) = (radc::WIDTH, radc::HEIGHT);
+            return Err(Error::TooLarge(format!(
+                "{make} RAW of {w}x{h} is too large"
+            )));
+        }
         return Err(Error::size(&format!("{make} RAW"), w, h, limit));
     }
     let compression = tiff.uint_or(raw, COMPRESSION, UNCOMPRESSED)?;
@@ -371,7 +437,6 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
                     bits,
                     CFA,
                     false,
-                    None,
                     None,
                 )?,
             };
@@ -553,7 +618,7 @@ fn four(v: Vec<f64>) -> Option<[f32; 4]> {
 }
 
 /// A directory's strips, joined.
-fn strips<'a>(tiff: &Tiff<'a>, ifd: &Ifd) -> Result<std::borrow::Cow<'a, [u8]>> {
+pub(crate) fn strips<'a>(tiff: &Tiff<'a>, ifd: &Ifd) -> Result<std::borrow::Cow<'a, [u8]>> {
     // Tiles as wide as the image are strips by another name (Leaf's MOS, Sinar's STI).
     let tiled = !ifd.has(STRIP_OFFSETS)
         && tiff.uint_or(ifd, TILE_WIDTH, 0)? == tiff.uint_or(ifd, IMAGE_WIDTH, 1)?;
@@ -619,6 +684,13 @@ pub(crate) fn filter_letters(letters: &[u8]) -> Option<[u8; 4]> {
 
 /// Every embedded JPEG: thumbnails by JPEGInterchangeFormat, and strips that are JPEG.
 fn previews<'a>(tiff: &Tiff<'a>, ifds: &[Ifd]) -> Vec<&'a [u8]> {
+    let mut out = placed_jpegs(tiff, ifds);
+    out.retain(|b| b.starts_with(&[0xFF, 0xD8]));
+    out
+}
+
+/// What the directories say are JPEGs, which their bytes may belie.
+pub(crate) fn placed_jpegs<'a>(tiff: &Tiff<'a>, ifds: &[Ifd]) -> Vec<&'a [u8]> {
     let mut out = Vec::new();
     for ifd in ifds {
         if let (Ok(Some(at)), Ok(Some(len))) =
@@ -638,13 +710,9 @@ fn previews<'a>(tiff: &Tiff<'a>, ifds: &[Ifd]) -> Vec<&'a [u8]> {
             tiff.uint_or(ifd, COMPRESSION, 0),
             Ok(OLD_JPEG | LOSSLESS_JPEG)
         ) && tiff.uint_or(ifd, BITS_PER_SAMPLE, 8).is_ok_and(|b| b == 8);
-        if jpeg_strip
-            && let Ok(std::borrow::Cow::Borrowed(b)) = strips(tiff, ifd)
-            && b.starts_with(&[0xFF, 0xD8])
-        {
+        if jpeg_strip && let Ok(std::borrow::Cow::Borrowed(b)) = strips(tiff, ifd) {
             out.push(b);
         }
     }
-    out.retain(|b| b.starts_with(&[0xFF, 0xD8]));
     out
 }

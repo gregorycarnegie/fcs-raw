@@ -89,8 +89,13 @@ pub(crate) fn lossless(
         .checked_mul(jw * comps)
         .ok_or_else(|| Error::TooLarge("CR2 is too large".into()))?;
     if total > max_pixels {
+        // The image's own size, which its slices give, not the JPEG frame's.
+        let (mut w, mut h) = (width, total.checked_div(width).unwrap_or(0));
+        if luma > 1 {
+            (w, h) = (w / comps * 2, h * (luma / 2));
+        }
         return Err(Error::TooLarge(format!(
-            "CR2 frame of {jw}x{jh}x{comps} is too large"
+            "CR2 image of {w}x{h} is too large"
         )));
     }
     if width == 0 || total % width != 0 {

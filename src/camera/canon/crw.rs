@@ -68,7 +68,7 @@ fn records<'a>(
 }
 
 /// Every record of the file.
-fn heap(bytes: &[u8]) -> Option<Vec<(u16, &[u8])>> {
+pub(crate) fn heap(bytes: &[u8]) -> Option<Vec<(u16, &[u8])>> {
     let mut out = Vec::new();
     let start = le32(bytes, 2)?;
     records(bytes, start, bytes.len().checked_sub(start)?, 0, &mut out)?;
@@ -109,6 +109,30 @@ pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
         shot.aperture = shot.aperture.or(stops(8).map(|v| (v / 2.0).exp2()));
     }
     Some(shot)
+}
+
+/// The EXIF orientation that is the angle the records give.
+pub(crate) fn orientation(bytes: &[u8]) -> Option<u32> {
+    let records = heap(bytes)?;
+    let (_, info) = records.iter().find(|(t, _)| *t == IMAGE_INFO)?;
+    Some(match le32(info, 12)? {
+        90 => 6,
+        180 => 3,
+        270 => 8,
+        _ => 1,
+    })
+}
+
+/// Whether decoding gives full colour a pixel: the earliest, whose filter has four colours.
+pub(crate) fn is_linear(bytes: &[u8]) -> bool {
+    let has = |records: &[(u16, &[u8])], tag| records.iter().any(|(t, _)| *t == tag);
+    heap(bytes).is_some_and(|r| !has(&r, SENSOR_INFO) || !has(&r, DECODER_TABLE))
+}
+
+/// The preview, a whole JPEG.
+pub(crate) fn preview(bytes: &[u8]) -> Option<&[u8]> {
+    let records = heap(bytes)?;
+    records.iter().find(|(t, _)| *t == PREVIEW).map(|r| r.1)
 }
 
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
@@ -162,12 +186,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         crop: (0, 0, area.2, area.3),
         white: Some(if low { 4095.0 } else { 1023.0 }),
     };
-    let orientation = match find(IMAGE_INFO).and_then(|d| le32(d, 12)) {
-        Some(90) => 6,
-        Some(180) => 3,
-        Some(270) => 8,
-        _ => 1,
-    };
+    let orientation = orientation(bytes).unwrap_or(1);
     Ok(camera::finish_fitted(
         image,
         &fit::Previews::new(&previews, &[], "Canon"),

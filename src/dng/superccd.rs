@@ -66,6 +66,17 @@ pub(super) fn join(
     (wide / range).log2() - (ratio.log2().abs() as f32)
 }
 
+/// Columns `x` on, `w` of them, from one of red and blue, and whole repeats of the filter: what
+/// `upright` takes.
+fn whole(x: usize, w: usize) -> (usize, usize) {
+    (x + x % 2, w.saturating_sub(x % 2) / 4 * 4)
+}
+
+/// The size [`turn`] gives an image whose crop starts at `x` and is `w` by `h`.
+pub(super) fn turned_size(x: usize, w: usize, h: usize) -> (usize, usize) {
+    crate::camera::fuji::upright_size(whole(x, w).1 / 2, h)
+}
+
 /// `raw`'s default crop, its sites in staggered columns, turned upright and demosaiced.
 pub(super) fn turn(raw: &mut Raw) -> Result<()> {
     let too_small = "DNG's staggered image is too small";
@@ -73,8 +84,7 @@ pub(super) fn turn(raw: &mut Raw) -> Result<()> {
     let (left, top) = (raw.active_area.0 as usize, raw.active_area.1 as usize);
     let (x, y, w, h) = raw.crop;
     let (x, y, w, h) = (x as usize, y as usize, w as usize, h as usize);
-    // From a column of red and blue, and whole repeats of the filter: what `upright` takes.
-    let (x, w) = (x + x % 2, w.saturating_sub(x % 2) / 4 * 4);
+    let (x, w) = whole(x, w);
     if w == 0 || h < 2 {
         return Err(too_small.into());
     }
@@ -100,6 +110,7 @@ pub(super) fn turn(raw: &mut Raw) -> Result<()> {
     (raw.width, raw.height, raw.cpp) = (image.width, image.height, 3);
     (raw.active_area, raw.crop) = (image.area, image.crop);
     (raw.data, raw.cfa) = (image.data, None);
+    raw.source = crate::Source::LinearRaw;
     Ok(())
 }
 

@@ -2,18 +2,23 @@
 
 use crate::camera::canon::{cr3, crw};
 use crate::camera::{MAKE, MODEL, fuji, maker_note_ifd, minolta, nikon, olympus, phaseone};
-use crate::camera::{sigma, text};
+use crate::camera::{arri, light, sigma, text};
 use crate::dng::UNIQUE_CAMERA_MODEL;
+use crate::metadata::xmp::{Xmp, ns};
+use crate::metadata::{ratio, words as plain};
 use crate::tiff::tags::EXIF_IFD;
 use crate::tiff::{Ifd, Tiff};
 
 const DATE_TIME: u16 = 0x0132;
 const EXPOSURE_TIME: u16 = 0x829a;
 const F_NUMBER: u16 = 0x829d;
+const XMP_PACKET: u16 = 0x02BC;
 const ISO: u16 = 0x8827;
 /// Where an ISO past 65535 is, which [`ISO`]'s two bytes cannot hold.
 const RECOMMENDED_EXPOSURE_INDEX: u16 = 0x8832;
 const ISO_SPEED: u16 = 0x8833;
+/// TIFF/EP's; the ISO, in Kodak's DCS files.
+const EXPOSURE_INDEX: u16 = 0x9215;
 const DATE_TIME_ORIGINAL: u16 = 0x9003;
 /// The f-number as APEX counts it, all that some Leica M cameras give.
 const APERTURE_VALUE: u16 = 0x9202;
@@ -68,6 +73,10 @@ impl Shot {
             fuji::exif(bytes).and_then(|tiff| Self::of_tiff(&tiff))
         } else if minolta::is_mrw(bytes) {
             minolta::exif(bytes).and_then(|tiff| Self::of_tiff(&tiff))
+        } else if arri::is_ari(bytes) {
+            Some(arri::shot(bytes))
+        } else if light::is_lri(bytes) {
+            Some(light::shot(bytes))
         } else {
             Tiff::of_jpeg(bytes)
                 .or_else(|| Tiff::new(bytes))
@@ -112,12 +121,55 @@ impl Shot {
             shot.lens = shot.lens.or_else(|| phaseone::lens(tiff.bytes));
         } else if tiff.u16_at(2) == Some(0x55) {
             shot.iso = shot.iso.or(tiff.uint(&ifd0, PANASONIC_ISO).ok());
+        } else if shot.make.as_deref().is_some_and(|m| m.starts_with("NIKON"))
+            && let Some(note) = maker_note_ifd(tiff, &ifd0)
+        {
+            // The D1's note is a plain directory, without a TIFF of its own.
+            let iso = tiff.get(&note, NIKON_ISO).ok().flatten();
+            let iso = iso.and_then(|v| v.get(1).copied()).map(|v| v as u32);
+            shot.iso = shot.iso.or(iso);
+            shot.lens = shot.lens.or_else(|| lens_range(tiff, &note, NIKON_LENS));
+        } else if shot.make.is_none()
+            && let Ok(Some(packet)) = tiff.bytes_of(&ifd0, XMP_PACKET)
+            && let Ok(xmp) = Xmp::parse(packet)
+        {
+            // Leaf's MOS has nothing in its directories.
+            shot = Self::of_xmp(&xmp);
+        }
+        let make = shot
+            .make
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        if make.contains("KODAK") {
+            shot.iso = shot.iso.or(tiff.uint(&ifd0, EXPOSURE_INDEX).ok());
         }
         // Only now, as a maker note's name for the lens is better.
         shot.lens = shot
             .lens
             .or_else(|| lens_range(tiff, &exif, LENS_SPECIFICATION));
         Some(shot)
+    }
+
+    /// What a packet of XMP says.
+    fn of_xmp(xmp: &Xmp) -> Self {
+        let text = |space, name| plain(xmp.text(space, name)?.as_bytes());
+        let number = |name| text(ns::EXIF, name).and_then(|t| ratio(&t));
+        let stops = |name| number(name).map(|v| v.clamp(-60.0, 60.0));
+        Self {
+            make: text(ns::TIFF, "Make"),
+            model: text(ns::TIFF, "Model"),
+            lens: text(ns::AUX, "Lens"),
+            iso: number("ISOSpeedRatings").map(|v| v as u32),
+            shutter: number("ExposureTime")
+                .or_else(|| stops("ShutterSpeedValue").map(|v| (-v).exp2())),
+            aperture: number("FNumber")
+                .or_else(|| stops("ApertureValue").map(|v| (v / 2.0).exp2())),
+            // A clock that was never set is at 0 or -1 seconds.
+            taken: text(ns::EXIF, "DateTimeOriginal")
+                .and_then(|t| date(&t))
+                .filter(|t| !t.starts_with("1970") && !t.starts_with("2106-02-07")),
+        }
     }
 
     /// What the first of `directories` to have each tag says.
@@ -165,7 +217,7 @@ fn words(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<String> {
 }
 
 /// The lens a tag gives as focal lengths and f-numbers, in words.
-fn lens_range(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<String> {
+pub(crate) fn lens_range(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<String> {
     let values = tiff.get(ifd, tag).ok()??;
     let range = |at: usize| {
         // Phones write 65535 for a length they do not know.
@@ -184,7 +236,7 @@ fn lens_range(tiff: &Tiff, ifd: &Ifd, tag: u16) -> Option<String> {
 
 /// A date and time in whichever way it is written, as `2026-12-31T23:59:59`; `None` for a
 /// clock that was never set.
-fn date(text: &str) -> Option<String> {
+pub(crate) fn date(text: &str) -> Option<String> {
     let mut numbers = text
         .split(|c: char| !c.is_ascii_digit())
         .filter(|s| !s.is_empty())

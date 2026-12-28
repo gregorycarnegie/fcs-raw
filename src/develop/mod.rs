@@ -65,8 +65,8 @@ pub struct Rgb8 {
     pub pixels: Vec<u8>,
 }
 
-/// The colours a 16-bit picture's samples stand for: [`Raw::develop16_in`]. Those outside the
-/// space are clipped to it.
+/// The colours a picture's samples stand for: [`Raw::develop16_in`], [`RgbF32`]. Whole samples
+/// outside the space are clipped to it; floats are not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ColorSpace {
@@ -76,8 +76,145 @@ pub enum ColorSpace {
     DisplayP3,
     /// ProPhoto (ROMM) RGB, white at D50, without a transfer curve: wide enough to edit in before
     /// converting to another space. It is still the toned picture; for the scene's own light,
-    /// first set `raw.tone_curve` and `raw.look_table` to `None` and `raw.exposure` to 0.
+    /// see [`Raw::render_linear`].
     LinearProPhoto,
+    /// Adobe RGB (1998), white at D65, with its transfer curve, a power of 563/256.
+    AdobeRgb,
+    /// sRGB without its transfer curve.
+    LinearSrgb,
+    /// Display P3 without its transfer curve.
+    LinearDisplayP3,
+    /// ITU-R BT.2020's primaries, white at D65, without a transfer curve.
+    LinearRec2020,
+    /// ACEScg (AP1), white near D60, linear.
+    AcesCg,
+    /// ACES2065-1 (AP0), white near D60, linear: it holds every colour there is.
+    Aces2065_1,
+}
+
+impl ColorSpace {
+    /// Linear sRGB to this space's linear light, its white adapted by Bradford.
+    pub(crate) fn srgb_to(self) -> color::Matrix {
+        let aces = color::xy_to_xyz(color::ACES_XY);
+        match self {
+            Self::Srgb | Self::LinearSrgb => color::IDENTITY,
+            Self::DisplayP3 | Self::LinearDisplayP3 => color::p3_from_srgb(),
+            Self::LinearProPhoto => color::prophoto_from_srgb(),
+            Self::AdobeRgb => color::rgb_from_srgb(color::ADOBE_RGB, color::D65),
+            Self::LinearRec2020 => color::rgb_from_srgb(color::REC_2020, color::D65),
+            Self::AcesCg => color::rgb_from_srgb(color::AP1, aces),
+            Self::Aces2065_1 => color::rgb_from_srgb(color::AP0, aces),
+        }
+    }
+
+    /// Whether whole samples are proportional to light, not encoded by a transfer curve.
+    pub fn is_linear(self) -> bool {
+        !matches!(self, Self::Srgb | Self::DisplayP3 | Self::AdobeRgb)
+    }
+
+    /// The chromaticities of its red, green and blue.
+    pub(crate) fn primaries(self) -> [[f32; 2]; 3] {
+        match self {
+            Self::Srgb | Self::LinearSrgb => color::SRGB,
+            Self::DisplayP3 | Self::LinearDisplayP3 => color::DISPLAY_P3,
+            Self::LinearProPhoto => color::PROPHOTO,
+            Self::AdobeRgb => color::ADOBE_RGB,
+            Self::LinearRec2020 => color::REC_2020,
+            Self::AcesCg => color::AP1,
+            Self::Aces2065_1 => color::AP0,
+        }
+    }
+
+    /// The chromaticity of its white.
+    pub fn white(self) -> [f32; 2] {
+        match self {
+            Self::LinearProPhoto => color::D50_XY,
+            Self::AcesCg | Self::Aces2065_1 => color::ACES_XY,
+            _ => color::D65_XY,
+        }
+    }
+
+    /// Linear light in [0, 1] as this space's whole samples count it.
+    pub(crate) fn encode(self, v: f32) -> f32 {
+        match self {
+            Self::Srgb | Self::DisplayP3 => color::srgb_encode(v),
+            Self::AdobeRgb => v.powf(256.0 / 563.0),
+            _ => v,
+        }
+    }
+
+    /// [`ColorSpace::encode`] undone.
+    pub(crate) fn decode(self, v: f32) -> f32 {
+        match self {
+            Self::Srgb | Self::DisplayP3 => color::srgb_decode(v),
+            Self::AdobeRgb => v.powf(563.0 / 256.0),
+            _ => v,
+        }
+    }
+}
+
+/// A picture in 32-bit floats, interleaved RGB, row by row: always linear light of its space's
+/// primaries, whether or not [`ColorSpace::is_linear`]; the transfer curve is applied as it is
+/// made whole. Values below 0 are colours outside the space, and values above 1 are brighter
+/// than white.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RgbF32 {
+    /// Width in pixels.
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// `width * height * 3` samples.
+    pub pixels: Vec<f32>,
+    /// The primaries and white of the samples.
+    pub space: ColorSpace,
+}
+
+impl RgbF32 {
+    /// The samples in another space, none of them clipped.
+    pub fn into_space(mut self, space: ColorSpace) -> Self {
+        if space.srgb_to() != self.space.srgb_to() {
+            let back = color::inverse(&self.space.srgb_to()).unwrap_or(color::IDENTITY);
+            let to = color::mul(&space.srgb_to(), &back);
+            let pixels = self.pixels.par_chunks_mut(3 << 12);
+            pixels.for_each(|run| {
+                for p in run.as_chunks_mut::<3>().0 {
+                    *p = color::apply(&to, *p);
+                }
+            });
+        }
+        Self { space, ..self }
+    }
+
+    /// Whole samples: clipped to [0, 1], through the space's transfer curve, NaN as 0.
+    fn whole<T: Copy + Send + Default>(&self, level: impl Fn(f32) -> T + Sync) -> Vec<T> {
+        let mut out = vec![T::default(); self.pixels.len()];
+        let runs = out.par_chunks_mut(1 << 14);
+        runs.zip(self.pixels.par_chunks(1 << 14))
+            .for_each(|(out, run)| {
+                for (o, v) in out.iter_mut().zip(run) {
+                    *o = level(self.space.encode(color::held(*v, 0.0, 1.0)));
+                }
+            });
+        out
+    }
+
+    /// As 8-bit samples of its space.
+    pub fn to_rgb8(&self) -> Rgb8 {
+        Rgb8 {
+            width: self.width,
+            height: self.height,
+            pixels: self.whole(|v| (v * 255.0 + 0.5) as u8),
+        }
+    }
+
+    /// As 16-bit samples of its space.
+    pub fn to_rgb16(&self) -> Rgb16 {
+        Rgb16 {
+            width: self.width,
+            height: self.height,
+            pixels: self.whole(|v| (v * 65535.0 + 0.5) as u16),
+        }
+    }
 }
 
 /// A 16-bit image, interleaved RGB, row by row: [`Rgb8`] in finer steps, for editing. sRGB
@@ -125,7 +262,11 @@ impl Raw {
         let (width, height, pixels) = match space {
             ColorSpace::Srgb => self.render(&color::IDENTITY, encoded),
             ColorSpace::DisplayP3 => self.render(&color::p3_from_srgb(), encoded),
-            ColorSpace::LinearProPhoto => self.render(&color::prophoto_from_srgb(), |v| {
+            ColorSpace::AdobeRgb => self.render(&space.srgb_to(), |v| {
+                let level = |v: f32| (space.encode(v.clamp(0.0, 1.0)) * 65535.0).round() as u16;
+                v.to_array().map(level)
+            }),
+            _ => self.render(&space.srgb_to(), |v| {
                 // NaN is 0.
                 v.to_array()
                     .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
@@ -300,13 +441,30 @@ impl Raw {
                 *o = rgb.map(|v| level(f32x8::splat(v))[0]);
             }
         };
+        let late = self.late.of(aw, ah);
+        // shortcut: balanced and exposed already, which its gains commute with but its curves do
+        // not; run it on camera colour if files with curves there turn up.
+        // What follows the warp, to the red, green and blue of row `y` from column `x` on.
+        let finish = |y: usize, x: usize, line: &mut [f32], pixels: &mut Vec<f32>| {
+            if late.is_empty() {
+                return;
+            }
+            let w = line.len() / 3;
+            pixels.clear();
+            pixels.extend((0..w * 3).map(|i| line[i % 3 * w + i / 3]));
+            late.iter().for_each(|op| op(y, x, pixels));
+            for (i, v) in pixels.iter().enumerate() {
+                line[i % 3 * w + i / 3] = *v;
+            }
+        };
         let bands = pixels.par_chunks_mut((cw * 3 * BAND).max(1)).enumerate();
         let Some(warper) = &warper else {
             bands.for_each_init(
-                || (vec![0.0f32; aw * 3], lines()),
-                |(line, lines), (k, band)| {
+                || (vec![0.0f32; aw * 3], lines(), Vec::new()),
+                |(line, lines, pixels), (k, band)| {
                     for (y, out) in (cy + k * BAND..).zip(band.chunks_exact_mut(cw * 3)) {
                         fill(y, 0..aw, lines, line);
+                        finish(y, 0, line, pixels);
                         encode([0, 1, 2].map(|c| &line[c * aw + cx..][..cw]), out);
                     }
                 },
@@ -340,9 +498,10 @@ impl Raw {
                     || {
                         let lands: [opcodes::Landings; BAND] =
                             std::array::from_fn(|_| <_>::default());
-                        (lands, lines(), Vec::new(), [0.0f32; TILE * 3])
+                        let line = [0.0f32; TILE * 3];
+                        (lands, lines(), Vec::new(), line, Vec::new())
                     },
-                    |(lands, lines, part, line), (k, band)| {
+                    |(lands, lines, part, line, pixels), (k, band)| {
                         for left in (0..cw).step_by(TILE) {
                             let xs = cx + left..cx + cw.min(left + TILE);
                             let rows = band.chunks_exact_mut(cw * 3).zip(&mut *lands);
@@ -383,9 +542,11 @@ impl Raw {
                                 }
                             };
                             let w = xs.len();
-                            for (out, lands) in band.chunks_exact_mut(cw * 3).zip(&*lands) {
+                            let rows = band.chunks_exact_mut(cw * 3).zip(&*lands);
+                            for (y, (out, lands)) in (cy + k * BAND..).zip(rows) {
                                 let line = &mut line[..w * 3];
                                 warper.row(lands, from, line);
+                                finish(y, xs.start, line, pixels);
                                 encode(
                                     [0, 1, 2].map(|c| &line[c * w..][..w]),
                                     &mut out[left * 3..][..w * 3],
@@ -425,7 +586,7 @@ const KNEE: f32 = 0.75;
 /// off so the sensor's white still lands on white instead of everything above
 /// `1 / lift` clipping: m z / (1 + (m - 1) z) over the rest, z running from 0 at the knee
 /// to 1 at white, its slope m at the knee matching the linear part's.
-fn exposed(x: f32, lift: f32) -> f32 {
+pub(crate) fn exposed(x: f32, lift: f32) -> f32 {
     let y = x * lift;
     if lift <= 1.0 || y <= KNEE {
         return y;
@@ -464,13 +625,13 @@ fn exposed8(x: f32x8, lift: f32) -> f32x8 {
 
 /// Shares of where a colour clips, from which it starts to count as clipped and at which it
 /// has: some sensors stop at 0.93 of the white level their files give.
-const CLIPPING: [f32; 2] = [0.85, 0.93];
+pub(crate) const CLIPPING: [f32; 2] = [0.85, 0.93];
 
 /// Balanced `rgb`, whose colours clip at `clips`, with those that did made up from the rest: as
 /// bright as the mean of the other two, or, where all clipped, as the brightest, for white.
 /// Over 88 raw.pixls.us files clipped on purpose this comes 0.03 EV from the true brightness
 /// where one colour clipped, against 0.20 when cut at white.
-fn rebuilt(rgb: [f32; 3], clips: [f32; 3]) -> [f32; 3] {
+pub(crate) fn rebuilt(rgb: [f32; 3], clips: [f32; 3]) -> [f32; 3] {
     let [from, to] = CLIPPING;
     let clipped: [f32; 3] =
         std::array::from_fn(|c| ((rgb[c] / clips[c] - from) / (to - from)).clamp(0.0, 1.0));
@@ -485,22 +646,29 @@ fn rebuilt(rgb: [f32; 3], clips: [f32; 3]) -> [f32; 3] {
 
 /// White-balance gains from the camera neutral, the smallest one, so no channel is
 /// darkened and white clips in all channels together.
-fn balance(neutral: [f32; 3]) -> [f32; 3] {
+pub(crate) fn balance(neutral: [f32; 3]) -> [f32; 3] {
     let inv = neutral.map(|n| if n > 0.0 { 1.0 / n } else { 1.0 });
     let least = inv.iter().copied().fold(f32::INFINITY, f32::min);
     inv.map(|g| g / least)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::Black;
     use googletest::prelude::*;
     use proptest::prelude::*;
     use rstest::rstest;
 
-    fn raw(cpp: usize, cfa: Option<[u8; 4]>, data: Vec<u16>, width: usize, height: usize) -> Raw {
+    pub(crate) fn raw(
+        cpp: usize,
+        cfa: Option<[u8; 4]>,
+        data: Vec<u16>,
+        width: usize,
+        height: usize,
+    ) -> Raw {
         Raw {
+            lens: None,
             width,
             height,
             cpp,
@@ -520,13 +688,73 @@ mod tests {
             look_table: None,
             tone_curve: None,
             exposure: 0.0,
+            floats: None,
             recover_highlights: false,
             warp: None,
+            late: Default::default(),
+            profile: None,
+            color_source: Default::default(),
+            corrected: Default::default(),
+            noise: None,
             orientation: 1,
             partial: false,
+            source: crate::Source::Mosaic,
             shot: crate::Shot::default(),
         }
     }
+
+    /// What `develop` and `develop16` gave before the editor was built beside them: a mosaic, an
+    /// X-Trans one and full colour, with a matrix, a lift and a tone curve, by hash. Other systems'
+    /// powers and logarithms round otherwise.
+    #[cfg(windows)]
+    #[rstest::rstest]
+    #[case::bayer(1, 0, HASHES[0])]
+    #[case::x_trans(1, 1, HASHES[1])]
+    #[case::colour(3, 2, HASHES[2])]
+    fn developing_gives_what_it_always_gave(
+        #[case] cpp: usize,
+        #[case] kind: usize,
+        #[case] want: [u64; 3],
+    ) {
+        let (w, h) = (61, 47);
+        let data = (0..w * h * cpp).map(|i| ((i * 7919 + i * i % 613) % 1000) as u16);
+        let mut r = raw(cpp, None, data.collect(), w, h);
+        let x_trans = [
+            1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1,
+            2, 0, 2, 1, 2, 0, 1,
+        ];
+        r.cfa = match kind {
+            0 => Some(crate::Cfa::bayer([0, 1, 1, 2])),
+            1 => crate::Cfa::new(6, 6, &x_trans),
+            _ => None,
+        };
+        r.neutral = [0.5, 1.0, 0.7];
+        r.xyz_to_cam =
+            color::xyz_to_cam_for(&[[1.6, -0.5, -0.1], [-0.2, 1.5, -0.3], [0.0, -0.5, 1.5]]);
+        r.exposure = 0.7;
+        r.tone_curve = Some(DEFAULT_TONE_CURVE.to_vec());
+        let hash = |bytes: &mut dyn Iterator<Item = u8>| {
+            bytes.fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+            })
+        };
+        let sixteen = |r: &Raw, space| {
+            let out = r.develop16_in(space).unwrap().pixels;
+            hash(&mut out.into_iter().flat_map(u16::to_le_bytes))
+        };
+        let eight = hash(&mut r.develop().unwrap().pixels.into_iter());
+        let wide = sixteen(&r, ColorSpace::LinearProPhoto);
+        r.recover_highlights = true;
+        let got = [eight, wide, sixteen(&r, ColorSpace::DisplayP3)];
+        assert_that!(got, eq(want));
+    }
+
+    #[cfg(windows)]
+    const HASHES: [[u64; 3]; 3] = [
+        [0xf6a31d58e27e0962, 0x557ff670eff03850, 0xc098e1fcebab7a78],
+        [0xb846427decf7f97f, 0x7cf7b10a6f21c46c, 0x2fc7743c77b1ada1],
+        [0xddf9b24966928c51, 0xeec23f0d1e9a0326, 0x59ad72f5e9a04cf8],
+    ];
 
     #[test]
     fn a_hue_sat_map_is_applied_between_camera_and_srgb() {
@@ -957,6 +1185,7 @@ mod tests {
     fn warp(planes: usize) -> Option<crate::Warp> {
         Some(crate::Warp {
             planes: vec![[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]; planes],
+            radial: crate::Radial::Even,
             centre: [0.5; 2],
         })
     }
@@ -1004,5 +1233,75 @@ mod tests {
         expect_that!(balance([2.0, 1.0, 0.5]), eq([1.0, 2.0, 4.0]));
         // A channel with no neutral gets no gain of its own.
         expect_that!(balance([0.0, 0.5, 1.0]), eq([1.0, 2.0, 1.0]));
+    }
+
+    /// Linear sRGB to each space, as published: ITU-R BT.2087's for BT.2020, the ACES project's for
+    /// its two (adapted by Bradford from D65), and Adobe RGB's and Display P3's from CSS Color 4.
+    #[rstest]
+    #[case::display_p3(ColorSpace::LinearDisplayP3, [[0.8225, 0.1775, 0.0], [0.0332, 0.9668, 0.0], [0.0171, 0.0724, 0.9105]])]
+    #[case::rec_2020(ColorSpace::LinearRec2020, [[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0114], [0.0164, 0.0880, 0.8956]])]
+    #[case::adobe_rgb(ColorSpace::AdobeRgb, [[0.7151, 0.2849, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0412, 0.9588]])]
+    #[case::aces_cg(ColorSpace::AcesCg, [[0.6131, 0.3395, 0.0474], [0.0702, 0.9164, 0.0134], [0.0206, 0.1096, 0.8698]])]
+    #[case::aces(ColorSpace::Aces2065_1, [[0.4396, 0.3830, 0.1774], [0.0898, 0.8134, 0.0968], [0.0175, 0.1115, 0.8710]])]
+    #[gtest]
+    fn spaces_have_their_published_matrices(
+        #[case] space: ColorSpace,
+        #[case] want: [[f32; 3]; 3],
+    ) {
+        for (row, want) in space.srgb_to().iter().zip(want) {
+            for (got, want) in row.iter().zip(want) {
+                expect_that!(*got, near(want, 6e-4));
+            }
+        }
+    }
+
+    /// White is white in every space whatever its own white, colours outside one are kept, and
+    /// the way back gives what there was.
+    #[rstest]
+    #[gtest]
+    fn whites_are_adapted_and_nothing_is_clipped(
+        #[values(
+            ColorSpace::LinearSrgb,
+            ColorSpace::LinearDisplayP3,
+            ColorSpace::LinearRec2020,
+            ColorSpace::LinearProPhoto,
+            ColorSpace::AdobeRgb,
+            ColorSpace::AcesCg,
+            ColorSpace::Aces2065_1
+        )]
+        space: ColorSpace,
+    ) {
+        let pixels = vec![
+            1.0, 1.0, 1.0, 3.0, 3.0, 3.0, 1.2, -0.3, 0.05, -0.1, 0.8, -0.2,
+        ];
+        let picture = RgbF32 {
+            width: 4,
+            height: 1,
+            pixels,
+            space: ColorSpace::Srgb,
+        };
+        let there = picture.clone().into_space(space);
+        for (got, want) in there.pixels.iter().zip([1.0, 1.0, 1.0, 3.0, 3.0, 3.0]) {
+            expect_that!(*got, near(want, 2e-3));
+        }
+        let back = there.into_space(ColorSpace::Srgb);
+        for (got, want) in back.pixels.iter().zip(&picture.pixels) {
+            expect_that!(*got, near(*want, 1e-4));
+        }
+    }
+
+    /// Adobe RGB's power, and each curve undone by its inverse.
+    #[gtest]
+    fn transfer_curves_go_there_and_back() {
+        expect_that!(ColorSpace::AdobeRgb.encode(0.18), near(0.4585, 5e-4));
+        for space in [
+            ColorSpace::Srgb,
+            ColorSpace::AdobeRgb,
+            ColorSpace::LinearSrgb,
+        ] {
+            for v in [0.0f32, 0.002, 0.18, 0.7, 1.0] {
+                expect_that!(space.decode(space.encode(v)), near(v, 1e-5));
+            }
+        }
     }
 }

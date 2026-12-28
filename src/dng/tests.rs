@@ -40,11 +40,16 @@ fn black_row_matches_at() {
 /// One directory entry to write: tag, TIFF type and values (bytes for BYTE/UNDEFINED,
 /// numerator-denominator pairs for RATIONAL).
 #[derive(Clone)]
-struct Field(u16, u16, Vec<u32>);
+pub(crate) struct Field(pub u16, pub u16, pub Vec<u32>);
 
 /// A one-directory DNG in either byte order with `tiles` appended and pointed at by
 /// tile (or strip) offsets and byte counts. The caller supplies every other tag.
-fn build(mut fields: Vec<Field>, tiles: &[Vec<u8>], tiled: bool, little: bool) -> Vec<u8> {
+pub(crate) fn build(
+    mut fields: Vec<Field>,
+    tiles: &[Vec<u8>],
+    tiled: bool,
+    little: bool,
+) -> Vec<u8> {
     let (offsets, counts) = if tiled {
         (TILE_OFFSETS, TILE_BYTE_COUNTS)
     } else {
@@ -142,7 +147,7 @@ fn build(mut fields: Vec<Field>, tiles: &[Vec<u8>], tiled: bool, little: bool) -
     out
 }
 
-fn image_fields(
+pub(crate) fn image_fields(
     width: u32,
     height: u32,
     bits: u32,
@@ -191,7 +196,7 @@ fn pack(samples: &[u16], row_len: usize, bits: u32, little: bool) -> Vec<u8> {
 }
 
 /// A 6x4 colour-filter DNG of `bits`-bit samples, uncompressed in two strips of two rows.
-fn cfa_dng(bits: u32, little: bool, extra: Vec<Field>) -> (Vec<u8>, Vec<u16>) {
+pub(crate) fn cfa_dng(bits: u32, little: bool, extra: Vec<Field>) -> (Vec<u8>, Vec<u16>) {
     let (w, h) = (6usize, 4usize);
     let max = (1u32 << bits) - 1;
     let samples: Vec<u16> = (0..w * h)
@@ -449,7 +454,7 @@ fn ratios(values: &[u32], denominator: u32) -> Vec<u32> {
 }
 
 /// The identity colour matrix, calibrated under D65.
-fn d65_identity() -> Vec<Field> {
+pub(crate) fn d65_identity() -> Vec<Field> {
     vec![
         Field(CALIBRATION_ILLUMINANT[0], 3, vec![21]),
         Field(COLOR_MATRIX[0], 10, ratios(&[1, 0, 0, 0, 1, 0, 0, 0, 1], 1)),
@@ -530,6 +535,11 @@ fn two_calibrations() -> Vec<Field> {
     ]
 }
 
+/// [`two_calibrations`] decoded, shot under D50.
+pub(crate) fn two_lights() -> Raw {
+    under_d50(vec![])
+}
+
 /// The two calibrations' blend at a shot of white `xyz`.
 fn blend_at(xyz: [f32; 3]) -> Matrix {
     let (a, d65) = (color::white_of(17).unwrap(), color::D65);
@@ -538,7 +548,9 @@ fn blend_at(xyz: [f32; 3]) -> Matrix {
         color::temperature(a),
         color::temperature(d65),
     );
-    color::lerp(&UNDER_A, &UNDER_D65, g)
+    std::array::from_fn(|r| {
+        std::array::from_fn(|c| UNDER_A[r][c] * g + UNDER_D65[r][c] * (1.0 - g))
+    })
 }
 
 #[rstest]
@@ -848,6 +860,46 @@ fn low_float_samples_keep_their_detail(
     assert_that!(raw.data, eq(&want.to_vec()));
 }
 
+/// What is below black and above white is kept as floats, and cut from the whole samples.
+#[gtest]
+fn float_samples_are_kept_as_they_are() {
+    let stored = [-0.25f32, 0.5, 1.0, 3.0];
+    let tile = stored.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut fields = image_fields(2, 2, 32, UNCOMPRESSED, LINEAR_RAW, 1);
+    fields.push(Field(SAMPLE_FORMAT, 3, vec![3]));
+    let raw = decode(&build(fields, &[tile], false, true)).unwrap();
+    expect_that!(raw.data, eq(&vec![0, 32768, 65535, 65535]));
+    let floats = raw.floats.as_ref().unwrap();
+    expect_that!(floats, eq(&stored.map(|v| v * 65535.0).to_vec()));
+}
+
+/// Two by one pixels of grey, 0.25 and 1.5, in 32-bit floats (made by ffmpeg's libjxl).
+const FLOAT_JXL: [u8; 79] = [
+    0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a, 0x00, 0x00, 0x00, 0x14,
+    0x66, 0x74, 0x79, 0x70, 0x6a, 0x78, 0x6c, 0x20, 0x00, 0x00, 0x00, 0x00, 0x6a, 0x78, 0x6c, 0x20,
+    0x00, 0x00, 0x00, 0x09, 0x6a, 0x78, 0x6c, 0x6c, 0x0a, 0x00, 0x00, 0x00, 0x26, 0x6a, 0x78, 0x6c,
+    0x63, 0xff, 0x0a, 0x00, 0x70, 0x72, 0x40, 0xd1, 0x22, 0x08, 0x00, 0x01, 0x00, 0x40, 0x00, 0x4b,
+    0x18, 0x8b, 0x15, 0x42, 0xfa, 0xd2, 0x7f, 0x02, 0x00, 0x00, 0xf4, 0x00, 0x00, 0x38, 0x02,
+];
+
+#[gtest]
+fn a_jpeg_xl_tile_of_floats_is_not_one_of_integers() {
+    let mut fields = image_fields(2, 1, 32, JPEG_XL, LINEAR_RAW, 1);
+    fields.push(Field(SAMPLE_FORMAT, 3, vec![3]));
+    let raw = decode(&build(fields, &[FLOAT_JXL.to_vec()], false, true)).unwrap();
+    expect_that!(raw.data, eq(&vec![16384, 65535]));
+    let floats = raw.floats.as_ref().unwrap();
+    expect_that!(floats, eq(&vec![0.25 * 65535.0, 1.5 * 65535.0]));
+    // Each kind of tile is refused where the other belongs.
+    expect_that!(jpeg_xl(&FLOAT_JXL, 2, 1, 1), err(anything()));
+    let mut fields = image_fields(4, 3, 32, JPEG_XL, LINEAR_RAW, 3);
+    fields.push(Field(SAMPLE_FORMAT, 3, vec![3]));
+    expect_that!(
+        decode(&build(fields, &[SMALL_JXL.to_vec()], false, true)),
+        err(anything())
+    );
+}
+
 #[test]
 fn monochrome_images_take_baseline_exposure_too() {
     let mut fields = image_fields(2, 2, 8, UNCOMPRESSED, LINEAR_RAW, 1);
@@ -880,6 +932,17 @@ fn a_camera_profile_without_a_tone_curve_takes_the_default() {
 fn linear_images_take_no_default_tone_curve() {
     let raw = decode(&linear_dng(4, 4, 4, false, d65_identity())).unwrap();
     assert_that!(raw.tone_curve, none());
+}
+
+#[test]
+fn linear_images_with_a_look_table_take_it() {
+    let mut fields = d65_identity();
+    fields.extend([
+        Field(PROFILE_LOOK_TABLE_DIMS, 4, vec![1, 2, 1]),
+        floats(PROFILE_LOOK_TABLE_DATA, [[5.0, 1.0, 1.0]; 2].as_flattened()),
+    ]);
+    let raw = decode(&linear_dng(4, 4, 4, false, fields)).unwrap();
+    assert_that!(raw.tone_curve, some(eq(&DNG_TONE_CURVE.to_vec())));
 }
 
 // Where each takes a mid-grey card, 0.18: a DNG as Adobe renders it, a camera file brighter.
@@ -994,12 +1057,12 @@ fn a_crop_size_without_an_origin_starts_at_the_corner() {
     assert_that!(decode(&bytes).unwrap().crop, eq((0, 0, 4, 3)));
 }
 
-/// An opcode list's bytes: a 4-byte WarpFisheye (opcode 2, not read) per flag,
+/// An opcode list's bytes: a 4-byte opcode 99, which there is not, per flag,
 /// big-endian.
 fn opcode_list(flags: &[u32]) -> Vec<u32> {
     let mut words = vec![flags.len() as u32];
     for &f in flags {
-        words.extend([2, 0x0103_0000, f, 4, 0]);
+        words.extend([99, 0x0103_0000, f, 4, 0]);
     }
     words
         .iter()
@@ -1010,7 +1073,7 @@ fn opcode_list(flags: &[u32]) -> Vec<u32> {
 
 #[rstest]
 #[case::all_optional(opcode_list(&[1, 3]), None)]
-#[case::one_required(opcode_list(&[1, 2]), Some("required opcode 2"))]
+#[case::one_required(opcode_list(&[1, 2]), Some("required opcode 99"))]
 #[case::cut_short(opcode_list(&[1])[..20].to_vec(), Some("truncated"))]
 #[case::empty(vec![], None)]
 #[case::count_cut_short(vec![0, 0], Some("truncated"))]
@@ -1475,6 +1538,12 @@ pub(crate) fn seed_files() -> Vec<(&'static str, Vec<u8>)> {
         ("cfa_lossless_long.dng", long(1, 0)),
         ("cfa_lossless_predictor_6.dng", long(6, 0)),
         ("cfa_lossless_restarts.dng", long(1, 16)),
+        ("linear_mixed_opcodes.dng", mixed_opcodes(false, 1)),
+        ("cfa_mixed_opcodes.dng", mixed_opcodes(true, 1)),
+        ("linear_fisheye_opcodes.dng", mixed_opcodes(false, 2)),
+        ("linear_wide_opcodes.dng", mixed_opcodes(false, 14)),
+        ("three_light_profile.dng", profiled(true)),
+        ("two_light_profile.dng", profiled(false)),
         ("linear_lossy_long.dng", strips(false, 0)),
         ("linear_lossy_halved.dng", strips(true, 0)),
         ("linear_lossy_restarts.dng", strips(true, 6)),
@@ -1530,16 +1599,21 @@ fn every_truncation_errors_or_decodes_without_panicking() {
 }
 
 #[rstest]
-#[case::half_ones(2, 0x3c00, 1)]
-#[case::half_black(2, 0x67ff, 2047)]
-#[case::half_negative(2, 0xc000, 0)]
-#[case::half_nan(2, 0x7e00, 0)]
-#[case::half_subnormal(2, 0x0001, 0)]
-#[case::dng24_black(3, 73 << 16 | 65472, 2047)]
-#[case::dng24_negative(3, 1 << 23 | 63 << 16, 0)]
-#[case::single_rounds(4, 2047.4f32.to_bits(), 2047)]
-#[case::single_saturates(4, 1e9f32.to_bits(), 65535)]
-fn stored_floats_become_samples(#[case] bytes: usize, #[case] v: u32, #[case] want: u16) {
+#[case::half_ones(2, 0x3c00, 1.0, 1)]
+#[case::half_black(2, 0x67ff, 2047.0, 2047)]
+#[case::half_negative(2, 0xc000, -2.0, 0)]
+#[case::half_nan(2, 0x7e00, f32::NAN, 0)]
+#[case::half_subnormal(2, 0x0001, 5.960_464_5e-8, 0)]
+#[case::dng24_black(3, 73 << 16 | 65472, 2047.0, 2047)]
+#[case::dng24_negative(3, 1 << 23 | 63 << 16, -1.0, 0)]
+#[case::single_rounds(4, 2047.4f32.to_bits(), 2047.4, 2047)]
+#[case::single_saturates(4, 1e9f32.to_bits(), 1e9, 65535)]
+fn stored_floats_become_samples(
+    #[case] bytes: usize,
+    #[case] v: u32,
+    #[case] want: f32,
+    #[case] level: u16,
+) {
     let tile = FloatTile {
         deflated: false,
         predictor: 1,
@@ -1548,7 +1622,10 @@ fn stored_floats_become_samples(#[case] bytes: usize, #[case] v: u32, #[case] wa
         cpp: 1,
         little: true,
     };
-    assert_that!(tile.to_u16(v), eq(want));
+    let got = tile.to_f32(v);
+    // By their bits, as NaN equals nothing.
+    assert_that!(got.to_bits(), eq(want.to_bits()));
+    assert_that!(whole(&[got]), elements_are![eq(&level)]);
 }
 
 #[rstest]
@@ -1606,11 +1683,318 @@ fn deflated_float_rows_decode(#[case] bytes: usize, #[case] cpp: usize, #[case] 
         cpp,
         little: true,
     };
-    assert_that!(tile.decode(&packed, row_len, rows).unwrap(), eq(&samples));
+    let floats: Vec<f32> = samples.iter().map(|&v| f32::from(v)).collect();
+    assert_that!(tile.decode(&packed, row_len, rows).unwrap(), eq(&floats));
     assert_that!(
         tile.decode(&packed, row_len, rows + 1)
             .unwrap_err()
             .to_string(),
         contains_substring("shorter")
     );
+}
+
+/// Bytes of an opcode list, big-endian as they all are.
+#[derive(Default)]
+struct Ops(u32, Vec<u8>);
+
+impl Ops {
+    /// Adds opcode `id`: whole numbers, then doubles, then more of the first, then floats.
+    fn op(mut self, id: u32, a: &[u32], b: &[f64], c: &[u32], d: &[f32]) -> Self {
+        let words = |v: &[u32]| -> Vec<u8> { v.iter().flat_map(|v| v.to_be_bytes()).collect() };
+        let doubles = b.iter().flat_map(|v| v.to_be_bytes()).collect();
+        let floats = d.iter().flat_map(|v| v.to_be_bytes()).collect();
+        let body = [words(a), doubles, words(c), floats].concat();
+        self.0 += 1;
+        self.1
+            .extend(words(&[id, 0x0103_0000, 0, body.len() as u32]));
+        self.1.extend(body);
+        self
+    }
+
+    fn field(self, list: usize) -> Field {
+        let bytes = [&self.0.to_be_bytes()[..], &self.1].concat();
+        let bytes = bytes.into_iter().map(u32::from).collect();
+        Field(OPCODE_LISTS[list], 7, bytes)
+    }
+}
+
+const MIXED: (u32, u32) = (48, 32);
+
+/// A smooth picture that every opcode list changes, each with opcodes whose order counts, before
+/// and after a warp that differs by plane.
+fn mixed_opcodes(cfa: bool, warp: u32) -> Vec<u8> {
+    let (w, h) = MIXED;
+    let area = |plane: u32, planes: u32| [0, 0, h, w, plane, planes, 1, 1];
+    // Gains between 3 x 2 points over the whole picture, one set for all planes.
+    let gains = |ops: Ops, v: [f32; 6]| {
+        let points = [&area(0, 3)[..], &[2, 3]].concat();
+        ops.op(9, &points, &[1.0, 0.5, 0.0, 0.0], &[1], &v)
+    };
+    let polynomial = |ops: Ops, plane: u32, k: &[f64]| {
+        let head = [&area(plane, 1)[..], &[k.len() as u32 - 1]].concat();
+        ops.op(8, &head, k, &[], &[])
+    };
+    let rows = |ops: Ops, id: u32, by: &dyn Fn(f32) -> f32| {
+        let (n, across) = if id % 2 == 0 { (h, false) } else { (w, true) };
+        let head = [&area(0, 3)[..], &[n]].concat();
+        let last = if across { w - 1 } else { h - 1 } as f32;
+        let v: Vec<f32> = (0..n).map(|i| by(i as f32 / last)).collect();
+        ops.op(id, &head, &[], &[], &v)
+    };
+    let first = rows(Ops::default(), 12, &|t| 0.8 + 0.3 * t);
+    let first = rows(first, 11, &|t| 1300.0 * t);
+    let second = polynomial(Ops::default(), 1, &[0.01, 0.8, 0.15]);
+    let second = gains(second, [1.0, 1.2, 1.1, 0.9, 1.0, 1.3]);
+    let second = rows(second, 10, &|t| 2000.0 * (1.0 - t));
+    let third = gains(Ops::default(), [1.1, 0.9, 1.2, 1.0, 1.1, 0.8]);
+    let third = third.op(3, &[], &[0.2, 0.05, 0.0, 0.0, 0.0, 0.45, 0.55], &[], &[]);
+    // Red's, green's and blue's: first the radial terms, then the tangential.
+    let radial = [[0.9, 0.04, 0.01], [0.92, 0.03, 0.01], [0.94, 0.02, 0.01]];
+    let (terms, sides, last) = match warp {
+        1 => (4, &[0.002, -0.001][..], &[][..]),
+        2 => (4, &[][..], &[][..]),
+        // The fifteen powers of a radius of at most 0.9.
+        _ => (15, &[0.002, -0.001, 0.0, 0.9][..], &[0][..]),
+    };
+    let planes = radial.iter().flat_map(|k| {
+        let mut k = k.to_vec();
+        k.resize(terms, 0.0);
+        [k, sides.to_vec()].concat()
+    });
+    let values: Vec<f64> = planes.chain([0.5, 0.48]).collect();
+    let third = third.op(warp, &[3], &values, last, &[]);
+    let third = polynomial(third, 0, &[0.0, 1.2, -0.2]);
+    let third = gains(third, [1.0, 1.1, 0.9, 1.2, 1.0, 1.1]);
+    let level = |x: u32, y: u32, c: u32| {
+        let (x, y) = (x as f32 / w as f32, y as f32 / h as f32);
+        let light = [
+            0.2 + 0.3 * x,
+            0.3 + 0.2 * y * x,
+            0.25 + 0.2 * (1.0 - x) + 0.1 * y,
+        ];
+        (2000.0 + 58_000.0 * light[c as usize]) as u16
+    };
+    let pixels = (0..w * h).map(|i| (i % w, i / w));
+    let samples: Vec<u16> = match cfa {
+        true => pixels.map(|(x, y)| level(x, y, x % 2 + y % 2)).collect(),
+        false => pixels
+            .flat_map(|(x, y)| [0, 1, 2].map(|c| level(x, y, c)))
+            .collect(),
+    };
+    let planes = if cfa { 1 } else { 3 };
+    let strip = pack(&samples, (w * planes) as usize, 16, true);
+    let photometric = if cfa { CFA } else { LINEAR_RAW };
+    let mut fields = image_fields(w, h, 16, UNCOMPRESSED, photometric, planes);
+    if cfa {
+        fields.push(Field(CFA_REPEAT_PATTERN_DIM, 3, vec![2, 2]));
+        fields.push(Field(CFA_PATTERN, 1, vec![0, 1, 1, 2]));
+    }
+    fields.extend([
+        Field(ROWS_PER_STRIP, 4, vec![h]),
+        Field(BLACK_LEVEL, 3, vec![2000; planes as usize]),
+        Field(WHITE_LEVEL, 4, vec![60_000; planes as usize]),
+        first.field(0),
+        second.field(1),
+        third.field(2),
+    ]);
+    fields.extend(d65_identity());
+    build(fields, &[strip], false, true)
+}
+
+/// Lists of several opcodes give what Adobe's DNG SDK 1.7.1 makes of the same file (the stage 3 image
+/// of `dng_validate -16 -3`), here at three columns of three rows, although the gains before a
+/// mosaic's warp are applied before its demosaic. The SDK places a warp's pixels to about a tenth of
+/// one, a fifth for a fisheye's.
+#[rstest]
+#[case::linear(mixed_opcodes(false, 1), 0.002, [[0.2931, 0.3002, 0.4877], [0.4457, 0.3136, 0.4034], [0.6345, 0.3686, 0.3709], [0.3103, 0.3232, 0.5713], [0.4628, 0.3654, 0.4683], [0.6827, 0.4760, 0.4448], [0.3396, 0.3644, 0.6966], [0.4951, 0.4381, 0.5576], [0.7619, 0.6291, 0.5487]])]
+#[case::mosaic(mixed_opcodes(true, 1), 0.002, [[0.2931, 0.3374, 0.4878], [0.4457, 0.3534, 0.4026], [0.6346, 0.4153, 0.3709], [0.3103, 0.3656, 0.5712], [0.4628, 0.4127, 0.4680], [0.6827, 0.5361, 0.4449], [0.3397, 0.4135, 0.6966], [0.4951, 0.4935, 0.5584], [0.7620, 0.7009, 0.5488]])]
+#[case::fisheye(mixed_opcodes(false, 2), 0.004, [[0.3141, 0.2959, 0.4671], [0.4476, 0.3167, 0.4076], [0.5781, 0.3547, 0.3689], [0.3332, 0.3282, 0.5522], [0.4632, 0.3656, 0.4682], [0.6405, 0.4517, 0.4414], [0.3739, 0.3761, 0.6550], [0.4915, 0.4312, 0.5483], [0.7027, 0.5666, 0.5353]])]
+#[case::wide(mixed_opcodes(false, 14), 0.002, [[0.2925, 0.3005, 0.4883], [0.4454, 0.3130, 0.4031], [0.6367, 0.3693, 0.3711], [0.3090, 0.3230, 0.5723], [0.4628, 0.3654, 0.4683], [0.6854, 0.4773, 0.4453], [0.3385, 0.3637, 0.6970], [0.4961, 0.4394, 0.5584], [0.7641, 0.6317, 0.5489]])]
+#[gtest]
+fn mixed_opcode_lists_give_what_adobes_sdk_does(
+    #[case] dng: Vec<u8>,
+    #[case] within: f32,
+    #[case] want: [[f32; 3]; 9],
+) {
+    let mut raw = decode(&dng).unwrap();
+    // The samples' own light, without colour or tone.
+    raw.xyz_to_cam = None;
+    raw.neutral = [1.0; 3];
+    raw.tone_curve = None;
+    let developed = raw.develop16().unwrap();
+    let edited = raw.render_linear(crate::ColorSpace::Srgb).unwrap();
+    let places = [2, 16, 29]
+        .into_iter()
+        .flat_map(|y| [2, 24, 45].map(|x| y * 48 + x));
+    for (at, want) in places.zip(want) {
+        for (c, want) in want.into_iter().enumerate() {
+            let light = f32::from(developed.pixels[at * 3 + c]) / 65535.0;
+            let light = crate::ColorSpace::Srgb.decode(light);
+            expect_that!(light, near(want, within), "developed {at} {c}");
+            expect_that!(
+                edited.pixels[at * 3 + c],
+                near(want, within),
+                "edited {at} {c}"
+            );
+        }
+    }
+}
+
+/// The size of [`profiled`]'s pictures, and of the eight even patches in them.
+const PATCHES: (u32, u32) = (48, 32);
+const PATCH: u32 = 12;
+
+/// Eight colours with all a profile can have: matrices, calibrations and hue/saturation maps for
+/// each light, a look table, a tone curve and gains. `three` lights with ForwardMatrixes, shot in
+/// the second's, the look's value encoded, and gains of version 2; or two without them, shot
+/// between them.
+fn profiled(three: bool) -> Vec<u8> {
+    let (w, h) = PATCHES;
+    let colours: [[f32; 3]; 8] = [
+        [0.30, 0.45, 0.25],
+        [0.30, 0.30, 0.13],
+        [0.16, 0.35, 0.18],
+        [0.12, 0.22, 0.20],
+        [0.05, 0.08, 0.05],
+        [0.40, 0.55, 0.25],
+        [0.20, 0.24, 0.18],
+        [0.17, 0.32, 0.24],
+    ];
+    let pixels = (0..w * h).flat_map(|i| colours[(i % w / PATCH + i / w / (h / 2) * 4) as usize]);
+    let samples: Vec<u16> = pixels.map(|v| (v * 65535.0).round() as u16).collect();
+    let mut fields = image_fields(w, h, 16, UNCOMPRESSED, LINEAR_RAW, 3);
+    let lights = if three { 3 } else { 2 };
+    let text = |tag, s: &str| Field(tag, 2, s.bytes().chain([0]).map(u32::from).collect());
+    // A table of `divisions` whose entries turn, and scale by, what their place says.
+    let table = |divisions: [usize; 3], turn: f32, by: f32| -> Vec<f32> {
+        let [hues, saturations, values] = divisions;
+        let at = move |v: usize, h: usize, s: usize| {
+            let wave = (h as f32 / hues as f32 * std::f32::consts::TAU).sin();
+            let (s, v) = (s as f32 / 3.0, v as f32 / values as f32);
+            [
+                turn * wave * s,
+                1.0 + by * wave * s,
+                1.0 - (0.3 * by + 0.2 * v) * s,
+            ]
+        };
+        let rows = (0..values).flat_map(move |v| (0..hues).map(move |h| (v, h)));
+        rows.flat_map(|(v, h)| (0..saturations).flat_map(move |s| at(v, h, s)))
+            .collect()
+    };
+    let colour = [
+        [[1.0, -0.35, -0.05], [-0.45, 1.3, 0.1], [-0.02, 0.15, 0.6]],
+        [[0.8, -0.2, -0.1], [-0.5, 1.4, 0.15], [-0.1, 0.25, 0.55]],
+        [[0.9, -0.3, -0.07], [-0.47, 1.35, 0.12], [-0.05, 0.2, 0.57]],
+    ];
+    let forward = [
+        [
+            [0.55, 0.3, 0.1143],
+            [0.12, 0.9, -0.02],
+            [-0.05, -0.4, 1.2751],
+        ],
+        [
+            [0.65, 0.15, 0.1643],
+            [0.25, 0.8, -0.05],
+            [0.03, -0.35, 1.1451],
+        ],
+        [
+            [0.6, 0.22, 0.1443],
+            [0.2, 0.84, -0.04],
+            [0.0, -0.38, 1.2051],
+        ],
+    ];
+    for i in 0..lights {
+        let own = 1.0 + 0.04 * i as f32;
+        fields.extend([
+            Field(CALIBRATION_ILLUMINANT[i], 3, vec![[17, 21, 23][i]]),
+            matrix_field(COLOR_MATRIX[i], colour[i]),
+            matrix_field(
+                colour::CAMERA_CALIBRATION[i],
+                [[own, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0 - own]],
+            ),
+            floats(
+                PROFILE_HUE_SAT_MAP_DATA[i],
+                &table([6, 4, 1], 8.0 + 6.0 * i as f32, 0.2),
+            ),
+        ]);
+        if three {
+            fields.push(matrix_field(FORWARD_MATRIX[i], forward[i]));
+        }
+    }
+    let [x, y] = if three { color::D65_XY } else { color::D50_XY };
+    let mut gains: Vec<u8> = [2u32, 2].map(u32::to_le_bytes).concat();
+    gains.extend([0.5f64, 0.5, 0.25, 0.25].map(f64::to_le_bytes).concat());
+    gains.extend(3u32.to_le_bytes());
+    let weights = [0.2f32, 0.4, 0.1, 0.1, 0.2];
+    gains.extend(weights.map(f32::to_le_bytes).concat());
+    if three {
+        // Bytes from 0.5 to 1.5, after a gamma.
+        gains.extend(0u32.to_le_bytes());
+        gains.extend([0.8f32, 0.5, 1.5].map(f32::to_le_bytes).concat());
+        gains.extend([200, 150, 90, 180, 140, 100, 160, 130, 110, 220, 120, 80]);
+    } else {
+        let v = [
+            1.3f32, 1.1, 0.8, 1.2, 1.0, 0.9, 1.1, 1.0, 0.95, 1.4, 0.9, 0.7,
+        ];
+        gains.extend(v.map(f32::to_le_bytes).concat());
+    }
+    let gain_tag = if three { 52544 } else { 52525 };
+    fields.extend([
+        Field(ROWS_PER_STRIP, 4, vec![h]),
+        Field(DNG_VERSION, 1, vec![1, 7, 1, 0]),
+        Field(ANALOG_BALANCE, 5, ratios(&[11_000, 10_000, 9_500], 10_000)),
+        Field(
+            AS_SHOT_WHITE_XY,
+            5,
+            ratios(&[(x * 1e6) as u32, (y * 1e6) as u32], 1_000_000),
+        ),
+        text(colour::CAMERA_CALIBRATION_SIGNATURE, "a"),
+        text(colour::PROFILE_CALIBRATION_SIGNATURE, "a"),
+        text(colour::PROFILE_NAME, "made up"),
+        Field(PROFILE_HUE_SAT_MAP_DIMS, 4, vec![6, 4, 1]),
+        Field(PROFILE_LOOK_TABLE_DIMS, 4, vec![6, 4, 3]),
+        floats(PROFILE_LOOK_TABLE_DATA, &table([6, 4, 3], -10.0, 0.3)),
+        Field(PROFILE_LOOK_TABLE_ENCODING, 4, vec![three.into()]),
+        floats(
+            PROFILE_TONE_CURVE,
+            &[0.0, 0.0, 0.2, 0.3, 0.6, 0.75, 1.0, 1.0],
+        ),
+        // No black of the renderer's own (DefaultBlackRender).
+        Field(51110, 4, vec![1]),
+        Field(gain_tag, 7, gains.into_iter().map(u32::from).collect()),
+    ]);
+    build(
+        fields,
+        &[pack(&samples, w as usize * 3, 16, true)],
+        false,
+        true,
+    )
+}
+
+/// The editor gives what Adobe's DNG SDK 1.7.1 makes of the same profile (the picture of
+/// `dng_validate -16 -tif`), at the middle of each patch.
+#[rstest]
+#[case::three_lights(true, [[0.8876, 0.7132, 0.6663], [0.9228, 0.5279, 0.3779], [0.6751, 0.7148, 0.5898], [0.6354, 0.5755, 0.7145], [0.4682, 0.3772, 0.3845], [0.9541, 0.7117, 0.5347], [0.7929, 0.5521, 0.6516], [0.7082, 0.6524, 0.7329]])]
+#[case::two_lights(false, [[0.8633, 0.7781, 0.7887], [0.9466, 0.6124, 0.5229], [0.6225, 0.7445, 0.6934], [0.5975, 0.6115, 0.7807], [0.4219, 0.3881, 0.4297], [0.9386, 0.7886, 0.6916], [0.7543, 0.5909, 0.7273], [0.6369, 0.6610, 0.7792]])]
+#[gtest]
+fn whole_profiles_give_what_adobes_sdk_does(#[case] three: bool, #[case] want: [[f32; 3]; 8]) {
+    use crate::edit::{Control, DevelopParams, Editor, View};
+    let editor = Editor::new(decode(&profiled(three)).unwrap());
+    let view = View::full().space(crate::ColorSpace::Srgb);
+    let picture = editor
+        .render_rgb16(&DevelopParams::default(), &view, &Control::default())
+        .unwrap();
+    for (i, want) in want.into_iter().enumerate() {
+        let (x, y) = (6 + i % 4 * 12, 8 + i / 4 * 16);
+        let got = [0, 1, 2].map(|c| f32::from(picture.pixels[(y * 48 + x) * 3 + c]) / 65535.0);
+        expect_that!(
+            got,
+            elements_are![
+                near(want[0], 0.003),
+                near(want[1], 0.003),
+                near(want[2], 0.003)
+            ],
+            "patch {i}"
+        );
+    }
 }

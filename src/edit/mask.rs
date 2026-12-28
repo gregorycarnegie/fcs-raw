@@ -1,0 +1,458 @@
+//! Masks: which part of a picture a local edit changes, by gradients, brush strokes and ranges
+//! of brightness and hue. Places are fractions of the upright frame ([`super::FrameParams`]), so a
+//! mask is on the same part of the scene at any size and under any crop.
+
+use super::curve::smooth;
+use serde::{Deserialize, Serialize};
+
+/// Part of a picture, by shapes one after another and then ranges.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Mask {
+    /// Where, each shape combined with those before it. None is the whole picture.
+    pub shapes: Vec<Shape>,
+    /// Only pixels about as bright.
+    pub luminance: Option<LuminanceRange>,
+    /// Only pixels about this hue.
+    pub hue: Option<HueRange>,
+    /// Everything else instead.
+    pub invert: bool,
+    /// How much of the edit the mask gives at most: 0 to 1.
+    pub amount: f32,
+}
+
+impl Default for Mask {
+    fn default() -> Self {
+        Self {
+            shapes: Vec::new(),
+            luminance: None,
+            hue: None,
+            invert: false,
+            amount: 1.0,
+        }
+    }
+}
+
+/// A place: across, then down, as fractions of the upright frame's width and height.
+pub type Place = [f32; 2];
+
+/// A shape and how it joins those before it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    /// How it joins those before it. The first starts from nothing, or from everything if it is
+    /// to intersect or subtract.
+    #[serde(default)]
+    pub join: Join,
+    /// Its outline.
+    pub kind: Kind,
+}
+
+/// How a [`Shape`] joins those before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Join {
+    /// Either.
+    #[default]
+    Add,
+    /// Not it.
+    Subtract,
+    /// Both.
+    Intersect,
+}
+
+/// A [`Shape`]'s outline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum Kind {
+    /// All before the line through `from` at right angles to the way to `to`, less and less on
+    /// that way, nothing past `to`.
+    Linear {
+        /// Where the edit starts to fade.
+        from: Place,
+        /// Where it has.
+        to: Place,
+    },
+    /// Inside an ellipse.
+    Radial {
+        /// Its centre.
+        centre: Place,
+        /// Its half width and half height, as fractions of the frame's width and height.
+        radii: Place,
+        /// Degrees it is turned by, clockwise.
+        #[serde(default)]
+        angle: f32,
+        /// How much of the way from its edge to its centre the edit fades over: 0 to 1.
+        feather: f32,
+    },
+    /// Along a brush's stroke.
+    Brush {
+        /// The places it went through.
+        points: Vec<Place>,
+        /// Its radius as a fraction of the frame's longer side.
+        radius: f32,
+        /// How much of the radius it fades over: 0 to 1.
+        feather: f32,
+    },
+}
+
+/// Pixels of a range of brightness: as sRGB's curve encodes the scene's light, after white
+/// balance and exposure.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LuminanceRange {
+    /// The darkest taken whole: 0 to 1.
+    pub least: f32,
+    /// The brightest taken whole. 1 takes all that is brighter too.
+    pub most: f32,
+    /// How far past them it fades.
+    pub feather: f32,
+}
+
+/// Pixels of a range of hues of the scene's light in Oklab: see [`super::Tint::hue`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HueRange {
+    /// The middle hue, in degrees.
+    pub hue: f32,
+    /// Degrees either side taken whole.
+    pub width: f32,
+    /// Degrees past them it fades over.
+    pub feather: f32,
+}
+
+impl Mask {
+    /// Whether its numbers are within their ranges.
+    pub(crate) fn is_usable(&self) -> bool {
+        let part = |v: f32| (0.0..=1.0).contains(&v);
+        // Shapes may start outside the picture.
+        let place = |p: &Place| p.iter().all(|v| (-8.0..=8.0).contains(v));
+        let shape = |s: &Shape| match &s.kind {
+            Kind::Linear { from, to } => place(from) && place(to),
+            Kind::Radial {
+                centre,
+                radii,
+                angle,
+                feather,
+            } => {
+                place(centre)
+                    && radii.iter().all(|r| (1e-5..=8.0).contains(r))
+                    && (-360.0..=360.0).contains(angle)
+                    && part(*feather)
+            }
+            Kind::Brush {
+                points,
+                radius,
+                feather,
+            } => {
+                points.len() <= MAX_POINTS
+                    && points.iter().all(place)
+                    && (1e-5..=1.0).contains(radius)
+                    && part(*feather)
+            }
+        };
+        let luminance = self
+            .luminance
+            .is_none_or(|r| part(r.least) && part(r.most) && r.least <= r.most && part(r.feather));
+        let hue = self.hue.is_none_or(|r| {
+            let angles = [r.hue.abs(), r.width, r.feather];
+            angles.iter().all(|v| (0.0..=360.0).contains(v))
+        });
+        part(self.amount)
+            && self.shapes.len() <= MAX_SHAPES
+            && self.shapes.iter().all(shape)
+            && luminance
+            && hue
+    }
+}
+
+/// The most shapes to a mask and places to a stroke.
+const MAX_SHAPES: usize = 256;
+const MAX_POINTS: usize = 1 << 16;
+
+/// Cells across and down a stroke's index.
+const CELLS: usize = 64;
+
+/// A [`Mask`] made ready for a frame of some size: distances are the same both ways in it.
+pub(crate) struct Ready<'a> {
+    mask: &'a Mask,
+    /// The frame's width and height as fractions of its longer side.
+    sides: [f32; 2],
+    /// Per shape, for a stroke: the segments (by their first point) that reach each cell.
+    index: Vec<Option<Vec<Vec<u32>>>>,
+}
+
+impl<'a> Ready<'a> {
+    pub(crate) fn new(mask: &'a Mask, width: f32, height: f32) -> Self {
+        let longer = width.max(height);
+        let sides = [width / longer, height / longer];
+        let index = mask.shapes.iter().map(|s| match &s.kind {
+            Kind::Brush { points, radius, .. } => Some(Self::cells(points, *radius, sides)),
+            _ => None,
+        });
+        Self {
+            mask,
+            sides,
+            index: index.collect(),
+        }
+    }
+
+    fn cells(points: &[Place], radius: f32, sides: [f32; 2]) -> Vec<Vec<u32>> {
+        let mut cells = vec![Vec::new(); CELLS * CELLS];
+        for (i, a) in points.iter().enumerate() {
+            let b = points.get(i + 1).unwrap_or(a);
+            let span = |k: usize| {
+                let reach = radius / sides[k];
+                let cell = |v: f32| ((v * CELLS as f32).max(0.0) as usize).min(CELLS - 1);
+                cell(a[k].min(b[k]) - reach)..=cell(a[k].max(b[k]) + reach)
+            };
+            for row in span(1) {
+                for column in span(0) {
+                    cells[row * CELLS + column].push(i as u32);
+                }
+            }
+        }
+        cells
+    }
+
+    /// How much of the edit the pixel at `at` gets, by its place alone.
+    pub(crate) fn place(&self, at: Place) -> f32 {
+        let scaled = |p: &Place| [p[0] * self.sides[0], p[1] * self.sides[1]];
+        let here = scaled(&at);
+        let first = self.mask.shapes.first();
+        let mut weight: f32 = match first.map(|s| s.join) {
+            Some(Join::Add) => 0.0,
+            _ => 1.0,
+        };
+        for (shape, index) in self.mask.shapes.iter().zip(&self.index) {
+            let own = match &shape.kind {
+                Kind::Linear { from, to } => {
+                    let (a, b) = (scaled(from), scaled(to));
+                    let way = [b[0] - a[0], b[1] - a[1]];
+                    let length = way[0] * way[0] + way[1] * way[1];
+                    let along = (here[0] - a[0]) * way[0] + (here[1] - a[1]) * way[1];
+                    match length > 0.0 {
+                        true => 1.0 - smooth(along / length),
+                        false => 0.0,
+                    }
+                }
+                Kind::Radial {
+                    centre,
+                    radii,
+                    angle,
+                    feather,
+                } => {
+                    let c = scaled(centre);
+                    let (dx, dy) = (here[0] - c[0], here[1] - c[1]);
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    let r = scaled(radii);
+                    let (x, y) = ((dx * cos + dy * sin) / r[0], (dy * cos - dx * sin) / r[1]);
+                    fade(x.hypot(y), *feather)
+                }
+                Kind::Brush {
+                    points,
+                    radius,
+                    feather,
+                } => {
+                    let cell = |v: f32| (v * CELLS as f32) as usize;
+                    let inside = at.iter().all(|v| (0.0..=1.0).contains(v));
+                    let near = index.as_ref().filter(|_| inside).map(|index| {
+                        let [x, y] = at.map(|v| cell(v).min(CELLS - 1));
+                        &index[y * CELLS + x]
+                    });
+                    let segments = near.into_iter().flatten().map(|&i| {
+                        let a = scaled(&points[i as usize]);
+                        let b = scaled(points.get(i as usize + 1).unwrap_or(&points[i as usize]));
+                        let way = [b[0] - a[0], b[1] - a[1]];
+                        let length = way[0] * way[0] + way[1] * way[1];
+                        let along = (here[0] - a[0]) * way[0] + (here[1] - a[1]) * way[1];
+                        let t = if length > 0.0 {
+                            (along / length).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        (here[0] - a[0] - way[0] * t).hypot(here[1] - a[1] - way[1] * t)
+                    });
+                    let nearest = segments.fold(f32::INFINITY, f32::min);
+                    fade(nearest / radius, *feather)
+                }
+            };
+            weight = match shape.join {
+                Join::Add => weight.max(own),
+                Join::Subtract => weight.min(1.0 - own),
+                Join::Intersect => weight.min(own),
+            };
+        }
+        weight
+    }
+
+    /// How much of the edit a pixel gets whose place gives it `weight`, whose encoded brightness
+    /// is `luminance` and whose hue is `hue`, in degrees, the more surely the more `chroma`.
+    pub(crate) fn weight(&self, weight: f32, luminance: f32, (hue, chroma): (f32, f32)) -> f32 {
+        let mut weight = weight;
+        if let Some(r) = &self.mask.luminance {
+            let past = (r.least - luminance).max(match r.most < 1.0 {
+                true => luminance - r.most,
+                false => f32::NEG_INFINITY,
+            });
+            weight *= beyond(past, r.feather);
+        }
+        if let Some(r) = &self.mask.hue {
+            let turn = (hue - r.hue).rem_euclid(360.0);
+            let past = turn.min(360.0 - turn) - r.width;
+            // Greys have no hue to be about.
+            weight *= beyond(past, r.feather) * smooth(chroma / 0.04);
+        }
+        let weight = if self.mask.invert {
+            1.0 - weight
+        } else {
+            weight
+        };
+        weight * self.mask.amount
+    }
+}
+
+/// 1 inside, 0 from 1 on, fading over the last `feather` of the way.
+fn fade(distance: f32, feather: f32) -> f32 {
+    match feather > 0.0 {
+        true => smooth((1.0 - distance) / feather),
+        false => f32::from(u8::from(distance < 1.0)),
+    }
+}
+
+/// 1 up to 0, fading over `feather` past it.
+fn beyond(past: f32, feather: f32) -> f32 {
+    match feather > 0.0 {
+        true => 1.0 - smooth(past / feather),
+        false => f32::from(u8::from(past <= 0.0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use googletest::prelude::*;
+    use proptest::prelude::*;
+
+    fn shape(join: Join, kind: Kind) -> Shape {
+        Shape { join, kind }
+    }
+
+    fn circle(centre: Place, radii: Place, feather: f32) -> Kind {
+        Kind::Radial {
+            centre,
+            radii,
+            angle: 0.0,
+            feather,
+        }
+    }
+
+    fn at(mask: &Mask, place: Place) -> f32 {
+        Ready::new(mask, 300.0, 200.0).place(place)
+    }
+
+    #[gtest]
+    fn gradients_fade_between_their_ends() {
+        let linear = Mask {
+            shapes: vec![shape(
+                Join::Add,
+                Kind::Linear {
+                    from: [0.0, 0.2],
+                    to: [0.0, 0.6],
+                },
+            )],
+            ..Mask::default()
+        };
+        expect_that!(at(&linear, [0.7, 0.1]), eq(1.0));
+        expect_that!(at(&linear, [0.3, 0.4]), near(0.5, 1e-6));
+        expect_that!(at(&linear, [0.3, 0.7]), eq(0.0));
+        // Half as wide as the frame, and as high as it is.
+        let radial = Mask {
+            shapes: vec![shape(Join::Add, circle([0.5, 0.5], [0.25, 0.5], 0.5))],
+            ..Mask::default()
+        };
+        expect_that!(at(&radial, [0.5, 0.5]), eq(1.0));
+        expect_that!(at(&radial, [0.5 + 0.25 * 0.75, 0.5]), near(0.5, 1e-5));
+        expect_that!(at(&radial, [0.5, 0.5 + 0.5 * 0.75]), near(0.5, 1e-5));
+        expect_that!(at(&radial, [0.8, 0.5]), eq(0.0));
+        // No shape is the whole picture.
+        expect_that!(at(&Mask::default(), [0.9, 0.9]), eq(1.0));
+    }
+
+    #[gtest]
+    fn shapes_join_in_turn() {
+        let disc = |x| circle([x, 0.5], [0.2, 0.3], 0.0);
+        let of = |join| Mask {
+            shapes: vec![shape(Join::Add, disc(0.4)), shape(join, disc(0.6))],
+            ..Mask::default()
+        };
+        let row = |join| [0.3, 0.5, 0.7].map(|x| at(&of(join), [x, 0.5]));
+        expect_that!(row(Join::Add), eq([1.0, 1.0, 1.0]));
+        expect_that!(row(Join::Subtract), eq([1.0, 0.0, 0.0]));
+        expect_that!(row(Join::Intersect), eq([0.0, 1.0, 0.0]));
+        let only = Mask {
+            shapes: vec![shape(Join::Subtract, disc(0.6))],
+            ..Mask::default()
+        };
+        expect_that!([0.3, 0.7].map(|x| at(&only, [x, 0.5])), eq([1.0, 0.0]));
+    }
+
+    #[gtest]
+    fn ranges_narrow_a_mask() {
+        let mask = Mask {
+            luminance: Some(LuminanceRange {
+                least: 0.5,
+                most: 1.0,
+                feather: 0.2,
+            }),
+            hue: Some(HueRange {
+                hue: 350.0,
+                width: 20.0,
+                feather: 10.0,
+            }),
+            amount: 0.5,
+            ..Mask::default()
+        };
+        let ready = Ready::new(&mask, 1.0, 1.0);
+        expect_that!(ready.weight(1.0, 0.8, (5.0, 0.2)), near(0.5, 1e-6));
+        expect_that!(ready.weight(1.0, 4.0, (5.0, 0.2)), near(0.5, 1e-6));
+        expect_that!(ready.weight(1.0, 0.4, (5.0, 0.2)), near(0.25, 1e-6));
+        expect_that!(ready.weight(1.0, 0.8, (15.0, 0.2)), near(0.25, 1e-6));
+        expect_that!(ready.weight(1.0, 0.8, (30.0, 0.2)), eq(0.0));
+        expect_that!(ready.weight(1.0, 0.8, (5.0, 0.0)), eq(0.0));
+        let inverted = Mask {
+            invert: true,
+            ..mask.clone()
+        };
+        let ready = Ready::new(&inverted, 1.0, 1.0);
+        expect_that!(ready.weight(1.0, 0.8, (30.0, 0.2)), near(0.5, 1e-6));
+    }
+
+    proptest! {
+        /// The index leaves out no segment that reaches a place.
+        #[test]
+        fn a_stroke_is_as_near_as_its_nearest_segment(
+            points in proptest::collection::vec(proptest::array::uniform2(-0.2f32..1.2), 1..12),
+            here in proptest::array::uniform2(0f32..=1.0),
+            radius in 0.01f32..0.3,
+        ) {
+            let kind = Kind::Brush { points: points.clone(), radius, feather: 0.5 };
+            let mask = Mask { shapes: vec![shape(Join::Add, kind)], ..Mask::default() };
+            let sides = [1.0, 200.0 / 300.0];
+            // By walking every segment in small steps.
+            let mut nearest = f32::INFINITY;
+            for (i, a) in points.iter().enumerate() {
+                let b = points.get(i + 1).unwrap_or(a);
+                for t in 0..=2000 {
+                    let t = t as f32 / 2000.0;
+                    let away = |k: usize| (a[k] + (b[k] - a[k]) * t - here[k]) * sides[k];
+                    nearest = nearest.min(away(0).hypot(away(1)));
+                }
+            }
+            let want = fade(nearest / radius, 0.5);
+            prop_assert!((at(&mask, here) - want).abs() < 0.02);
+        }
+    }
+}

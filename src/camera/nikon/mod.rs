@@ -20,7 +20,7 @@ use crate::camera::{
 };
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff, reads};
-use crate::{Error, Raw, Result, rendered};
+use crate::{Error, Raw, Result, Source, rendered};
 use lines::{curve, row_from};
 use rayon::prelude::*;
 
@@ -266,6 +266,18 @@ pub(crate) fn scan(tiff: &Tiff, ifds: &[Ifd], max_pixels: usize) -> Result<Image
     })
 }
 
+/// The size of a High Efficiency NEF's sensor data; `None` for any other file.
+pub(crate) fn high_efficiency_size(tiff: &Tiff, ifds: &[Ifd]) -> Option<(usize, usize)> {
+    ifds.iter().find_map(|ifd| {
+        let field = |tag| tiff.uint(ifd, tag).ok().map(|v| v as usize);
+        let strip = tiff.bytes.get(field(STRIP_OFFSETS)?..)?;
+        if field(COMPRESSION)? != NIKON as usize || !strip.starts_with(&[0xFF, 0x10, 0xFF, 0x50]) {
+            return None;
+        }
+        Some((field(IMAGE_WIDTH)?, field(IMAGE_LENGTH)?))
+    })
+}
+
 /// A High Efficiency (HE or HE*) NEF's picture, or `None` for any other file: the full-size
 /// JPEG the camera rendered beside the raw. The raw is a patented TicoRAW (JPEG XS)
 /// codestream, so it is told by its first two markers (SOC, CAP) and read no further.
@@ -276,20 +288,16 @@ pub(crate) fn high_efficiency(
     previews: &[&[u8]],
     max_pixels: usize,
 ) -> Option<Result<Raw>> {
-    let (w, h) = ifds.iter().find_map(|ifd| {
-        let field = |tag| tiff.uint(ifd, tag).ok().map(|v| v as usize);
-        let strip = tiff.bytes.get(field(STRIP_OFFSETS)?..)?;
-        if field(COMPRESSION)? != NIKON as usize || !strip.starts_with(&[0xFF, 0x10, 0xFF, 0x50]) {
-            return None;
-        }
-        Some((field(IMAGE_WIDTH)?, field(IMAGE_LENGTH)?))
-    })?;
+    let (w, h) = high_efficiency_size(tiff, ifds)?;
     // The raw has a border of a few pixels the full-size JPEG lacks; the other is 1620 wide.
     let full = previews.iter().find(|jpeg| {
         rendered::size(jpeg).is_some_and(|(jw, jh)| jw >= w - w / 10 && jh >= h - h / 10)
     });
     Some(match full {
-        Some(jpeg) => rendered::jpeg(jpeg, max_pixels),
+        Some(jpeg) => rendered::jpeg(jpeg, max_pixels).map(|raw| Raw {
+            source: Source::EmbeddedJpeg,
+            ..raw
+        }),
         None => Err(Error::Unsupported(
             "Nikon High Efficiency NEF holds no full-size JPEG".into(),
         )),

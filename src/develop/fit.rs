@@ -692,7 +692,7 @@ const MAKERS: [(&str, Matrix); 5] = [
 ];
 
 /// The typical matrix of a camera of this make.
-fn prior_of(make: &str) -> &'static Matrix {
+pub(crate) fn prior_of(make: &str) -> &'static Matrix {
     let make = make.to_ascii_lowercase();
     let known = MAKERS.iter().find(|(name, _)| make.starts_with(name));
     known.map_or(&PRIOR, |(_, matrix)| matrix)
@@ -874,6 +874,7 @@ mod tests {
             })
             .collect();
         Raw {
+            lens: None,
             width,
             height,
             cpp: 1,
@@ -893,10 +894,17 @@ mod tests {
             look_table: None,
             tone_curve: None,
             exposure: 0.0,
+            floats: None,
             recover_highlights: false,
             warp: None,
+            late: Default::default(),
+            profile: None,
+            color_source: Default::default(),
+            corrected: Default::default(),
+            noise: None,
             orientation: 1,
             partial: false,
+            source: crate::Source::Mosaic,
             shot: crate::Shot::default(),
         }
     }

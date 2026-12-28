@@ -37,6 +37,41 @@ theorem default_crop_spec (width height x y w h : U32) :
 
 #print axioms default_crop_spec
 
+@[step]
+theorem larger_spec (a b : U32) :
+    geometry.larger a b ⦃ m =>
+      a.val ≤ m.val ∧ b.val ≤ m.val ∧ (m.val = a.val ∨ m.val = b.val) ⦄ := by
+  unfold geometry.larger
+  step*
+
+@[step]
+theorem smaller_spec (a b : U32) :
+    geometry.smaller a b ⦃ m =>
+      m.val ≤ a.val ∧ m.val ≤ b.val ∧ (m.val = a.val ∨ m.val = b.val) ⦄ := by
+  unfold geometry.smaller
+  step*
+
+/-- A crop held to a TrimBounds' rectangle is not empty and lies inside that rectangle; and inside
+    the crop too, where the two share anything. -/
+theorem trimmed_crop_spec (x y w h top left bottom right : U32)
+    (hx : x.val + w.val ≤ U32.max) (hy : y.val + h.val ≤ U32.max)
+    (hrows : top.val < bottom.val) (hcols : left.val < right.val) :
+    geometry.trimmed_crop (x, y, w, h) top left bottom right ⦃ result =>
+      match result with
+      | (cx, cy, cw, ch) =>
+        0 < cw.val ∧ 0 < ch.val ∧
+        left.val ≤ cx.val ∧ cx.val + cw.val ≤ right.val ∧
+        top.val ≤ cy.val ∧ cy.val + ch.val ≤ bottom.val ∧
+        (x.val < right.val ∧ left.val < x.val + w.val ∧
+          y.val < bottom.val ∧ top.val < y.val + h.val ∧ 0 < w.val ∧ 0 < h.val →
+          x.val ≤ cx.val ∧ cx.val + cw.val ≤ x.val + w.val ∧
+          y.val ≤ cy.val ∧ cy.val + ch.val ≤ y.val + h.val) ⦄ := by
+  unfold geometry.trimmed_crop
+  step*
+  all_goals scalar_tac
+
+#print axioms trimmed_crop_spec
+
 /-- A row of `cols` samples of `bits` bits takes the bits rounded up to whole bytes, and is
     refused only when the bit count overflows. -/
 theorem row_bytes_spec (cols bits : Usize) :

@@ -131,6 +131,28 @@ impl Layout {
 /// A JPEG XL tile of up to `w` x `h` pixels of `cpp` samples: the integers its samples code,
 /// `w * cpp` to a row. Its own size is checked before anything is decoded.
 pub(crate) fn jpeg_xl(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<Vec<u16>> {
+    let (samples, bits) = jpeg_xl_samples(tile, w, h, cpp)?;
+    let bits = bits.ok_or_else(|| {
+        Error::Unsupported("DNG of integers has a JPEG XL tile of float samples".into())
+    })?;
+    let top = ((1u64 << bits.min(16)) - 1) as f32;
+    let level = |v: f32| (v * top).round().clamp(0.0, 65535.0) as u16;
+    Ok(samples.into_iter().map(level).collect())
+}
+
+/// [`jpeg_xl`] of floating-point samples, as they are.
+fn jpeg_xl_floats(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<Vec<f32>> {
+    match jpeg_xl_samples(tile, w, h, cpp)? {
+        (samples, None) => Ok(samples),
+        _ => Err(Error::Unsupported(
+            "floating-point DNG has a JPEG XL tile of integers".into(),
+        )),
+    }
+}
+
+/// A JPEG XL tile's samples, and how many bits they had if they were integers, which come as
+/// fractions of the most those hold.
+fn jpeg_xl_samples(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<(Vec<f32>, Option<u32>)> {
     use jxl_oxide::{AllocTracker, JxlImage, image::BitDepth};
     let failed = |e: Box<dyn std::error::Error + Send + Sync>| {
         format!("DNG JPEG XL tile does not decode: {e}")
@@ -147,11 +169,9 @@ pub(crate) fn jpeg_xl(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<Vec
     if tw != w || th > h || image.pixel_format().channels() != cpp {
         return Err(format!("DNG JPEG XL tile of {tw}x{th} does not fit its {w}x{h} place").into());
     }
-    let BitDepth::IntegerSample { bits_per_sample } = image.image_header().metadata.bit_depth
-    else {
-        return Err(Error::Unsupported(
-            "DNG JPEG XL tile of float samples is not supported".into(),
-        ));
+    let bits = match image.image_header().metadata.bit_depth {
+        BitDepth::IntegerSample { bits_per_sample } => Some(bits_per_sample),
+        BitDepth::FloatSample { .. } => None,
     };
     let pixels = image.render_frame(0).map_err(failed)?.image_all_channels();
     if pixels.channels() != cpp {
@@ -159,12 +179,7 @@ pub(crate) fn jpeg_xl(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<Vec
             "DNG JPEG XL tile has extra channels".into(),
         ));
     }
-    let top = ((1u64 << bits_per_sample.min(16)) - 1) as f32;
-    Ok(pixels
-        .buf()
-        .iter()
-        .map(|&v| (v * top).round().clamp(0.0, 65535.0) as u16)
-        .collect())
+    Ok((pixels.buf().to_vec(), bits))
 }
 
 /// Decode every tile (or strip) into one interleaved buffer of stored sample values.
@@ -179,8 +194,6 @@ pub(crate) fn read_tiles(
     bits: u32,
     photometric: u32,
     dng_1_0: bool,
-    // The predictor of floating-point samples, and what to multiply them by.
-    float: Option<(u32, f32)>,
     cfa: Option<Cfa>,
 ) -> Result<Vec<u16>> {
     let total = width
@@ -229,17 +242,6 @@ pub(crate) fn read_tiles(
         let (_, tile) = stored(t)?;
         let (x0, y0, rows, cols) = layout.place(t, width, height, cpp);
         let (samples, src_stride) = match compression {
-            UNCOMPRESSED | DEFLATE if let Some((predictor, scale)) = float => {
-                let floats = FloatTile {
-                    deflated: compression == DEFLATE,
-                    predictor,
-                    scale,
-                    bytes: bits as usize / 8,
-                    cpp,
-                    little: tiff.little,
-                };
-                (floats.decode(tile, row_len, rows)?, row_len)
-            }
             LOSSY_JPEG if photometric == LINEAR_RAW && cpp == 3 && bits == 8 => {
                 jpeg::decode_baseline(tile, layout.tile_w, layout.tile_h)?
             }
@@ -267,7 +269,7 @@ pub(crate) fn read_tiles(
         };
         Ok((samples, src_stride, (x0, y0, rows, cols)))
     };
-    let plainly = compression == UNCOMPRESSED && float.is_none();
+    let plainly = compression == UNCOMPRESSED;
     if !plainly && layout.across == 1 && layout.tile_w == width && height <= layout.tile_h {
         // One tile, which is the image.
         let (mut samples, stride, _) = decode(0)?;
@@ -336,6 +338,59 @@ pub(crate) fn read_tiles(
     Ok(data)
 }
 
+/// Decode every tile of floating-point samples into one interleaved buffer, multiplied by
+/// `floats`' scale and otherwise as they are.
+pub(crate) fn read_floats(
+    tiff: &Tiff,
+    layout: &Layout,
+    (width, height): (usize, usize),
+    compression: u32,
+    floats: &FloatTile,
+) -> Result<Vec<f32>> {
+    let cpp = floats.cpp;
+    let total = width.checked_mul(height).and_then(|p| p.checked_mul(cpp));
+    let total = total.ok_or_else(|| Error::TooLarge("DNG is too large".into()))?;
+    let row_len = layout.tile_w * cpp;
+    let decode = |t: usize| -> Result<Vec<f32>> {
+        let (start, len) = (layout.offsets[t] as usize, layout.counts[t] as usize);
+        let tile = tiff
+            .bytes
+            .get(start..start.saturating_add(len))
+            .ok_or("DNG tile lies outside the file")?;
+        let rows = layout.place(t, width, height, cpp).2;
+        match compression {
+            UNCOMPRESSED | DEFLATE => floats.decode(tile, row_len, rows),
+            JPEG_XL => {
+                let mut samples = jpeg_xl_floats(tile, layout.tile_w, layout.tile_h, cpp)?;
+                samples.iter_mut().for_each(|v| *v *= floats.scale);
+                Ok(samples)
+            }
+            c => Err(Error::Unsupported(format!(
+                "floating-point DNG compression {c} is not supported"
+            ))),
+        }
+    };
+    let mut data = vec![0f32; total];
+    let band_len = (layout.tile_h * width * cpp).max(1);
+    data.par_chunks_mut(band_len)
+        .enumerate()
+        .try_for_each(|(band, out)| -> Result<()> {
+            for t in band * layout.across..(band + 1) * layout.across {
+                let samples = decode(t)?;
+                let (x0, _, rows, cols) = layout.place(t, width, height, cpp);
+                if samples.len() < row_len * rows {
+                    return Err("DNG tile decoded smaller than its declared size".into());
+                }
+                let lines = out.chunks_exact_mut(width * cpp);
+                for (line, row) in lines.zip(samples.chunks_exact(row_len)).take(rows) {
+                    line[x0 * cpp..][..cols].copy_from_slice(&row[..cols]);
+                }
+            }
+            Ok(())
+        })?;
+    Ok(data)
+}
+
 /// How a tile of floating-point samples is stored.
 pub(crate) struct FloatTile {
     pub(super) deflated: bool,
@@ -351,7 +406,7 @@ pub(crate) struct FloatTile {
 
 impl FloatTile {
     /// `rows` rows of `row_len` samples, rounded to whole stored units.
-    pub(super) fn decode(&self, tile: &[u8], row_len: usize, rows: usize) -> Result<Vec<u16>> {
+    pub(super) fn decode(&self, tile: &[u8], row_len: usize, rows: usize) -> Result<Vec<f32>> {
         let row_bytes = row_len * self.bytes;
         let need = row_bytes * rows;
         let inflated;
@@ -378,7 +433,7 @@ impl FloatTile {
                 out.extend((0..row_len).map(|j| {
                     let v =
                         (0..self.bytes).fold(0u32, |v, b| v << 8 | u32::from(row[b * row_len + j]));
-                    self.to_u16(v)
+                    self.to_f32(v)
                 }));
             } else {
                 out.extend(row.chunks_exact(self.bytes).map(|s| {
@@ -387,15 +442,15 @@ impl FloatTile {
                     } else {
                         s.iter().fold(0u32, |v, &b| v << 8 | u32::from(b))
                     };
-                    self.to_u16(v)
+                    self.to_f32(v)
                 }));
             }
         }
         Ok(out)
     }
 
-    /// A stored float's bits as a sample: scaled, rounded, held to 0..=65535, NaN as 0.
-    pub(super) fn to_u16(&self, v: u32) -> u16 {
+    /// A stored float's bits as a number, scaled.
+    pub(super) fn to_f32(&self, v: u32) -> f32 {
         let f = match self.bytes {
             4 => f32::from_bits(v),
             // 1 sign bit, then 5 exponent and 10 mantissa bits, or 7 and 16.
@@ -416,7 +471,7 @@ impl FloatTile {
                 }
             }
         };
-        (f * self.scale).round().clamp(0.0, 65535.0) as u16
+        f * self.scale
     }
 }
 

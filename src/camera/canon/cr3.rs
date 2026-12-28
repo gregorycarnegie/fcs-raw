@@ -13,6 +13,9 @@ use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result, Shot};
 use rayon::prelude::*;
 
+pub(crate) const XMP_UUID: [u8; 16] = [
+    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
+];
 const CANON_UUID: [u8; 16] = [
     0x85, 0xc0, 0xb6, 0x87, 0x82, 0x0f, 0x11, 0xe0, 0x81, 0x11, 0xf4, 0xce, 0x46, 0x2b, 0x6a, 0x48,
 ];
@@ -99,6 +102,24 @@ fn tracks(file: &[u8]) -> Vec<(Option<&[u8]>, &[u8])> {
 fn preview(file: &[u8]) -> Option<&[u8]> {
     let (_, held) = boxes(file).find(|(k, u)| k == b"uuid" && u.starts_with(&PREVIEW_UUID))?;
     child(held.get(24..)?, b"PRVW")?.get(16..)
+}
+
+/// Its JPEGs: the preview, and the tracks' full-size one.
+pub(crate) fn jpegs(file: &[u8]) -> Vec<&[u8]> {
+    let tracks = tracks(file);
+    let full = tracks.iter().filter(|(craw, _)| {
+        craw.is_some_and(|c| c.get(82..).is_some_and(|c| child(c, b"CMP1").is_none()))
+    });
+    full.map(|&(_, sample)| sample)
+        .chain(preview(file))
+        .collect()
+}
+
+/// Where each track's sample is: its offset and length.
+pub(crate) fn sample_places(file: &[u8]) -> Vec<(usize, usize)> {
+    let start = file.as_ptr() as usize;
+    let place = |s: &[u8]| (s.as_ptr() as usize - start, s.len());
+    tracks(file).iter().map(|(_, s)| place(s)).collect()
 }
 
 /// CMP1, the image header.
@@ -832,9 +853,14 @@ fn wavelets(
     Ok(good.collect())
 }
 
+/// The XMP packet, in a box of its own beside `moov`.
+pub(crate) fn xmp(bytes: &[u8]) -> Option<&[u8]> {
+    boxes(bytes).find_map(|(kind, b)| b.strip_prefix(&XMP_UUID).filter(|_| &kind == b"uuid"))
+}
+
 /// Canon's metadata boxes: `CMT1` is a TIFF of IFD0's tags, `CMT2` of EXIF's and `CMT3` of
 /// the maker note's.
-fn metadata<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<Tiff<'a>> {
+pub(crate) fn metadata<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<Tiff<'a>> {
     let (_, meta) =
         boxes(child(bytes, b"moov")?).find(|(k, u)| k == b"uuid" && u.starts_with(&CANON_UUID))?;
     Tiff::new(child(&meta[16..], kind)?)

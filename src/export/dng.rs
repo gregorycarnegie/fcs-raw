@@ -1,0 +1,549 @@
+//! DNG files of a sensor's samples, or of linear light, with what their developing needs.
+
+use super::{Data, Upright, small};
+use crate::develop::color;
+use crate::dng::colour::{AS_SHOT_NEUTRAL, COLOR_MATRIX};
+use crate::dng::gain_table::PROFILE_GAIN_TABLE_MAP;
+use crate::dng::layout::{LOSSY_JPEG, ROWS_PER_STRIP};
+use crate::dng::{self, OPCODE_LISTS};
+use crate::metadata::{Keep, Metadata, Redact, Rendered, Value};
+use crate::tiff::tags as tag;
+use crate::tiff::write::{self, Directory, Held, signed, unsigned};
+use crate::{ColorSpace, Error, Raw, Result};
+use std::borrow::Cow;
+
+const PREVIEW_COLOR_SPACE: u16 = 50970;
+const SRGB: usize = 2;
+/// The longest side of the preview in a DNG.
+const PREVIEW: usize = 1024;
+
+/// How to save a [`Raw`] as a DNG.
+///
+/// **What can be saved.** A sensor's samples behind a red, green and blue filter (Bayer's, X-Trans
+/// or any other up to 6 x 6), a monochrome sensor's, and linear light of three colours: whole
+/// samples as 16 bits, and those of [`Raw::floats`] as 32-bit floats. Not a finished picture, such
+/// as a High Efficiency NEF opens as, nor a damaged file's, unless [`Raw::partial`] is cleared.
+///
+/// **What goes with them.** All that developing them needs: areas, black and white levels, the
+/// neutral, the exposure, noise, the lens corrections of a DNG and every light of its colour
+/// profile, with its maps, look, tone curve and gain tables. Or the one matrix there is. The
+/// opcodes that came before the demosaic are in the samples already. A lens profile from another
+/// camera's maker note ([`Raw::lens`]) is not taken along: DNG has no tag for its kind.
+///
+/// Samples are not compressed: a file is about twice the size of a camera's own.
+#[derive(Clone, Debug, Default)]
+pub struct Dng<'a> {
+    metadata: Option<&'a Metadata>,
+    keep: Keep,
+    redact: Redact,
+}
+
+impl<'a> Dng<'a> {
+    /// With nothing of the photo's metadata.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// As [`Export::metadata`](super::Export::metadata). Edit recipes and other programs'
+    /// settings for the raw file are kept, as they are still good.
+    pub fn metadata(mut self, metadata: &'a Metadata) -> Self {
+        self.metadata = Some(metadata);
+        self
+    }
+
+    /// As [`Export::keep`](super::Export::keep).
+    pub fn keep(mut self, keep: Keep) -> Self {
+        self.keep = keep;
+        self
+    }
+
+    /// As [`Export::redact`](super::Export::redact).
+    pub fn redact(mut self, redact: Redact) -> Self {
+        self.redact = redact;
+        self
+    }
+
+    /// The file. It is decoded again before it is given: an error is also for one that would not
+    /// open with the very samples of `raw`.
+    pub fn encode(&self, raw: &Raw) -> Result<Vec<u8>> {
+        raw.check()?;
+        if !raw.source.is_sensor() {
+            return Err(Error::Unsupported(
+                "a finished picture is not saved as a DNG".into(),
+            ));
+        }
+        if raw.partial {
+            return Err(Error::Damaged(
+                "part of the image is missing: a DNG would hide that".into(),
+            ));
+        }
+        let bytes = self.file(raw)?;
+        let again = dng::decode_within(&bytes, usize::MAX)?;
+        let count = raw.width * raw.height * raw.cpp;
+        let same = match (&raw.floats, &again.floats) {
+            (Some(old), Some(new)) => {
+                let bits = |v: &f32| v.to_bits();
+                old[..count].iter().map(bits).eq(new.iter().map(bits))
+            }
+            (None, None) => raw.data[..count] == again.data,
+            _ => false,
+        };
+        let placed = (
+            raw.width,
+            raw.height,
+            raw.cpp,
+            raw.active_area,
+            raw.crop,
+            raw.cfa,
+        ) == (
+            again.width,
+            again.height,
+            again.cpp,
+            again.active_area,
+            again.crop,
+            again.cfa,
+        );
+        match same && placed {
+            true => Ok(bytes),
+            false => Err(Error::Unsupported(
+                "the image cannot be saved as a DNG without changing it".into(),
+            )),
+        }
+    }
+
+    fn file(&self, raw: &Raw) -> Result<Vec<u8>> {
+        let picture = raw.develop()?;
+        let size = (picture.width, picture.height);
+        let (mut main, xmp) = match self.metadata {
+            Some(m) => m.carried(
+                self.keep,
+                self.redact,
+                Rendered {
+                    size,
+                    srgb: false,
+                    raw: true,
+                },
+            )?,
+            None => Default::default(),
+        };
+        if let Some(xmp) = xmp {
+            main.set(0x02BC, Value::Byte(xmp.into_bytes()));
+        }
+        let (small, width, height) = small(
+            &Upright {
+                width: size.0,
+                height: size.1,
+                channels: 3,
+                data: Data::Eight(Cow::Borrowed(&picture.pixels)),
+                space: Some(ColorSpace::Srgb),
+            },
+            PREVIEW,
+            90,
+        )
+        .ok_or("DNG preview could not be made")?;
+        main.long(dng::NEW_SUBFILE_TYPE, &[1])?;
+        main.long(tag::IMAGE_WIDTH, &[width])?;
+        main.long(tag::IMAGE_LENGTH, &[height])?;
+        main.short(tag::BITS_PER_SAMPLE, &[8; 3]);
+        main.short(tag::COMPRESSION, &[7]);
+        // YCbCr, each of the three at full size.
+        main.short(tag::PHOTOMETRIC, &[6]);
+        main.short(0x0212, &[1, 1]);
+        main.short(tag::SAMPLES_PER_PIXEL, &[3]);
+        main.long(ROWS_PER_STRIP, &[height])?;
+        main.short(dng::PLANAR_CONFIGURATION, &[1]);
+        main.data(tag::STRIP_OFFSETS, tag::STRIP_BYTE_COUNTS, vec![&small])?;
+        main.long(PREVIEW_COLOR_SPACE, &[SRGB])?;
+        main.short(tag::ORIENTATION, &[raw.orientation]);
+
+        let (make, model) = (raw.shot.make.as_deref(), raw.shot.model.as_deref());
+        let own = raw.profile.as_ref().and_then(|p| p.camera());
+        let name = match (own, make, model) {
+            (Some(own), ..) => own.to_owned(),
+            // Many models start with the maker's name already.
+            (_, Some(make), Some(model)) if !model.starts_with(make) => format!("{make} {model}"),
+            (.., model) => model.unwrap_or("Unknown").to_owned(),
+        };
+        main.text(dng::UNIQUE_CAMERA_MODEL, &name);
+        let mut version = colours(raw, &mut main)?;
+        let bytes = samples(raw);
+        let mut sensor = sensor(raw, &bytes, &mut version)?;
+        // The first version's place is with the samples.
+        if let Some(gains) = main.0.remove(&PROFILE_GAIN_TABLE_MAP) {
+            sensor.0.insert(PROFILE_GAIN_TABLE_MAP, gains);
+        }
+        // What the file may have in it, and what a reader must know.
+        for (tag, version) in [(dng::DNG_VERSION, 7), (dng::DNG_VERSION + 1, version)] {
+            main.set(tag, Value::Byte(vec![1, version, 0, 0]));
+        }
+        main.0
+            .insert(tag::SUB_IFDS, Held::Directories(vec![sensor]));
+        write::file(&[main])
+    }
+}
+
+/// The samples as the file has them.
+fn samples(raw: &Raw) -> Vec<u8> {
+    let count = raw.width * raw.height * raw.cpp;
+    match &raw.floats {
+        Some(floats) => floats[..count]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect(),
+        None => raw.data[..count]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect(),
+    }
+}
+
+/// The directory of the samples, `bytes`.
+fn sensor<'a>(raw: &Raw, bytes: &'a [u8], version: &mut u8) -> Result<Directory<'a>> {
+    let mut out = Directory::default();
+    let whole = |(x, y, w, h): crate::Rect| [x, y, w, h].map(|v| v as usize);
+    out.long(dng::NEW_SUBFILE_TYPE, &[0])?;
+    out.long(tag::IMAGE_WIDTH, &[raw.width])?;
+    out.long(tag::IMAGE_LENGTH, &[raw.height])?;
+    let bits = if raw.floats.is_some() { 32 } else { 16 };
+    out.short(tag::BITS_PER_SAMPLE, &vec![bits; raw.cpp]);
+    if raw.floats.is_some() {
+        out.short(dng::SAMPLE_FORMAT, &vec![3; raw.cpp]);
+    }
+    // shortcut: samples are not compressed; add a lossless JPEG encoder if size matters.
+    out.short(tag::COMPRESSION, &[1]);
+    out.short(tag::SAMPLES_PER_PIXEL, &[raw.cpp as u16]);
+    out.short(dng::PLANAR_CONFIGURATION, &[1]);
+    match raw.cfa {
+        Some(cfa) => {
+            let (cols, rows) = cfa.size();
+            out.short(tag::PHOTOMETRIC, &[tag::CFA as u16]);
+            out.short(tag::CFA_REPEAT_PATTERN_DIM, &[rows as u16, cols as u16]);
+            let pattern = (0..rows * cols).map(|i| cfa.at(i / cols, i % cols));
+            out.set(tag::CFA_PATTERN, Value::Byte(pattern.collect()));
+        }
+        None => out.short(tag::PHOTOMETRIC, &[LOSSY_JPEG as u16]),
+    }
+    let row = raw.width * raw.cpp * usize::from(bits / 8);
+    let rows = ((1 << 20) / row).clamp(1, raw.height);
+    out.long(ROWS_PER_STRIP, &[rows])?;
+    let strips = bytes.chunks(rows * row).collect();
+    out.data(tag::STRIP_OFFSETS, tag::STRIP_BYTE_COUNTS, strips)?;
+
+    let [left, top, width, height] = whole(raw.active_area);
+    out.long(dng::ACTIVE_AREA, &[top, left, top + height, left + width])?;
+    let [x, y, w, h] = whole(raw.crop);
+    out.long(tag::DEFAULT_CROP_ORIGIN, &[x, y])?;
+    out.long(tag::DEFAULT_CROP_SIZE, &[w, h])?;
+    let (rows, cols) = raw.black.repeat;
+    out.short(dng::BLACK_LEVEL_REPEAT_DIM, &[rows as u16, cols as u16]);
+    out.set(
+        tag::BLACK_LEVEL,
+        unsigned(&raw.black.levels[..rows * cols * raw.cpp])?,
+    );
+    for (tag, deltas) in [
+        (dng::BLACK_LEVEL_DELTA_V, &raw.black.rows),
+        (dng::BLACK_LEVEL_DELTA_H, &raw.black.cols),
+    ] {
+        if !deltas.is_empty() {
+            out.set(tag, signed(deltas));
+        }
+    }
+    let white = raw.white[..raw.cpp].iter().map(|v| v.round() as usize);
+    out.long(tag::WHITE_LEVEL, &white.collect::<Vec<_>>())?;
+    if let Some(noise) = raw.noise {
+        let all = noise.iter().flatten().map(|&v| f64::from(v)).collect();
+        out.set(dng::NOISE_PROFILE, Value::Double(all));
+    }
+    if raw.warp.is_some() {
+        let (list, least) = dng::opcodes::list3(raw.warp.as_ref(), &raw.late);
+        *version = least.max(*version);
+        out.set(OPCODE_LISTS[2], Value::Undefined(list));
+    }
+    Ok(out)
+}
+
+/// What the colours are; the second part of the least DNG version that a reader must know.
+fn colours(raw: &Raw, out: &mut Directory) -> Result<u8> {
+    let offset = raw.profile.as_ref().map_or(0.0, |p| p.exposure_offset);
+    out.set(dng::BASELINE_EXPOSURE, signed(&[raw.exposure - offset]));
+    if raw.cpp == 1 && raw.cfa.is_none() {
+        return Ok(4);
+    }
+    out.set(AS_SHOT_NEUTRAL, unsigned(&raw.neutral)?);
+    let version = match &raw.profile {
+        Some(profile) => profile.write(out)?,
+        None => {
+            // Without a matrix the samples are of sRGB's primaries.
+            let matrix = raw
+                .xyz_to_cam
+                .or_else(|| color::xyz_to_cam_for(&color::IDENTITY));
+            out.set(
+                COLOR_MATRIX[0],
+                signed(matrix.unwrap_or(color::IDENTITY).as_flattened()),
+            );
+            out.short(dng::colour::CALIBRATION_ILLUMINANT[0], &[21]);
+            // The matrix is for balanced samples, as cameras' are developed. A DNG's would be
+            // adapted to the shot's light besides, unless this says what they come to.
+            let light = color::mul(&color::adapt(color::D65, color::D50), &color::XYZ_FROM_SRGB);
+            let forward = color::mul(&light, &color::srgb_from_camera(raw.xyz_to_cam.as_ref()));
+            let forward = signed(forward.as_flattened());
+            out.set(dng::colour::FORWARD_MATRIX[0], forward);
+            dng::colour::write_map(out, raw.hue_sat_map.as_ref(), false);
+            4
+        }
+    };
+    dng::colour::write_map(out, raw.look_table.as_ref(), true);
+    // A file that says no curve is read with a stand-in for Adobe's; so that is not written, and
+    // other programs use the one they have.
+    let curve = raw.tone_curve.as_deref();
+    if curve != dng::unsaid_curve(raw.cfa.is_some(), raw.look_table.is_some()) {
+        let curve = curve.unwrap_or(&[[0.0, 0.0], [1.0, 1.0]]);
+        let curve = Value::Float(curve.as_flattened().to_vec());
+        out.set(dng::colour::PROFILE_TONE_CURVE, curve);
+    }
+    Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dng::colour::*;
+    use crate::dng::opcodes::{Radial, Warp};
+    use crate::dng::tests::{Field, cfa_dng};
+    use crate::raw::Black;
+    use crate::{Cfa, Source, decode};
+    use googletest::prelude::*;
+    use rstest::rstest;
+
+    fn matrix_of(tag: u16, diagonal: [u32; 3]) -> Field {
+        let one = |i: usize| [if i % 4 == 0 { diagonal[i / 4] } else { 30 }, 1000];
+        Field(tag, 10, (0..9).flat_map(one).collect())
+    }
+
+    /// The bits of floats.
+    fn floats(tag: u16, kind: u16, values: &[f32]) -> Field {
+        let bits = values.iter().flat_map(|v| match kind {
+            7 => v.to_le_bytes().map(u32::from).to_vec(),
+            _ => vec![v.to_bits()],
+        });
+        Field(tag, kind, bits.collect())
+    }
+
+    /// A 6 x 4 mosaic with a colour profile of two lights, one of its own chromaticity.
+    fn mosaic() -> Raw {
+        let map = [
+            [0.0, 1.0, 1.0],
+            [6.0, 1.5, 0.5],
+            [0.0, 1.0, 1.0],
+            [-6.0, 0.5, 1.5],
+        ];
+        let mut gains = Field(52525, 7, Vec::new());
+        for part in [
+            [1u32, 2].map(u32::to_le_bytes).concat(),
+            [1.0f64, 1.0, 0.0, 0.0].map(f64::to_le_bytes).concat(),
+            2u32.to_le_bytes().to_vec(),
+            [0.3f32, 0.3, 0.3, 0.1, 0.0, 1.0, 2.0, 1.5, 1.0]
+                .map(f32::to_le_bytes)
+                .concat(),
+        ] {
+            gains.2.extend(part.into_iter().map(u32::from));
+        }
+        let mut light = vec![0, 0];
+        for v in [40u32, 100, 38, 100] {
+            light.extend(v.to_le_bytes().map(u32::from));
+        }
+        let extra = vec![
+            matrix_of(COLOR_MATRIX[0], [900, 1000, 800]),
+            matrix_of(COLOR_MATRIX[1], [700, 1000, 900]),
+            matrix_of(CAMERA_CALIBRATION[0], [1010, 1000, 990]),
+            matrix_of(FORWARD_MATRIX[1], [600, 900, 700]),
+            Field(CALIBRATION_ILLUMINANT[0], 3, vec![17]),
+            Field(CALIBRATION_ILLUMINANT[1], 3, vec![255]),
+            Field(ILLUMINANT_DATA[1], 7, light),
+            Field(AS_SHOT_NEUTRAL, 5, vec![1, 2, 1, 1, 2, 3]),
+            Field(ANALOG_BALANCE, 5, vec![11, 10, 1, 1, 9, 10]),
+            Field(PROFILE_HUE_SAT_MAP_DIMS, 4, vec![2, 2, 1]),
+            floats(PROFILE_HUE_SAT_MAP_DATA[0], 11, map.as_flattened()),
+            floats(PROFILE_HUE_SAT_MAP_DATA[1], 11, map.as_flattened()),
+            Field(PROFILE_LOOK_TABLE_DIMS, 4, vec![2, 2, 1]),
+            floats(PROFILE_LOOK_TABLE_DATA, 11, map.as_flattened()),
+            floats(PROFILE_TONE_CURVE, 11, &[0.0, 0.0, 0.2, 0.4, 1.0, 1.0]),
+            Field(dng::BASELINE_EXPOSURE, 10, vec![1, 4]),
+            Field(dng::BASELINE_EXPOSURE_OFFSET, 10, vec![1, 8]),
+            Field(PROFILE_NAME, 2, b"Mine\0".map(u32::from).to_vec()),
+            Field(
+                dng::UNIQUE_CAMERA_MODEL,
+                2,
+                b"Acme One\0".map(u32::from).to_vec(),
+            ),
+            gains,
+        ];
+        let mut raw = decode(&cfa_dng(16, true, extra).0).unwrap();
+        let profile = raw.profile.as_ref().unwrap();
+        assert!(profile.illuminants() == 2 && profile.gain_table_map().is_some());
+        raw.active_area = (1, 1, 5, 3);
+        raw.crop = (1, 0, 3, 3);
+        raw.cfa = Cfa::new(3, 1, &[2, 1, 0]);
+        raw.black = Black {
+            repeat: (2, 1),
+            levels: vec![64.0, 65.25],
+            rows: vec![0.5, -0.5, 0.0],
+            cols: vec![1.0, 0.0, -2.0, 0.0, 0.25],
+        };
+        raw.white = [50000.0; 3];
+        raw.noise = Some([[1e-4, 1e-7], [2e-4, 2e-7], [3e-4, 3e-7]]);
+        raw.orientation = 6;
+        raw
+    }
+
+    fn warp(radial: Radial) -> Warp {
+        let tangential = match radial {
+            Radial::Fisheye => 0.0,
+            _ => 1e-3,
+        };
+        let even = [1.0, 0.01, -0.002, 0.0, tangential, -tangential];
+        let four = match radial {
+            Radial::Powers { .. } => [0.0; 4],
+            _ => [1.0, 0.01, -0.002, 0.0],
+        };
+        let mut planes = vec![even; 3];
+        planes
+            .iter_mut()
+            .for_each(|p| p[..4].copy_from_slice(&four));
+        Warp {
+            planes,
+            centre: [0.5, 0.49],
+            radial,
+        }
+    }
+
+    /// All that decides the picture is the same, and so is the picture.
+    fn reopens(raw: &Raw) -> Raw {
+        let again = decode(&Dng::new().encode(raw).unwrap()).unwrap();
+        assert!(raw.data == again.data || raw.floats.is_some());
+        assert_eq!(raw.floats, again.floats);
+        assert_eq!((raw.white, raw.neutral), (again.white, again.neutral));
+        assert_eq!(raw.black.rows, again.black.rows);
+        assert_eq!(raw.black.cols, again.black.cols);
+        assert_eq!(raw.noise, again.noise);
+        assert_eq!(raw.profile, again.profile);
+        assert_eq!((&raw.warp, &raw.late), (&again.warp, &again.late));
+        assert_eq!(raw.look_table, again.look_table);
+        assert_eq!(
+            (raw.exposure, raw.orientation),
+            (again.exposure, again.orientation)
+        );
+        assert_eq!(raw.source, again.source);
+        assert_eq!(raw.develop().unwrap(), again.develop().unwrap());
+        again
+    }
+
+    /// The most two pictures differ by.
+    fn off(old: &Raw, new: &Raw) -> u8 {
+        let (old, new) = (old.develop().unwrap(), new.develop().unwrap());
+        let all = old
+            .pixels
+            .iter()
+            .zip(&new.pixels)
+            .map(|(a, b)| a.abs_diff(*b));
+        all.max().unwrap()
+    }
+
+    #[test]
+    fn a_mosaic_reopens_with_all_that_makes_its_picture() {
+        let mut raw = mosaic();
+        reopens(&raw);
+        let mut powers = [0.0; 15];
+        (powers[0], powers[3]) = (1.0, 0.02);
+        for radial in [
+            Radial::Even,
+            Radial::Fisheye,
+            Radial::Powers {
+                terms: vec![powers; 3],
+                ranges: vec![[0.0, 1.0]; 3],
+                reciprocal: true,
+            },
+        ] {
+            raw.warp = Some(warp(radial));
+            reopens(&raw);
+        }
+    }
+
+    #[test]
+    fn floats_reopen_bit_for_bit() {
+        let mut raw = mosaic();
+        let scale = |v: &u16| f32::from(*v) * 1.37 - 20.5;
+        raw.floats = Some(raw.data.iter().map(scale).collect());
+        raw.data = Vec::new();
+        let whole = raw.floats.iter().flatten().map(|v| v.round() as u16);
+        raw.data = whole.collect();
+        reopens(&raw);
+    }
+
+    #[googletest::test]
+    fn one_matrix_or_none_does_for_other_cameras() {
+        let mut raw = mosaic();
+        raw.xyz_to_cam = Some([[0.9, 0.0, 0.1], [0.0, 1.0, 0.0], [0.05, 0.0, 0.8]]);
+        raw.profile = None;
+        let again = decode(&Dng::new().encode(&raw).unwrap()).unwrap();
+        expect_eq!(again.hue_sat_map, raw.hue_sat_map);
+        expect_that!(off(&raw, &again), le(1));
+
+        // Linear sRGB, as a rendered DNG has.
+        (raw.cpp, raw.cfa, raw.source) = (3, None, Source::LinearRaw);
+        raw.data = raw.data.iter().flat_map(|&v| [v, v / 2, v / 3]).collect();
+        raw.black = Black::default();
+        (raw.xyz_to_cam, raw.hue_sat_map) = (None, None);
+        (raw.look_table, raw.tone_curve) = (None, None);
+        let again = decode(&Dng::new().encode(&raw).unwrap()).unwrap();
+        expect_eq!(again.data, raw.data);
+        expect_that!(off(&raw, &again), le(1));
+
+        let mut mono = mosaic();
+        (mono.cfa, mono.source, mono.profile) = (None, Source::Monochrome, None);
+        (mono.neutral, mono.xyz_to_cam, mono.hue_sat_map) = ([1.0; 3], None, None);
+        (mono.look_table, mono.tone_curve) = (None, None);
+        reopens(&mono);
+    }
+
+    /// Settings for the raw file stay with it; the preview is not the file's main image.
+    #[googletest::test]
+    fn it_says_whose_photo_it_is() {
+        let raw = mosaic();
+        let mut about = Metadata::default();
+        about.shot.make = Some("Acme".into());
+        about.shot.iso = Some(200);
+        let mut xmp = crate::metadata::Xmp::default();
+        xmp.set_recipe(&Default::default());
+        about.xmp = Some(xmp);
+        let file = Dng::new().metadata(&about).encode(&raw).unwrap();
+        let said = crate::metadata::read(&file).unwrap();
+        expect_eq!(said.shot.iso, Some(200));
+        expect_true!(said.xmp.unwrap().recipe().unwrap().is_some());
+        // No curve was said, so none is.
+        let mut raw = raw;
+        let has_curve = |raw: &Raw| {
+            let file = Dng::new().encode(raw).unwrap();
+            let tiff = crate::tiff::Tiff::new(&file).unwrap();
+            let ifd0 = tiff.ifd(tiff.u32_at(4).unwrap() as usize).unwrap();
+            tiff.get(&ifd0, PROFILE_TONE_CURVE).unwrap().is_some()
+        };
+        expect_true!(has_curve(&raw));
+        raw.tone_curve = Some(crate::develop::DNG_TONE_CURVE.to_vec());
+        expect_false!(has_curve(&raw));
+        let told = crate::inspect(&file).unwrap();
+        expect_eq!((told.size, told.orientation), (Some((6, 4)), 6));
+        expect_eq!(told.previews.len(), 1);
+    }
+
+    #[rstest]
+    #[case::finished(|r: &mut Raw| r.source = Source::Rendered)]
+    #[case::damaged(|r: &mut Raw| r.partial = true)]
+    #[case::below_zero(|r: &mut Raw| r.black.levels[0] = -5.0)]
+    #[case::too_few_samples(|r: &mut Raw| r.data.truncate(5))]
+    fn what_a_dng_would_not_hold_is_refused(#[case] change: fn(&mut Raw)) {
+        let mut raw = mosaic();
+        change(&mut raw);
+        assert!(Dng::new().encode(&raw).is_err());
+    }
+}

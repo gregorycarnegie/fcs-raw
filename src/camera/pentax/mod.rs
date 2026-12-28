@@ -115,6 +115,7 @@ pub(crate) fn note<'a>(tiff: &Tiff<'a>, ifd0: &Ifd) -> Option<(Tiff<'a>, Ifd)> {
         bytes,
         little: order == b"II",
         first_ifd,
+        shift: 0,
     };
     let ifd = inner.ifd(first_ifd).ok()?;
     Some((inner, ifd))

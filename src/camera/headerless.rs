@@ -134,6 +134,11 @@ fn broadcom(bytes: &[u8], max_pixels: usize) -> Option<Found<'_, [u8; 4]>> {
     fits.then_some((body, (w, h, stride, bits, Packing::Mipi), hint))
 }
 
+/// The size of the samples after a Raspberry Pi's JPEG, if there are any.
+pub(crate) fn broadcom_size(bytes: &[u8]) -> Option<(usize, usize)> {
+    broadcom(bytes, crate::MAX_PIXELS).map(|(_, (w, h, ..), _)| (w, h))
+}
+
 /// Kodak's compacts (C603) put a small header before 8-bit samples: "KodakCommonInfo", then
 /// at byte 84 its length (u32), the width and height (u16) and the filter as letters.
 fn kodak_header(bytes: &[u8], max_pixels: usize) -> Option<Found<'_, Cfa>> {

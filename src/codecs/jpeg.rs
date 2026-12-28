@@ -18,7 +18,7 @@ use crate::{Error, Result};
 /// interleaved components. Any precision from 2 to 16 bits; sampling must be 1x1 and the
 /// whole image one interleaved scan, as DNG requires. Errors unless the number of samples
 /// it holds is in `expected`. `dng_1_0` is for files of DNGVersion 1.0, whose encoders
-/// followed the 32768 difference with 16 bits T.81 does not have (DNG 1.1 dropped them).
+/// wrote differences of 16 bits like all others, where T.81 leaves those bits out.
 pub(crate) fn decode_lossless(
     data: &[u8],
     expected: RangeInclusive<usize>,
@@ -693,7 +693,7 @@ pub(crate) mod tests {
     }
 
     /// [`encode`], restarting every `rows` rows (never when 0), as T.81 H.1.2.1 has it, and
-    /// with `dng_1_0` writing 16 zero bits after each 32768 difference as DNG 1.0 encoders did.
+    /// with `dng_1_0` writing differences whole, as a camera that says DNG 1.0 does.
     pub(crate) fn encode_restarting(
         samples: &[u16],
         width: usize,
@@ -847,19 +847,19 @@ pub(crate) mod tests {
             }
         }
 
-        /// A difference, taken modulo 2^16 into (-32768, 32768], as its 5-bit category and
-        /// extra bits (16 zero bits after 32768 with `dng_1_0`).
+        /// A difference as its 5-bit category and extra bits: taken modulo 2^16 into
+        /// (-32768, 32768], whose bits are left out, or as it is with `dng_1_0`.
         fn difference(&mut self, diff: i32, dng_1_0: bool) {
-            let mut diff = diff.rem_euclid(65536);
-            if diff > 32768 {
-                diff -= 65536;
+            let mut diff = diff;
+            if !dng_1_0 {
+                diff = diff.rem_euclid(65536);
+                if diff > 32768 {
+                    diff -= 65536;
+                }
             }
             let category = 32 - diff.unsigned_abs().leading_zeros();
             self.put(category, 5);
-            if category == 16 && dng_1_0 {
-                self.put(0, 16);
-            }
-            if (1..16).contains(&category) {
+            if (1..16).contains(&category) || (category == 16 && dng_1_0) {
                 let extra = if diff > 0 {
                     diff
                 } else {
@@ -1066,14 +1066,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn dng_1_0_streams_carry_16_bits_after_the_32768_difference() {
-        // 0 after the 16-bit initial prediction 32768, and 32768 after 0: two such differences.
-        let samples = [0, 32768, 0, 5, 32773, 5].repeat(2);
-        let old = encode_restarting(&samples, 2, 3, 16, 1, 0, true);
-        assert_that!(decode_lossless(&old, 12..=12, true), ok(eq(&samples)));
-        assert_that!(decode_lossless(&old, 12..=12, false), not(ok(eq(&samples))));
-        let new = encode(&samples, 2, 3, 16, 1);
-        assert_that!(decode_lossless(&new, 12..=12, false), ok(eq(&samples)));
+    fn dng_1_0_streams_carry_differences_of_16_bits() {
+        // 0 after the 16-bit initial prediction 32768, and 32768 after 0; then larger ones.
+        for some in [[0, 32768, 0, 5, 32773, 5], [65535, 0, 40000, 1, 65535, 2]] {
+            // Once in order, and once long enough to be read in pieces.
+            for times in [2, 40_000] {
+                let samples = some.repeat(times);
+                let (width, n) = (samples.len() / 6, samples.len());
+                let old = encode_restarting(&samples, width, 3, 16, 1, 0, true);
+                assert!(decode_lossless(&old, n..=n, true) == Ok(samples.clone()));
+                assert!(decode_lossless(&old, n..=n, false) != Ok(samples.clone()));
+                let new = encode(&samples, width, 3, 16, 1);
+                assert!(decode_lossless(&new, n..=n, false) == Ok(samples));
+            }
+        }
     }
 
     #[test]

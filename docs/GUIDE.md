@@ -1,0 +1,111 @@
+# Building an application on fcs-raw
+
+What a photo program needs, in the order it needs it, and what the crate promises. Every example
+named here is a program in [`examples/`](../examples), and all are run by
+[`tests/end_to_end.rs`](../tests/end_to_end.rs), which CI runs on Windows, Linux and macOS.
+
+| To | Call | Example |
+|---|---|---|
+| List a folder without decoding it | `inspect_from`, `Preview::picture_from` | [`folder.rs`](../examples/folder.rs) |
+| Choose the picture to show first | `Inspection::previews`, largest first | [`folder.rs`](../examples/folder.rs) |
+| Edit a photo | `decode`, `edit::Editor`, `edit::DevelopParams` | [`edit.rs`](../examples/edit.rs) |
+| Keep settings, rating and keywords beside the photo | `metadata::Sidecar` | [`edit.rs`](../examples/edit.rs) |
+| Export a folder, and stop half-way | `export::Export`, `edit::Control::cancel` | [`batch.rs`](../examples/batch.rs) |
+| Save a DNG | `export::Dng` | [`edit.rs`](../examples/edit.rs) |
+
+```text
+cargo run --release --example folder -- <folder> [<folder for the pictures>]
+cargo run --release --example edit   -- <photo> <out: .jpg .png .tif .jxl .dng> [<stops>]
+cargo run --release --example batch  -- <folder> <out folder> [<longest side>]
+```
+
+More on [editing](EDITING.md), [metadata](METADATA.md), [export](EXPORT.md) and
+[colour](COLOR.md).
+
+## Limits
+
+A file is untrusted. What it claims is held to these, and beyond them it is refused or, where that is
+harmless, the rest is not read.
+
+| What | At most | Over it |
+|---|---|---|
+| Pixels of an image | `MAX_PIXELS`, 600 million; `decode_within` takes your own | `TooLarge` |
+| A file read by `inspect_from` or `metadata::read_from` | `MAX_FILE`, 4 GiB | `TooLarge` |
+| A sidecar, or XMP in a file | 64 MiB, nested 64 deep, 1,048,576 elements and attributes | `TooLarge` |
+| XML with a document type, so with entities of its own | None is read | `Unsupported` |
+| Directories of a TIFF; entries of one | 256; 1024 | Further directories, or that one, are not read |
+| Metadata tags; their values together | 65,536; 64 MiB | The rest is not read |
+| Shapes of a mask; points of its strokes | 256; 65,536 | `Inconsistent` |
+| A JPEG's side | 65,535 pixels | `Unsupported` |
+| A TIFF or DNG written | 4 GiB | `TooLarge` |
+
+A directory that leads back to itself is read once. Memory: decoding needs about the file and twice
+its pixels in bytes, and an `Editor` what [EDITING.md](EDITING.md#memory-progress-and-stopping) says.
+
+## Errors
+
+Every fallible call returns `fcs_raw::Error`. Its message is for people; match on its kind.
+
+| Kind | What happened | What a program can do |
+|---|---|---|
+| `Unrecognized` | Not a photo | Skip the file |
+| `Unsupported` | Known, but not read, or not possible to write | Say so; `inspect` may still find a preview |
+| `TooLarge` | Over a limit | Ask, then `decode_within` more |
+| `Damaged` | Cut short or corrupt | Show a preview, if `inspect` finds one |
+| `Inconsistent` | Settings, or a changed `Raw`, that make no sense | Fix the caller |
+| `Cancelled` | It was asked to stop | Nothing |
+| `Io` | The system refused to read or write | Tell the user |
+| `Changed` | Another program saved the sidecar since it was opened | Open it again, make the change again |
+
+A damaged file of which part can be read is not an error: `Raw::partial` is set, and the missing part
+is black. Show that before saving anything made from it; a DNG of one is refused.
+
+The enum may gain kinds, so a `match` on it needs a `_` arm. No input should make the crate panic; one
+that does is a bug to report.
+
+## Stopping and progress
+
+Rendering takes a `Control`. `cancel` is a flag any thread can set. `ticket` is for a slider: take
+`Editor::ticket` for each change, and only the newest one's render is finished, the others return
+`Cancelled`. `progress` is called from the working threads, so it must be quick and `Sync`.
+
+Decoding, inspecting and encoding do not stop half-way. The longest decode of a file the tests have
+is a fraction of a second; check your flag between files, as `batch.rs` does.
+
+## Threads
+
+Everything parallel runs on rayon's current pool: the global one, or that of the `ThreadPool::install`
+it is called in. The crate starts no threads of its own, so a program that decodes many files on a pool
+does not end up with more threads than the pool has.
+
+- Every call blocks until it is done. Call from a worker, not from the thread that draws.
+- One photo already uses all threads. Work on files one after the other, unless they are many and
+  small.
+- `Editor`, `Raw`, `Metadata` and the others are `Send` and `Sync`. An `Editor` renders for several
+  threads at once and shares its cache between them.
+
+## What stays the same
+
+The crate follows [Semantic Versioning](https://semver.org). Before 1.0, a release that breaks the API
+raises the second number. Types that are likely to grow are `#[non_exhaustive]`.
+
+| What | Promise |
+|---|---|
+| Samples of a `Raw` | Exact: they change only to fix a wrong decode, which the changelog says |
+| A saved recipe | Opens in every later release, and keeps its look |
+| `Raw::develop`'s picture | May improve between releases; the changelog says when it does |
+| Sidecars and changed copies | What this crate does not know in them is kept |
+| Oldest Rust | In `Cargo.toml`; raising it raises the second number |
+
+## Recipes over time
+
+`DevelopParams::to_json` writes the version of its settings, `PARAMS_VERSION`. `from_json`:
+
+- brings settings of an earlier version up to date, one version at a time;
+- refuses those of a later version (`Unsupported`) and names it does not know (`Damaged`), rather than
+  show a picture without them. Leave such a recipe as it is: do not write over it;
+- reads settings that name no version as the current one's, for presets written by hand.
+
+`with_preset` puts part of a recipe over another. For contributors: a new setting whose default changes
+nothing needs no new version. Renaming one, or changing what a value looks like, raises
+`PARAMS_VERSION` and adds a step to `MIGRATIONS` in [`params.rs`](../src/edit/params.rs).

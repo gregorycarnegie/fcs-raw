@@ -45,13 +45,14 @@ fn le32(b: &[u8], at: usize) -> Option<u32> {
 }
 
 /// The directory: tag, then the value (a size and offset for data over four bytes).
-struct Directory<'a> {
+pub(crate) struct Directory<'a> {
     bytes: &'a [u8],
+    /// Tag, size and offset, or the value itself in the offset's place.
     entries: Vec<(u32, u32, u32)>,
 }
 
 impl<'a> Directory<'a> {
-    fn read(bytes: &'a [u8]) -> Option<Self> {
+    pub fn read(bytes: &'a [u8]) -> Option<Self> {
         let at = BASE.checked_add(le32(bytes, BASE + 8)? as usize)?;
         let n = le32(bytes, at)?.min(4096) as usize;
         let entries = (0..n)
@@ -63,15 +64,31 @@ impl<'a> Directory<'a> {
         Some(Directory { bytes, entries })
     }
 
-    fn value(&self, tag: u32) -> Option<u32> {
+    pub fn value(&self, tag: u32) -> Option<u32> {
         self.entries.iter().find(|e| e.0 == tag).map(|e| e.2)
     }
 
     /// A tag's data, which starts its offset past the block.
-    fn data(&self, tag: u32) -> Option<&'a [u8]> {
+    pub fn data(&self, tag: u32) -> Option<&'a [u8]> {
         let &(_, size, at) = self.entries.iter().find(|e| e.0 == tag)?;
         let at = BASE.checked_add(at as usize)?;
         self.bytes.get(at..at.checked_add(size as usize)?)
+    }
+}
+
+impl<'a> Directory<'a> {
+    /// Every tag and its data, which one of up to four bytes has in its entry.
+    pub fn records(&self) -> impl Iterator<Item = (u32, &'a [u8])> {
+        let first = le32(self.bytes, BASE + 8).map_or(0, |at| BASE + at as usize + 8);
+        self.entries
+            .iter()
+            .enumerate()
+            .map(move |(i, &(tag, size, _))| {
+                let field = first + 16 * i + 12;
+                let held = self.bytes.get(field..field + size.min(4) as usize);
+                let data = if size <= 4 { held } else { self.data(tag) };
+                (tag, data.unwrap_or_default())
+            })
     }
 }
 
@@ -80,6 +97,36 @@ fn as_shot(dir: &Directory) -> Option<[f32; 3]> {
     let (gains, _) = dir.data(BALANCE)?.as_chunks::<4>();
     let [r, g, b] = gains.first_chunk()?.map(f32::from_le_bytes);
     balance::neutral([r, g, b].map(f64::from))
+}
+
+/// The EXIF orientation for Phase One's flip, which counts quarter turns.
+fn turned(dir: &Directory) -> u32 {
+    match dir.value(FLIP) {
+        Some(1) => 6,
+        Some(2) => 3,
+        Some(3) => 8,
+        _ => 1,
+    }
+}
+
+pub(crate) fn orientation(bytes: &[u8]) -> Option<u32> {
+    Directory::read(bytes).map(|dir| turned(&dir))
+}
+
+/// Where the directory is, as far as it can be told from what is read: its header, then its
+/// entries, then the data of those that place some.
+pub(crate) fn header_parts(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let Some(at) = le32(bytes, BASE + 8).and_then(|at| BASE.checked_add(at as usize)) else {
+        return Vec::new();
+    };
+    let mut out = vec![(at, 8 + 16 * 4096)];
+    if let Some(dir) = Directory::read(bytes) {
+        out.extend(dir.entries.iter().filter_map(|&(tag, size, value)| {
+            let placed = size > 4 && !matches!(tag, DATA | ROWS);
+            placed.then_some((BASE.checked_add(value as usize)?, size as usize))
+        }));
+    }
+    out
 }
 
 /// The lens's name.
@@ -169,13 +216,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         black,
         white: Some(65535.0),
     };
-    // Phase One's flip counts quarter turns; EXIF names them.
-    let orientation = match dir.value(FLIP) {
-        Some(1) => 6,
-        Some(2) => 3,
-        Some(3) => 8,
-        _ => 1,
-    };
+    let orientation = turned(&dir);
     // The wrapping TIFF holds an RGB thumbnail to fit the colour to.
     let thumbnails = crate::tiff::Tiff::new(bytes)
         .and_then(|t| Some(camera::thumbnails(&t, &[t.ifd(t.first_ifd).ok()?])))

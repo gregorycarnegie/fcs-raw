@@ -32,6 +32,28 @@ pub fn default_crop(width: u32, height: u32, x: u32, y: u32, w: u32, h: u32) -> 
     }
 }
 
+// Not `max` and `min`, which Aeneas does not translate.
+fn larger(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+fn smaller(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+/// `crop`, which ends inside an image, held to the rectangle a TrimBounds opcode leaves of it,
+/// which is not empty; or that rectangle, where they share nothing.
+pub fn trimmed_crop(crop: Rect, top: u32, left: u32, bottom: u32, right: u32) -> Rect {
+    let (x, y, w, h) = crop;
+    let (x0, y0) = (larger(x, left), larger(y, top));
+    let (x1, y1) = (smaller(x + w, right), smaller(y + h, bottom));
+    if x0 < x1 && y0 < y1 {
+        (x0, y0, x1 - x0, y1 - y0)
+    } else {
+        (left, top, right - left, bottom - top)
+    }
+}
+
 /// The bytes of a row of `cols` samples of `bits` bits, rounded up to a whole byte as TIFF
 /// starts every row on one; `None` when the bit count overflows.
 // A plain match and arithmetic, not `?`, `map` or `div_ceil`: Aeneas translates these and

@@ -18,23 +18,39 @@ mod camera;
 mod codecs;
 mod develop;
 mod dng;
+pub mod edit;
+pub mod export;
 mod geometry;
+mod icc;
+mod inspect;
+mod jpeg_file;
+mod jpeg_segments;
+pub mod metadata;
+mod orient;
 mod raw;
 mod rendered;
 #[cfg(test)]
 mod seeds;
 mod shot;
 mod tiff;
+mod xml;
 
 #[cfg(fuzzing)]
 #[doc(hidden)]
 pub use bits::chains::ONE_PASS;
 pub use develop::color::HueSatMap;
 pub use develop::demosaic::Cfa;
-pub use develop::{ColorSpace, Rgb8, Rgb16};
-pub use dng::opcodes::Warp;
+pub use develop::{ColorSpace, Rgb8, Rgb16, RgbF32};
+pub use dng::colour::ColorProfile;
+pub use dng::gain_table::GainTableMap;
+pub use dng::opcodes::{Late, Radial, Warp};
 pub use geometry::Rect;
-pub use raw::{Black, MAX_PIXELS, Raw};
+pub use icc::{IccProfile, IccTransform, Intent};
+pub use inspect::{
+    Encoding, Format, Inspection, MAX_FILE, Preview, PreviewColor, Source, Warning, inspect,
+    inspect_from,
+};
+pub use raw::{Black, ColorSource, Corrected, MAX_PIXELS, Raw};
 pub use shot::Shot;
 
 use camera::canon::{cr3, crw};
@@ -53,47 +69,48 @@ pub fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     // Every decoder's `w.saturating_mul(h) > max_pixels` then refuses a product that saturates,
     // and a few samples or bytes per pixel still fit in a usize.
     let max_pixels = max_pixels.min(usize::MAX / 16);
-    let raw = if dng::is_dng(bytes) {
-        dng::decode_within(bytes, max_pixels)
-    } else if fuji::is_raf(bytes) {
-        fuji::decode_within(bytes, max_pixels)
-    } else if phaseone::is_iiq(bytes) {
-        phaseone::decode_within(bytes, max_pixels)
-    } else if arri::is_ari(bytes) {
-        arri::decode_within(bytes, max_pixels)
-    } else if minolta::is_mrw(bytes) {
-        minolta::decode_within(bytes, max_pixels)
-    } else if crw::is_crw(bytes) {
-        crw::decode_within(bytes, max_pixels)
-    } else if sigma::is_x3f(bytes) {
-        sigma::decode_within(bytes, max_pixels)
-    } else if cr3::is_cr3(bytes) {
-        cr3::decode_within(bytes, max_pixels)
-    } else if light::is_lri(bytes) {
-        light::decode_within(bytes, max_pixels)
-    } else if rendered::is_jpeg(bytes) {
-        // A Raspberry Pi JPEG carries its sensor's samples after the picture.
-        headerless::decode_within(bytes, max_pixels).or_else(|_| rendered::jpeg(bytes, max_pixels))
-    } else if rendered::is_cam(bytes) {
-        rendered::cam(bytes, max_pixels)
-    } else if bzip2::is_bzip2(bytes) {
-        // A RAW file someone compressed; one level only, so streams cannot nest.
-        let inner = bzip2::decompress(bytes, max_pixels.saturating_mul(4))?;
-        if bzip2::is_bzip2(&inner) {
-            return Err(Error::Unsupported(
-                "bzip2 stream holds another bzip2 stream".into(),
-            ));
-        }
-        return decode_within(&inner, max_pixels);
-    } else if tiff::Tiff::new(bytes).is_none() {
-        headerless::decode_within(bytes, max_pixels)
-    } else {
-        camera::decode_within(bytes, max_pixels)
-    }?;
+    if bzip2::is_bzip2(bytes) {
+        return decode_within(&unzipped(bytes, max_pixels.saturating_mul(4))?, max_pixels);
+    }
+    let format = Format::of(bytes);
+    let raw = decode_image(bytes, format, max_pixels)?;
     Ok(Raw {
         shot: Shot::of(bytes),
+        lens: metadata::lens(bytes, format),
         ..raw
     })
+}
+
+/// The image of a file of `format`, without what it says of the shot.
+fn decode_image(bytes: &[u8], format: Format, max_pixels: usize) -> Result<Raw> {
+    match format {
+        Format::Dng => dng::decode_within(bytes, max_pixels),
+        Format::Raf => fuji::decode_within(bytes, max_pixels),
+        Format::Iiq => phaseone::decode_within(bytes, max_pixels),
+        Format::Ari => arri::decode_within(bytes, max_pixels),
+        Format::Mrw => minolta::decode_within(bytes, max_pixels),
+        Format::Crw => crw::decode_within(bytes, max_pixels),
+        Format::X3f => sigma::decode_within(bytes, max_pixels),
+        Format::Cr3 => cr3::decode_within(bytes, max_pixels),
+        Format::Lri => light::decode_within(bytes, max_pixels),
+        // A Raspberry Pi JPEG carries its sensor's samples after the picture.
+        Format::Jpeg => headerless::decode_within(bytes, max_pixels)
+            .or_else(|_| rendered::jpeg(bytes, max_pixels)),
+        Format::Cam => rendered::cam(bytes, max_pixels),
+        Format::Tiff => camera::decode_within(bytes, max_pixels),
+        Format::Headerless => headerless::decode_within(bytes, max_pixels),
+    }
+}
+
+/// The RAW file someone compressed with bzip2; one level only, so streams cannot nest.
+fn unzipped(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let inner = bzip2::decompress(bytes, limit)?;
+    match bzip2::is_bzip2(&inner) {
+        true => Err(Error::Unsupported(
+            "bzip2 stream holds another bzip2 stream".into(),
+        )),
+        false => Ok(inner),
+    }
 }
 
 /// Why a file could not be decoded or developed, each with a message that says more.
@@ -109,8 +126,15 @@ pub enum Error {
     TooLarge(String),
     /// Cut short, corrupt, or against its own format: what a plain message becomes.
     Damaged(String),
-    /// A [`Raw`] whose fields disagree, given to [`Raw::develop`].
+    /// A [`Raw`] whose fields disagree, given to [`Raw::develop`], or settings no picture can be
+    /// made by.
     Inconsistent(String),
+    /// Given up because the caller asked for that: see [`edit::Control`].
+    Cancelled(String),
+    /// A file could not be read or written.
+    Io(String),
+    /// A file is not as it was when it was read: another program has changed it.
+    Changed(String),
 }
 
 impl Error {
@@ -131,7 +155,10 @@ impl std::fmt::Display for Error {
         | Self::Unsupported(message)
         | Self::TooLarge(message)
         | Self::Damaged(message)
-        | Self::Inconsistent(message)) = self;
+        | Self::Inconsistent(message)
+        | Self::Cancelled(message)
+        | Self::Io(message)
+        | Self::Changed(message)) = self;
         f.write_str(message)
     }
 }

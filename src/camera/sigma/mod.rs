@@ -44,7 +44,7 @@ use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::color::{self, Matrix};
 use crate::shot::date_after_1970;
 use crate::tiff::Tiff;
-use crate::{Error, Raw, Result, Shot};
+use crate::{Error, Raw, Result, Shot, Source};
 use lines::{Codes, Fault};
 use rayon::prelude::*;
 
@@ -117,6 +117,33 @@ fn sections(bytes: &[u8]) -> Result<Vec<&[u8]>> {
         .collect()
 }
 
+/// Where each section is, and whether it is one of metadata, to be read whole.
+pub(crate) fn section_places(bytes: &[u8]) -> Vec<(usize, usize, bool)> {
+    let at = le32(bytes, bytes.len().saturating_sub(4)).unwrap_or(0) as usize;
+    let Some(n) = le32(bytes, at.saturating_add(8)) else {
+        return Vec::new();
+    };
+    let entry = |i: usize| {
+        let e = at + 12 + 12 * i;
+        let kind = bytes.get(e + 8..e + 12)?;
+        let metadata = matches!(kind, b"PROP" | b"CAMF");
+        Some((
+            le32(bytes, e)? as usize,
+            le32(bytes, e + 4)? as usize,
+            metadata,
+        ))
+    };
+    (0..n.min(1024) as usize).map_while(entry).collect()
+}
+
+/// Its previews: the images that are whole JPEGs.
+pub(crate) fn jpegs(bytes: &[u8]) -> Vec<&[u8]> {
+    let sections = sections(bytes).unwrap_or_default();
+    let jpeg = |s: &&[u8]| s.starts_with(IMAGE) && image_type(s) == Some(JPEG_THUMB);
+    let images = sections.into_iter().filter(jpeg);
+    images.filter_map(|s| s.get(SECTION_HEADER..)).collect()
+}
+
 /// What the file says of the shot: its small JPEG's EXIF, or the property list of the SD9 and
 /// SD10, whose JPEGs have none.
 pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
@@ -140,27 +167,45 @@ pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
     })
 }
 
-/// A value of a property list: after its header, where each name and value starts in the
-/// text, counted in characters; then the text, in UTF-16, each ended by a zero.
+/// A value of a property list.
 fn property(list: &[u8], name: &str) -> Option<String> {
-    let count = le32(list, 8)? as usize;
-    let text = list.get(24usize.checked_add(count.checked_mul(8)?)?..)?;
-    let units: Vec<u16> = text
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&c| u16::from_le_bytes(c))
-        .collect();
+    let found = listed(list).into_iter().find(|p| p.0 == name);
+    found.map(|p| p.1)
+}
+
+/// The names and values of a property list, and where in it each value is: after its header,
+/// where each name and value starts in the text, counted in characters; then the text, in
+/// UTF-16, each ended by a zero.
+fn listed(list: &[u8]) -> Vec<(String, String, usize)> {
+    let count = le32(list, 8).unwrap_or(0) as usize;
+    let text = 24usize.saturating_add(count.saturating_mul(8));
     // Bounded, so that no file makes this slow: a list has some fifty short values.
     let word = |at: usize| {
-        let rest = units.get(le32(list, at)? as usize..)?;
-        let word = rest.iter().copied().take(64).take_while(|&c| c != 0);
-        Some(String::from_utf16_lossy(&word.collect::<Vec<_>>()))
+        let start = text.checked_add((le32(list, at)? as usize).checked_mul(2)?)?;
+        let (units, _) = list.get(start..)?.as_chunks::<2>();
+        let units = units.iter().map(|&c| u16::from_le_bytes(c));
+        let word: Vec<u16> = units.take(64).take_while(|&c| c != 0).collect();
+        Some((String::from_utf16_lossy(&word), start))
     };
     (0..count.min(1024))
-        .map(|i| 24 + 8 * i)
-        .find(|&at| word(at).is_some_and(|w| w == name))
-        .and_then(|at| word(at + 4))
+        .map_while(|i| {
+            let ((name, _), (value, at)) = (word(24 + 8 * i)?, word(28 + 8 * i)?);
+            Some((name, value, at))
+        })
+        .collect()
+}
+
+/// The file's properties, and where each one's value is.
+pub(crate) fn properties(bytes: &[u8]) -> Vec<(String, String, usize)> {
+    let places = section_places(bytes).into_iter();
+    let lists = places.filter_map(|(at, len, _)| {
+        let list = bytes.get(at..at.checked_add(len)?)?;
+        list.starts_with(b"SECp").then(|| (at, listed(list)))
+    });
+    lists
+        .flat_map(|(at, list)| list.into_iter().map(move |(n, v, i)| (n, v, at + i)))
+        .take(1024)
+        .collect()
 }
 
 /// An image section's type and format, as one word.
@@ -324,7 +369,8 @@ fn decode_true(
         if planes[1] != planes[0] {
             return Err("X3F Quattro lower layers differ in size".into());
         }
-        size_ok(w, h, max_pixels)?;
+        // The picture's own size first, which a refusal then names.
+        size_ok(w.saturating_mul(2), h.saturating_mul(2), max_pixels)?;
         size_ok(tw, th, max_pixels)?;
         let [a, b, top] = each_plane(&codes, &plane, &seeds, [(h, w, w), (h, w, w), (th, tw, tw)])?;
         let mut low = vec![0u16; w * h * 3];
@@ -941,6 +987,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         _ => 0.0,
     };
     Ok(Raw {
+        lens: None,
         width,
         height,
         cpp: 3,
@@ -959,10 +1006,17 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         look_table: None,
         tone_curve: Some(DEFAULT_TONE_CURVE.to_vec()),
         exposure,
+        floats: None,
         recover_highlights: false,
         warp: None,
+        late: Default::default(),
+        profile: None,
+        color_source: crate::raw::ColorSource::Matrix,
+        corrected: Default::default(),
+        noise: None,
         orientation: 1,
         partial: false,
+        source: Source::LinearRaw,
         shot: Shot::default(),
     })
 }

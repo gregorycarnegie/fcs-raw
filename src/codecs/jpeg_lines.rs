@@ -5,7 +5,7 @@
 #![allow(clippy::manual_range_contains, clippy::question_mark)]
 
 use crate::bits::huffman::{Bits, Huffman};
-use crate::bits::msb::extend;
+use crate::bits::msb::{extend, sixteen};
 use crate::codecs::tiles;
 #[allow(unused_imports)]
 use vstd::arithmetic::div_mod::*;
@@ -26,8 +26,8 @@ pub enum Fault {
     Category(u8),
 }
 
-/// One Huffman-coded difference, as T.81 Annex H codes it, or with DNG 1.0's 16 bits after
-/// the 32768 difference.
+/// One Huffman-coded difference, as T.81 Annex H codes it: of 16 bits there is one, 32768, and
+/// its bits are left out. DNG 1.0 has them, and some cameras then code differences past 32768.
 pub fn difference(table: &Huffman, bits: &mut Bits, dng_1_0: bool) -> (r: Result<i32, Fault>)
     requires
         table.wf(),
@@ -54,7 +54,7 @@ pub fn difference(table: &Huffman, bits: &mut Bits, dng_1_0: bool) -> (r: Result
     }
     if symbol == 16 {
         if dng_1_0 {
-            bits.take(16);
+            return Ok(sixteen(bits.take(16) as u16));
         }
         return Ok(32768);
     }
