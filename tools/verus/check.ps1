@@ -6,6 +6,7 @@ $verus = Join-Path $verusDir $(if ($os -eq 'win') { 'verus.exe' } else { 'verus'
 if (!(Test-Path $verus)) { throw 'Run tools/verus/setup.ps1 first' }
 
 function Update-SourceOnce([string] $source, [string] $before, [string] $after) {
+    $source = $source.Replace("`r`n", "`n")
     if (($source.Split(@($before), [StringSplitOptions]::None).Length - 1) -ne 1) {
         throw "Expected exactly one source anchor: $before"
     }
@@ -111,9 +112,10 @@ try {
         @('tiles', '% 65536) as u16;', '% 65535) as u16;', 'reconstruction that wraps at the wrong modulus'),
         @('tiff_reads', 'let b = if little { bytes[at + width - 1 - k] } else { bytes[at + k] };', 'let b = if little { bytes[at + k] } else { bytes[at + width - 1 - k] };', 'TIFF read in the wrong byte order'),
         @('tiff_reads', 'let at = start + i * width;', 'let at = start + i;', 'TIFF array read whose values overlap'),
-        @('jpeg_segments', 'if len < 2 || len > jpeg.len() - at - 2 {', 'if len < 2 {', 'JPEG segment that runs past the file'),
-        @('jpeg_segments', 'if len < 2 || len > jpeg.len() - at - 2 {', 'if len > jpeg.len() - at - 2 {', 'JPEG segment that ends before it starts'),
-        @('jpeg_segments', '            if len > jpeg.len() - at - 2 {', '            if false {', 'JPEG scan search that leaves the file'),
+        @('jpeg_segments', "if len < 2 || len > jpeg.len() - at - 2 {`n                return out;", "if len < 2 {`n                return out;", 'JPEG segment that runs past the file'),
+        @('jpeg_segments', "if len < 2 || len > jpeg.len() - at - 2 {`n                return out;", "if len > jpeg.len() - at - 2 {`n                return out;", 'JPEG segment that ends before it starts'),
+        @('jpeg_segments', "if len < 2 || len > jpeg.len() - at - 2 {`n                return None;", "if len < 2 {`n                return None;", 'JPEG scan search that leaves the file'),
+        @('jpeg_segments', 'return Some((out, at + 2));', 'return Some((out, at + 1));', 'JPEG picture that ends inside its last marker'),
         @('huffman', 'self.pos += 2;', 'self.pos += 1;', 'bit reader that keeps the stuffed zero byte'),
         @('huffman', '&= (1u64 << (k as u64)) - 1;', '&= 1u64 << (k as u64);', 'bit reader that keeps the wrong bits'),
         @('huffman', 'if code + count > limit {', 'if code + count > limit * 2 {', 'Huffman table whose codes overflow their lengths'),

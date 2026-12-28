@@ -59,6 +59,10 @@ impl IccProfile {
         let mut profile = ColorProfile::new_from_slice(bytes)
             .map_err(|e| Error::Damaged(format!("not an ICC profile: {e}")))?;
         let p = &mut profile;
+        let curves = [&p.red_trc, &p.green_trc, &p.blue_trc, &p.gray_trc];
+        if curves.into_iter().flatten().any(is_mostly_clipped) {
+            return Err("ICC profile's tone curve describes no device".into());
+        }
         let tables = [
             &mut p.lut_a_to_b_perceptual,
             &mut p.lut_a_to_b_colorimetric,
@@ -130,6 +134,46 @@ impl IccProfile {
         match self.profile.media_white_point.filter(|_| adapted) {
             Some(w) if w.x > 0.0 && w.y > 0.0 && w.z > 0.0 => [w.x as f32, w.y as f32, w.z as f32],
             _ => color::D50,
+        }
+    }
+}
+
+/// Whether a curve gives nothing, or the most there is, for much of what it is given. No device's
+/// does, and `moxcms` takes seconds to turn one round.
+fn is_mostly_clipped(curve: &ToneReprCurve) -> bool {
+    match curve {
+        ToneReprCurve::Lut(table) => {
+            let most = (table.len() / 4).min(2048);
+            let dark = table.iter().take_while(|v| **v == 0).count();
+            let full = table.iter().rev().take_while(|v| **v == u16::MAX).count();
+            // Short ones cost nothing.
+            table.len() > 1024 && dark.max(full) > most
+        }
+        ToneReprCurve::Parametric(p) => {
+            let p = |i: usize| p.get(i).copied();
+            let (g, a, b) = (
+                p(0).unwrap_or(1.0),
+                p(1).unwrap_or(1.0),
+                p(2).unwrap_or(0.0),
+            );
+            let at = |x: f32| {
+                // Below the break: nothing, a constant (three numbers and one) or a line.
+                let (from, below) = match (p(3), p(4)) {
+                    (None, _) => (-b / a, 0.0),
+                    (Some(c), None) => (-b / a, c),
+                    (Some(c), Some(d)) => (d, c * x + p(6).unwrap_or(0.0)),
+                };
+                let raised = match p(4) {
+                    None => p(3).unwrap_or(0.0),
+                    Some(_) => p(5).unwrap_or(0.0),
+                };
+                match x >= from {
+                    true => (a * x + b).powf(g) + raised,
+                    false => below,
+                }
+            };
+            let least = 0.5 / f32::from(u16::MAX);
+            !(at(0.25) > least && at(0.25) < 1.0 && at(0.75) > least && at(0.75) < 1.0)
         }
     }
 }
@@ -526,6 +570,47 @@ pub(crate) mod tests {
 
     /// A printer whose three channels are L*, a* and b* over what it can print, by tables of
     /// version 2's kind or version 4's, `n` steps to a side.
+    /// Curves that would keep `moxcms` busy for seconds are refused, and none a device has is.
+    #[rstest]
+    #[case::gamma(ToneReprCurve::Parametric(vec![2.6]), true)]
+    #[case::offset(ToneReprCurve::Parametric(vec![2.4, 0.9, 0.1]), true)]
+    #[case::raised(ToneReprCurve::Parametric(vec![2.4, 0.9, 0.05, 0.02]), true)]
+    #[case::srgb(ToneReprCurve::Parametric(vec![2.4, 0.948, 0.052, 0.077, 0.04]), true)]
+    #[case::whole(ToneReprCurve::Parametric(vec![2.4, 0.948, 0.052, 0.077, 0.04, 0.0, 0.0]), true)]
+    #[case::too_bright(ToneReprCurve::Parametric(vec![2.4, 0.948, 2.0, 0.077, 0.04]), false)]
+    #[case::lifted(ToneReprCurve::Parametric(vec![2.4, 0.9, 0.05, 1.0]), false)]
+    #[case::lifted_low(ToneReprCurve::Parametric(vec![2.4, 0.948, 0.052, 0.077, 0.5, 0.0, 1.0]), false)]
+    #[case::dark(ToneReprCurve::Parametric(vec![2.4, 1.0, -0.5]), false)]
+    #[case::no_number(ToneReprCurve::Parametric(vec![2.4, -0.9, 0.0]), false)]
+    #[case::none(ToneReprCurve::Lut(vec![]), true)]
+    #[case::steps(ToneReprCurve::Lut(vec![0, 0, 0, 65535]), true)]
+    #[case::table(table(32768, 480, 1), true)]
+    #[case::table_dark(table(32768, 2049, 1), false)]
+    #[case::table_full(table(32768, 1, 2049), false)]
+    #[case::short_table_dark(table(1100, 276, 1), false)]
+    #[case::short_table(table(1100, 275, 275), true)]
+    fn a_curve_that_clips_most_is_refused(#[case] curve: ToneReprCurve, #[case] taken: bool) {
+        assert_eq!(!is_mostly_clipped(&curve), taken);
+        let mut profile = space_profile(ColorSpace::Srgb);
+        profile.cicp = None;
+        profile.green_trc = Some(curve);
+        // One without curves to write cannot be made.
+        if let Ok(bytes) = profile.encode() {
+            assert_eq!(IccProfile::new(&bytes).is_ok(), taken);
+        }
+    }
+
+    /// `n` values, `dark` of them 0 and `full` as high as they go, a line between.
+    fn table(n: usize, dark: usize, full: usize) -> ToneReprCurve {
+        let rise = |i: usize| (i - dark) * 65533 / (n - full - dark) + 1;
+        let value = |i| match i {
+            i if i < dark => 0,
+            i if i >= n - full => u16::MAX,
+            i => rise(i) as u16,
+        };
+        ToneReprCurve::Lut((0..n).map(value).collect())
+    }
+
     fn printer(new: bool, n: usize) -> IccProfile {
         use moxcms::{LutDataType, LutMultidimensionalType, LutStore, LutType, Matrix3d, Vector3d};
         // Version 2 counts L*a*b* up to 0xFF00.

@@ -66,10 +66,17 @@ pub fn segments(jpeg: &[u8]) -> (out: Vec<Segment>)
     out
 }
 
-/// Where the picture ends, after its last scan: what follows is another file's.
-pub fn end(jpeg: &[u8]) -> (r: Option<usize>)
+/// The segments after the first scan's, and where the picture ends, after its last scan: what
+/// follows is another file's.
+pub fn after_scan(jpeg: &[u8]) -> (r: Option<(Vec<Segment>, usize)>)
     ensures
-        r matches Some(e) ==> 4 <= e <= jpeg.len() && jpeg[e - 2] == 0xFF && jpeg[e - 1] == 0xD9,
+        r matches Some((out, e)) ==> {
+            &&& 4 <= e <= jpeg.len() && jpeg[e - 2] == 0xFF && jpeg[e - 1] == 0xD9
+            &&& forall|i: int| 0 <= i < out.len() ==>
+                placed(#[trigger] out[i], jpeg@) && out[i].end + 2 <= e
+            &&& forall|i: int, j: int| 0 <= i < j < out.len() ==>
+                (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start
+        },
 {
     let all = segments(jpeg);
     if all.is_empty() {
@@ -79,10 +86,15 @@ pub fn end(jpeg: &[u8]) -> (r: Option<usize>)
     if scan.marker != 0xDA {
         return None;
     }
+    let mut out: Vec<Segment> = Vec::new();
     let mut at = scan.end;
     while jpeg.len() - at >= 2
         invariant
             6 <= at <= jpeg.len(),
+            forall|i: int| 0 <= i < out.len() ==>
+                placed(#[trigger] out[i], jpeg@) && out[i].end <= at,
+            forall|i: int, j: int| 0 <= i < j < out.len() ==>
+                (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start,
         decreases jpeg.len() - at,
     {
         if jpeg[at] != 0xFF {
@@ -91,7 +103,7 @@ pub fn end(jpeg: &[u8]) -> (r: Option<usize>)
         }
         let marker = jpeg[at + 1];
         if marker == 0xD9 {
-            return Some(at + 2);
+            return Some((out, at + 2));
         }
         if marker == 0xFF {
             at += 1; // a fill byte
@@ -102,10 +114,12 @@ pub fn end(jpeg: &[u8]) -> (r: Option<usize>)
                 return None;
             }
             let len = jpeg[at + 2] as usize * 256 + jpeg[at + 3] as usize;
-            if len > jpeg.len() - at - 2 {
+            if len < 2 || len > jpeg.len() - at - 2 {
                 return None;
             }
-            at += 2 + len;
+            let end = at + 2 + len;
+            out.push(Segment { marker, start: at + 4, end });
+            at = end;
         }
     }
     None

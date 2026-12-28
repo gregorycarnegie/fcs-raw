@@ -67,6 +67,8 @@ pub(super) const IDENTIFIERS: [u16; 11] = [
 /// where they are in a TIFF. With anything to redact, the maker note goes, as it is not known
 /// where in it a serial number or a place may be; so do a JPEG's comments, the pictures after it
 /// and XMP of namespaces this crate does not know; and the pictures inside a file lose theirs too.
+/// XMP that a JPEG has in several segments goes into one, or if it is too long for that, without
+/// what was in the further ones.
 ///
 /// An error is for what cannot be done safely. The other formats are refused: a
 /// [`Sidecar`](super::Sidecar) has room for the same.
@@ -78,8 +80,8 @@ pub fn updated(
     let format = Format::of(bytes);
     let out = match format {
         Format::Jpeg => jpeg(bytes, change, redact)?,
-        Format::Dng => tiff(bytes, change, redact, true)?,
-        Format::Tiff if is_picture(bytes) => tiff(bytes, change, redact, true)?,
+        Format::Dng => tiff(bytes, change, redact)?,
+        Format::Tiff if is_picture(bytes) => tiff(bytes, change, redact)?,
         _ => {
             return Err(unsafe_to(
                 "metadata cannot be changed in a file of this format",
@@ -145,9 +147,11 @@ fn verify(before: &[u8], after: &[u8]) -> Result<()> {
 /// The fields that a change altered, and what they are now.
 type Altered = Vec<(Field, Option<FieldValue>)>;
 
-/// The XMP that `change` makes of `old`, and which fields that altered.
+/// The XMP that `change` makes of `old` and `long`, what it went on in, and which fields that
+/// altered.
 fn changed(
     old: Option<&[u8]>,
+    long: &[Property],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
 ) -> Result<(Xmp, Altered)> {
@@ -156,6 +160,7 @@ fn changed(
         Err(e) if !redact.any() => return Err(e),
         old => old.ok().flatten().unwrap_or_default(),
     };
+    xmp.properties.extend_from_slice(long);
     let before = Editorial::from_xmp(&xmp);
     change(&mut xmp)?;
     let after = Editorial::from_xmp(&xmp);
@@ -481,13 +486,10 @@ impl Patch {
     }
 }
 
-/// A TIFF, or a JPEG's EXIF: `whole` if it is one of its own, whose first directory is to have
-/// the XMP.
 fn tiff(
     bytes: &[u8],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
-    whole: bool,
 ) -> Result<Vec<u8>> {
     let mut patch = Patch::new(bytes)?;
     let data = |patch: &Patch, tag: u16| -> Result<Option<Vec<u8>>> {
@@ -504,11 +506,11 @@ fn tiff(
             .ok_or_else(|| unsafe_to("a tag's values lie outside the file"))
     };
     let old = data(&patch, XMP_TAG)?.filter(|p| p.iter().any(|&b| b != 0 && b != b' '));
-    let (xmp, altered) = changed(old.as_deref(), change, redact)?;
+    let (xmp, altered) = changed(old.as_deref(), &[], change, redact)?;
     if redact.any() {
-        redact_tiff(&mut patch, redact)?;
+        redact_tiff(&mut patch, redact, true)?;
     }
-    if whole && (old.is_some() || !xmp.properties.is_empty()) {
+    if old.is_some() || !xmp.properties.is_empty() {
         let packet = xmp.to_packet()?;
         if old.as_deref() != Some(packet.as_bytes()) {
             patch.set(XMP_TAG, 1, packet.as_bytes())?;
@@ -601,7 +603,9 @@ fn sync(patch: &mut Patch, altered: &Altered) -> Result<()> {
     Ok(())
 }
 
-fn redact_tiff(patch: &mut Patch, redact: Redact) -> Result<()> {
+/// Takes out what `redact` names. With `main`, the first directory's own XMP, IPTC and Photoshop
+/// blocks stay, for [`tiff`] to write again without it.
+fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
     let tables = patch.tables()?;
     let first = patch.tiff()?.first_ifd;
     for (at, entries) in &tables {
@@ -610,7 +614,7 @@ fn redact_tiff(patch: &mut Patch, redact: Redact) -> Result<()> {
             return Err(unsafe_to("Photoshop's layers cannot be searched"));
         }
         let mut gone = vec![MAKER_NOTE, PRIVATE_DATA, PRIVATE_SAFETY];
-        if *at != first {
+        if !main || *at != first {
             gone.extend([XMP_TAG, IPTC_TAG, PHOTOSHOP_TAG]);
         }
         if redact.identifiers {
@@ -669,7 +673,9 @@ fn redact_tiff(patch: &mut Patch, redact: Redact) -> Result<()> {
 /// A JPEG inside another file without what `redact` names, and as long as it was.
 fn redact_inside(jpeg: &[u8], redact: Redact) -> Result<Vec<u8>> {
     let mut out = jpeg.to_vec();
-    for s in jpeg_file::segments(jpeg) {
+    let (later, end) =
+        jpeg_file::after_scan(jpeg).ok_or_else(|| unsafe_to("a picture inside has no end"))?;
+    for s in jpeg_file::segments(jpeg).into_iter().chain(later) {
         let body = &jpeg[s.start..s.end];
         let exif = body
             .strip_prefix(jpeg_file::EXIF)
@@ -678,7 +684,7 @@ fn redact_inside(jpeg: &[u8], redact: Redact) -> Result<Vec<u8>> {
             // Its orientation and colours stay.
             let at = s.start + jpeg_file::EXIF.len();
             let clean = Patch::new(exif).and_then(|mut p| {
-                redact_tiff(&mut p, redact)?;
+                redact_tiff(&mut p, redact, false)?;
                 Ok(p.bytes)
             });
             match clean {
@@ -689,9 +695,7 @@ fn redact_inside(jpeg: &[u8], redact: Redact) -> Result<Vec<u8>> {
             out[s.start..s.end].fill(0);
         }
     }
-    if let Some(end) = jpeg_file::end(jpeg) {
-        out[end..].fill(0);
-    }
+    out[end..].fill(0);
     Ok(out)
 }
 
@@ -708,6 +712,9 @@ fn is_harmless(s: &Segment, body: &[u8]) -> bool {
 }
 
 const MPF: &[u8] = b"MPF\0";
+
+/// What a segment holds beside its length and the packet's name.
+const LONGEST_PACKET: usize = 0xFFFF - 2 - jpeg_file::XMP.len();
 
 /// Adds a segment to `head`.
 fn add(head: &mut Vec<u8>, marker: u8, parts: &[&[u8]]) -> Result<()> {
@@ -735,15 +742,30 @@ fn jpeg(
         return Err(unsafe_to("JPEG has a sensor's samples after it"));
     }
     let main = jpeg_file::named(bytes, APP1, jpeg_file::XMP);
-    let had = !main.is_empty();
-    let (mut xmp, altered) = changed(main.first().copied(), change, redact)?;
-    if redact.any() {
-        // What went on in further segments goes: it cannot be told what is in it.
-        xmp.remove(ns::XMP_NOTE, "HasExtendedXMP");
+    // What was too long for one segment, and went on in others.
+    let long = jpeg_file::xmp(bytes).and_then(|(_, rest)| Xmp::parse(&rest?).ok());
+    let long = long.unwrap_or_default().properties;
+    let mut same = true;
+    let change = |xmp: &mut Xmp| {
+        change(xmp)?;
+        same = long.iter().all(|p| xmp.properties.contains(p));
+        Ok(())
+    };
+    let (mut xmp, altered) = changed(main.first().copied(), &long, change, redact)?;
+    let shorten = |xmp: &mut Xmp| xmp.properties.retain(|p| !long.contains(p));
+    // Those segments stay as they are, or what they say goes into the one.
+    let stays = same && !redact.any();
+    match stays {
+        true => shorten(&mut xmp),
+        false => _ = xmp.remove(ns::XMP_NOTE, "HasExtendedXMP"),
     }
     let mut head = vec![0xFF, 0xD8];
-    let packet = (had || !xmp.properties.is_empty()).then(|| xmp.to_packet());
-    let packet = packet.transpose()?;
+    let mut packet = xmp.to_packet()?;
+    if redact.any() && same && packet.len() > LONGEST_PACKET {
+        shorten(&mut xmp);
+        packet = xmp.to_packet()?;
+    }
+    let packet = (!main.is_empty() || !xmp.properties.is_empty()).then_some(packet);
     // After EXIF, which must come first, and any JFIF before it.
     let mut place = segments
         .iter()
@@ -766,6 +788,7 @@ fn jpeg(
         let body = &bytes[s.start..s.end];
         match s.marker {
             APP1 if body.starts_with(jpeg_file::XMP) => {}
+            APP1 if !stays && body.starts_with(jpeg_file::EXTENDED_XMP) => {}
             APP1 if body.starts_with(jpeg_file::EXIF) => {
                 let exif = &body[jpeg_file::EXIF.len()..];
                 let new = match altered.is_empty() && !redact.any() {
@@ -773,7 +796,7 @@ fn jpeg(
                     false => {
                         let mut patch = Patch::new(exif)?;
                         if redact.any() {
-                            redact_tiff(&mut patch, redact)?;
+                            redact_tiff(&mut patch, redact, false)?;
                         }
                         sync(&mut patch, &altered)?;
                         patch.bytes
@@ -796,14 +819,23 @@ fn jpeg(
             }
         }
     }
-    let mut rest = &bytes[scan..];
+    let grown = head.len() as i64 - scan as i64;
+    let mut out = head;
+    let mut at = scan;
+    let mut end = bytes.len();
     if redact.any() {
         // Other pictures and films follow in some files, with metadata of their own.
-        let end = jpeg_file::end(bytes).ok_or_else(|| unsafe_to("JPEG has no end"))?;
-        rest = &bytes[scan..end];
+        let (later, last) =
+            jpeg_file::after_scan(bytes).ok_or_else(|| unsafe_to("JPEG has no end"))?;
+        end = last;
+        for s in later {
+            if !is_harmless(&s, &bytes[s.start..s.end]) {
+                out.extend_from_slice(&bytes[at..s.start - 4]);
+                at = s.end;
+            }
+        }
     }
-    let grown = head.len() as i64 - scan as i64;
-    let mut out = [head.as_slice(), rest].concat();
+    out.extend_from_slice(&bytes[at..end]);
     if let Some((was, is)) = directory {
         move_pictures(&mut out, is, grown - (is as i64 - was as i64), grown)?;
     }

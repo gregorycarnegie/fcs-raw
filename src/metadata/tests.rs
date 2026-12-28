@@ -1,6 +1,7 @@
 //! Maker notes, tags and changed copies, from files built here.
 
 use super::update::{Redact, updated};
+use super::xmp::{Property, ns};
 use super::*;
 use crate::camera::{MAKE, MODEL};
 use crate::dng::tests::{Field as Entry, cfa_dng};
@@ -416,6 +417,155 @@ fn a_changed_jpeg_says_it_everywhere_and_keeps_its_picture() {
     expect_true!(holds(&out, SERIAL));
     let again = updated(&out, says(caption), Redact::default()).unwrap();
     expect_true!(again == out);
+}
+
+/// `jpeg`, with `segment` after its first two bytes.
+fn with_segment(jpeg: &[u8], marker: u8, parts: &[&[u8]]) -> Vec<u8> {
+    let segment = jpeg_file::tests::segment(marker, &parts.concat());
+    [&jpeg[..2], &segment, &jpeg[2..]].concat()
+}
+
+/// A JPEG whose XMP is `main`, and goes on in further segments with `more`.
+fn split(main: Vec<Property>, more: Vec<Property>) -> Vec<u8> {
+    const NAME: &str = "0123456789ABCDEF0123456789ABCDEF";
+    let mut main = Xmp { properties: main };
+    main.set(Property::text(ns::XMP_NOTE, "HasExtendedXMP", NAME));
+    let more = Xmp { properties: more }.to_sidecar().unwrap();
+    let parts: Vec<&[u8]> = more.as_bytes().chunks(60_000).collect();
+    // Without its directory of pictures, which would have to be moved.
+    let mut file = updated(&jpeg(), |_| Ok(()), Redact::ALL).unwrap();
+    let mut at = more.len();
+    for part in parts.iter().rev() {
+        at -= part.len();
+        let numbers = [more.len() as u32, at as u32].map(u32::to_be_bytes);
+        let head = [NAME.as_bytes(), numbers.as_flattened()].concat();
+        let body: [&[u8]; 3] = [jpeg_file::EXTENDED_XMP, &head, part];
+        file = with_segment(&file, jpeg_file::APP1, &body);
+    }
+    let main = main.to_packet().unwrap();
+    with_segment(&file, jpeg_file::APP1, &[jpeg_file::XMP, main.as_bytes()])
+}
+
+#[gtest]
+fn xmp_that_goes_on_in_further_segments_is_changed_too() {
+    let label = Property::text(ns::XMP, "Label", "Red");
+    let settings = |n: usize| Property::text(ns::CAMERA_RAW, "Settings", &"x".repeat(n));
+    let city = Property::text(ns::PHOTOSHOP, "City", "Paris");
+    let texts = |file: &[u8]| {
+        let xmp = read(file).unwrap().xmp.unwrap();
+        let text = |space, name| xmp.text(space, name).map(str::len);
+        (
+            text(ns::XMP, "Label"),
+            text(ns::CAMERA_RAW, "Settings"),
+            text(ns::PHOTOSHOP, "City"),
+        )
+    };
+    let extended = |file: &[u8]| {
+        let found = jpeg_file::named(file, jpeg_file::APP1, jpeg_file::EXTENDED_XMP);
+        found.concat()
+    };
+    let relabel = |xmp: &mut Xmp| {
+        xmp.set(Property::text(ns::XMP, "Label", "Yellow"));
+        Ok(())
+    };
+    let small = split(vec![label.clone()], vec![settings(9), city.clone()]);
+    let large = split(vec![label.clone()], vec![settings(90_000), city.clone()]);
+    expect_that!(texts(&large), eq((Some(3), Some(90_000), Some(5))));
+
+    // What a change leaves alone stays where it was, however long.
+    let out = updated(&large, relabel, Redact::default()).unwrap();
+    expect_that!(texts(&out), eq((Some(6), Some(90_000), Some(5))));
+    expect_that!(extended(&out), eq(&extended(&large)));
+
+    // What it takes out is gone, and the rest is kept, or the change refused.
+    let leave = |xmp: &mut Xmp| {
+        expect_true!(xmp.remove(ns::PHOTOSHOP, "City"));
+        Ok(())
+    };
+    let out = updated(&small, leave, Redact::default()).unwrap();
+    expect_that!(texts(&out), eq((Some(3), Some(9), None)));
+    expect_that!(extended(&out), is_empty());
+    expect_false!(holds(&out, "Paris"));
+    expect_false!(holds(&out, "HasExtendedXMP"));
+    expect_true!(updated(&large, leave, Redact::default()).is_err());
+
+    // A redacted copy keeps the rest where it has room.
+    let place = Redact {
+        location: true,
+        ..Default::default()
+    };
+    for (file, kept) in [(&small, Some(9)), (&large, None)] {
+        let out = updated(file, |_| Ok(()), place).unwrap();
+        expect_that!(texts(&out), eq((Some(3), kept, None)));
+        expect_false!(holds(&out, "Paris"));
+    }
+}
+
+/// Metadata where only a hostile or careless writer puts it, all of it naming a place.
+#[gtest]
+fn a_redacted_file_has_no_place_left_anywhere() {
+    let place = Redact {
+        location: true,
+        ..Default::default()
+    };
+    let city = Property::text(ns::PHOTOSHOP, "City", "Paris");
+    let xmp = Xmp {
+        properties: vec![city],
+    };
+    let packet = xmp.to_packet().unwrap();
+    let bytes = |b: &[u8]| b.iter().map(|b| u32::from(*b)).collect::<Vec<_>>();
+    let records = iptc::editorial(&[iptc::tests::record(2, 90, b"Paris!")]);
+    let iptc_place = iptc::updated(&[], &records);
+    // In EXIF's first directory, which TIFF files have it in.
+    let fields = [
+        Entry(0x02BC, 1, bytes(packet.as_bytes())),
+        Entry(0x83BB, 7, bytes(&iptc_place)),
+        Entry(0x8649, 1, bytes(b"8BIM Paris")),
+    ];
+    let exif = [b"II*\0\x08\0\0\0", &directory(8, &fields)[..]].concat();
+    let mut file = with_segment(&jpeg(), jpeg_file::APP1, &[jpeg_file::EXIF, &exif]);
+    // And between two scans.
+    let scan = b"\x01\x02\xFF\0\x03";
+    let at = file.windows(5).position(|w| w == scan).unwrap() + 5;
+    let hidden: [&[u8]; 2] = [jpeg_file::XMP, packet.as_bytes()];
+    let table = jpeg_file::tests::segment(0xC4, &[7; 20]);
+    let between = [
+        jpeg_file::tests::segment(jpeg_file::APP1, &hidden.concat()),
+        jpeg_file::tests::segment(0xFE, b"Paris"),
+        table.clone(),
+        jpeg_file::tests::segment(jpeg_file::SOS, &[1, 1, 0, 0, 63, 0]),
+        vec![4, 5],
+    ];
+    file.splice(at..at, between.concat());
+    expect_true!(holds(&file, "Paris"));
+
+    let out = updated(&file, |_| Ok(()), place).unwrap();
+    expect_false!(holds(&out, "Paris"));
+    // The picture's own segments stay.
+    let end = [&table[..], &between[3], &[4, 5, 0xFF, 0xD9]].concat();
+    expect_true!(out.ends_with(&end));
+
+    // The same picture inside a DNG.
+    let end = jpeg_file::after_scan(&file).unwrap().1;
+    let inside = jpeg_file::tests::segment(0, &file[..end]);
+    let (dng, _) = dng(&[]);
+    let at = dng.len() as u32;
+    let first = u32::from_le_bytes(*dng[4..].first_chunk().unwrap()) as usize;
+    let n = usize::from(u16::from_le_bytes([dng[first], dng[first + 1]]));
+    let next = first + 2 + n * 12;
+    let mut dng = [dng, inside[4..].to_vec()].concat();
+    let ifd = dng.len() as u32;
+    dng[next..next + 4].copy_from_slice(&ifd.to_le_bytes());
+    let preview = [
+        Entry(0x0103, 3, vec![6]),
+        Entry(0x0201, 4, vec![at]),
+        Entry(0x0202, 4, vec![end as u32]),
+    ];
+    dng.extend(directory(dng.len(), &preview));
+    expect_true!(holds(&dng, "Paris"));
+    let out = updated(&dng, |_| Ok(()), place).unwrap();
+    expect_false!(holds(&out, "Paris"));
+    expect_true!(out.windows(table.len()).any(|w| w == table));
 }
 
 #[gtest]

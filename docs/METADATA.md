@@ -106,6 +106,9 @@ It gives an error, and no copy, when that cannot be done safely: for other raw f
 not read, for a file with values outside itself, for metadata too large for a JPEG segment, and for
 other layouts it cannot follow. Use a sidecar for those.
 
+XMP too long for one JPEG segment goes on in others. Those stay as they are when nothing in them
+is changed. Otherwise all of it goes into one segment, and it is an error if that has no room.
+
 ### Taking out the location and identifiers
 
 `Redact` names what to leave out:
@@ -116,7 +119,8 @@ other layouts it cannot follow. Use a sidecar for those.
 With either, all maker notes, private data, JPEG comments, unknown XMP namespaces and unused
 parts of the file go as well, and so does the metadata of the previews inside it. The copy is then searched
 for the serial numbers and the owner's name that were read, and refused if one is still there. If the raw picture
-would change, the copy is refused too.
+would change, the copy is refused too. A JPEG's XMP that has no room in one segment loses what was in
+the others.
 
 It does not look at keywords, captions, titles or names of people, and it cannot see what the picture
 itself shows. The artist and the copyright notice stay.

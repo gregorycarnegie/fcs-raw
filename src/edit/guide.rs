@@ -187,7 +187,7 @@ fn haze(rgb: &[[f32; 3]], w: usize, h: usize, r: usize) -> ([f32; 3], Vec<f32>) 
     };
     let dark = darkest(&|p| p.iter().copied().fold(f32::INFINITY, f32::min));
     let mut order: Vec<usize> = (0..w * h).collect();
-    let few = (w * h / 1000).clamp(1, w * h - 1);
+    let few = (w * h / 1000).clamp(1, (w * h - 1).max(1));
     if w * h > 1 {
         order.select_nth_unstable_by(few, |&a, &b| dark[b].total_cmp(&dark[a]).then(a.cmp(&b)));
     }

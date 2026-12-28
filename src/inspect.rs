@@ -818,6 +818,11 @@ impl<R: Read + Seek> Sparse<R> {
     /// The segments of the JPEG at `at`, up to its scan. Where they do not follow each other, its
     /// first `most` bytes: a decoder searches past what is between them.
     fn jpeg(&mut self, at: usize, most: usize) -> Result<()> {
+        // Some files say one is where none is.
+        self.fill(at, 4)?;
+        if self.bytes.get(at.saturating_add(1)..at.saturating_add(3)) != Some(&[0xD8, 0xFF]) {
+            return Ok(());
+        }
         let mut next = at.saturating_add(2);
         for _ in 0..1024 {
             self.fill(next, 4)?;
@@ -827,7 +832,6 @@ impl<R: Read + Seek> Sparse<R> {
                 break;
             };
             let len = usize::from(u16::from_be_bytes([hi, lo]));
-            self.fill(at, 4)?;
             self.fill(next, 2 + len)?;
             if len < 2 {
                 break;

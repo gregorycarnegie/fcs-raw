@@ -348,6 +348,39 @@ fn pictures_come_out_upright(#[case] orientation: u16, #[case] order: [usize; 6]
     assert_that!(got, eq(&order));
 }
 
+/// A picture can be a few pixels, and what looks around each still has to work.
+#[rstest]
+#[case::bayer(Some(Cfa::new(2, 2, &RGGB).unwrap()))]
+#[case::x_trans(Some(x_trans()))]
+#[case::grey(None)]
+#[gtest]
+fn the_smallest_pictures_render_with_every_setting(#[case] cfa: Option<Cfa>) {
+    for (w, h) in [
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (2, 2),
+        (3, 2),
+        (1, 9),
+        (5, 5),
+        (7, 3),
+    ] {
+        let raw = sensor(cfa, w, h, scene);
+        for params in [DevelopParams::default(), everything()] {
+            let got = Editor::new(&raw).render_linear(&params, &View::full(), &quiet());
+            // Turning or mending may leave nothing of one, which is said.
+            if let Ok(got) = got {
+                expect_true!(got.pixels.iter().all(|v| v.is_finite()), "{w}x{h}");
+            }
+        }
+        let mut hazy = DevelopParams::default();
+        hazy.tone.dehaze = 0.5;
+        hazy.tone.shadows = 0.5;
+        let got = Editor::new(&raw).render_linear(&hazy, &View::full(), &quiet());
+        expect_that!(got.map(|p| (p.width, p.height)), ok(eq((w, h))));
+    }
+}
+
 #[test]
 fn settings_change_only_the_stages_after_them() {
     let raw = sensor(Some(Cfa::bayer(RGGB)), 160, 120, scene);

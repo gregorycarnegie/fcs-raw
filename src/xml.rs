@@ -4,7 +4,7 @@
 
 use crate::{Error, Result};
 use quick_xml::NsReader;
-use quick_xml::escape::{escape, resolve_predefined_entity};
+use quick_xml::escape::{escape, resolve_predefined_entity, unescape};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::ResolveResult;
 
@@ -148,11 +148,15 @@ fn close(element: Element, open: &mut [Element], root: &mut Option<Element>) {
 }
 
 fn element(reader: &NsReader<&[u8]>, tag: &BytesStart) -> Result<Element> {
-    let space = |found: ResolveResult| match found {
-        ResolveResult::Bound(ns) => ns.into_inner().to_owned(),
-        // Read all the same: a prefix never declared stands for itself.
-        ResolveResult::Unknown(prefix) => format!("{prefix}:"),
-        ResolveResult::Unbound => String::new(),
+    let space = |found: ResolveResult| -> Result<String> {
+        Ok(match found {
+            ResolveResult::Bound(ns) => unescape(ns.into_inner())
+                .map_err(|e| format!("XML namespace does not read: {e}"))?
+                .into_owned(),
+            // Read all the same: a prefix never declared stands for itself.
+            ResolveResult::Unknown(prefix) => format!("{prefix}:"),
+            ResolveResult::Unbound => String::new(),
+        })
     };
     let names = reader.resolver();
     let (found, local) = names.resolve_element(tag.name());
@@ -167,12 +171,12 @@ fn element(reader: &NsReader<&[u8]>, tag: &BytesStart) -> Result<Element> {
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|e| format!("XML attribute does not read: {e}"))?;
         attributes.push((
-            Name::new(&space(found), local.into_inner()),
+            Name::new(&space(found)?, local.into_inner()),
             value.into_owned(),
         ));
     }
     Ok(Element {
-        name: Name::new(&space(found), local.into_inner()),
+        name: Name::new(&space(found)?, local.into_inner()),
         attributes,
         ..Element::default()
     })
@@ -270,6 +274,15 @@ mod tests {
         expect_that!(x.children[0].name, eq(&Name::new("u:2", "y")));
         expect_that!(x.children[0].text, eq("t<<&>!"));
         expect_that!(x.children[1].name, eq(&Name::new("z:", "w")));
+    }
+
+    /// Written and read again, a name is the same, whatever has to be escaped in it.
+    #[gtest]
+    fn a_namespace_is_read_as_it_was_written() {
+        let x = parse(r#"<a:x xmlns:a="u:1&amp;b"/>"#).unwrap();
+        expect_true!(x.name.is("u:1&b", "x"));
+        expect_that!(parse(&write(&x, &[])), ok(eq(&x)));
+        expect_that!(parse(r#"<a:x xmlns:a="&nope;"/>"#), err(anything()));
     }
 
     #[rstest]
