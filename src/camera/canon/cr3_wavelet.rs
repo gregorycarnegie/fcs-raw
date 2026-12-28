@@ -236,9 +236,10 @@ impl Spare {
     }
 }
 
-/// The rows of a band that a level goes back to: the last it did, and the next, only looked at.
+/// The most rows of a band that a level holds on to: the last it did, the next, only looked at,
+/// and two more low ones where the coarser level is at its end and the other bands are not.
 #[cfg(not(verus_only))]
-const KEPT: usize = 2;
+const KEPT: usize = 4;
 
 /// Rows of a band, of which the first may have been let go.
 #[cfg(not(verus_only))]
@@ -289,9 +290,8 @@ impl Rows {
         self.free += n * self.width;
     }
 
-    /// Go on to the rows of `ahead`, which follow these, and leave it to read on.
+    /// Go on to the rows of `ahead`, which follow these, `KEPT` at most, and leave it to read on.
     pub fn take(&mut self, ahead: &mut Rows) {
-        self.forget(self.end.saturating_sub(KEPT));
         let held = &self.data[self.free..];
         ahead.free -= held.len();
         ahead.data[ahead.free..][..held.len()].copy_from_slice(held);

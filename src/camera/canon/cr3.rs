@@ -786,6 +786,8 @@ fn wavelets(
     };
     coarse(&mut readers);
     let (top, mut done) = (ph.div_ceil(2), 0);
+    // An odd plane's last low row makes one row of it, not two.
+    let from = |low: usize| (4 * low).min(h.height) * h.width;
     for next in (0..top).step_by(STRIP).map(|y| y + 2 * STRIP) {
         for (maker, reader) in makers.iter_mut().zip(&mut readers) {
             maker.take(reader);
@@ -801,7 +803,7 @@ fn wavelets(
                 coarse(&mut readers);
             },
             || {
-                data[4 * done * h.width..(4 * end).min(h.height) * h.width]
+                data[from(done)..from(end)]
                     .par_chunks_mut(4 * RUN * h.width)
                     .enumerate()
                     .for_each(|(c, out)| {
@@ -1428,7 +1430,9 @@ pub(crate) mod tests {
         #[values(false, true)] v2: bool,
         #[values(1, 2)] tiles: usize,
         #[values(0, 1, 2, 3)] layout: u8,
-        #[values(2 * STRIP + 2, 3 * STRIP, 4 * STRIP + 23)] ph: usize,
+        // The second and third have a coarser level end a strip before the finer one does.
+        #[values(2 * STRIP + 1, 2 * STRIP + 8, 2 * STRIP + 14, 3 * STRIP, 4 * STRIP + 23)]
+        ph: usize,
     ) {
         let tw = 22;
         let h = Header {
