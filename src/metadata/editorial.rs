@@ -823,6 +823,7 @@ mod tests {
         e.write_to(&mut xmp).unwrap();
         let back = Xmp::parse(xmp.to_sidecar().unwrap().as_bytes()).unwrap();
         let read = Editorial::from_xmp(&back);
+        expect_that!(e.iter().count(), eq(Field::ALL.len()));
         for (field, value) in e.iter() {
             let other = read.get(field).unwrap();
             expect_true!(value.agrees(other, None), "{field:?}: {other:?}");

@@ -748,6 +748,10 @@ pub(crate) mod tests {
         };
         expect_that!(told(SUBBAND_COUNT, SUBBANDS), eq(true));
         expect_that!(told(SUBBAND_COUNT, SUBBANDS + 1), eq(false));
+        // How deep the components are is passed over; a tag nobody knows is refused.
+        expect_that!(told(BITS_PER_COMPONENT, 12), eq(true));
+        expect_that!(told(MAX_BITS_PER_COMPONENT, 12), eq(true));
+        expect_that!(told(MAX_BITS_PER_COMPONENT + 1, 12), eq(false));
         expect_that!(told(LARGE_CODEBLOCK, 16), eq(true));
         expect_that!(told(LARGE_CODEBLOCK, 17), eq(false));
         // 65,536 words.
