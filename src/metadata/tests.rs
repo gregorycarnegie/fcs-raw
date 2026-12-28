@@ -336,6 +336,24 @@ fn a_redacted_dng_has_no_place_or_serial_left() {
     let after = read(&updated(&file, |_| Ok(()), place).unwrap()).unwrap();
     expect_that!(after.gps, none());
     expect_that!(after.body_serial, some(eq(SERIAL)));
+
+    // And the serial number the place.
+    let camera = Redact {
+        identifiers: true,
+        ..Default::default()
+    };
+    let after = read(&updated(&file, |_| Ok(()), camera).unwrap()).unwrap();
+    expect_that!(after.gps, some(anything()));
+    expect_that!(after.body_serial, none());
+}
+
+/// Where readers look for it: after EXIF, which must come first, and any JFIF before that.
+#[gtest]
+fn new_xmp_goes_after_exif() {
+    let out = updated(&jpeg(), says("New"), Redact::default()).unwrap();
+    let kinds = jpeg_file::segments(&out);
+    expect_true!(out[kinds[0].start..].starts_with(jpeg_file::EXIF));
+    expect_true!(out[kinds[1].start..].starts_with(jpeg_file::XMP));
 }
 
 #[gtest]

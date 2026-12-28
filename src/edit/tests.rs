@@ -647,6 +647,50 @@ fn quiet_darks_keep_their_colour() {
     }
 }
 
+/// What an editor keeps of one picture must never be taken for another's: every space's 8-bit
+/// levels, regions beside each other, and the guide of a sensor that has been mended since.
+#[test]
+fn what_is_kept_is_only_used_for_its_own() {
+    let mut raw = plain_sensor(Some(Cfa::bayer(RGGB)), 300, 200, |x, y| {
+        scene(x / 4.0, y / 4.0)
+    });
+    for i in (150..raw.data.len()).step_by(4 * 300 + 8) {
+        raw.data[i] = 4095;
+    }
+    let mut params = DevelopParams::default();
+    params.tone.shadows = 0.8;
+    for space in [
+        ColorSpace::Srgb,
+        ColorSpace::DisplayP3,
+        ColorSpace::AdobeRgb,
+        ColorSpace::LinearProPhoto,
+    ] {
+        let editor = Editor::new(&raw);
+        let view = View::fit(60).space(space);
+        let eight = editor.render_rgb8(&params, &view, &quiet()).unwrap();
+        let float = editor.render(&params, &view, &quiet()).unwrap();
+        for (a, b) in eight.pixels.iter().zip(&float.pixels) {
+            assert_that!(
+                f32::from(*a),
+                near(space.encode(b.clamp(0.0, 1.0)) * 255.0, 0.6)
+            );
+        }
+    }
+
+    // Room for the regions, not for the whole.
+    let mut editor = Editor::new(&raw);
+    editor.set_cache_limit(400_000);
+    for mended in [false, true] {
+        params.sensor.hot_pixels = mended;
+        for (x, y) in [(20, 20), (60, 20), (20, 60), (0, 0), (150, 90)] {
+            let view = View::full().region((x, y, 60, 50));
+            let got = editor.render(&params, &view, &quiet()).unwrap();
+            let want = Editor::new(&raw).render(&params, &view, &quiet()).unwrap();
+            assert_that!(apart(&got, &want), lt(2e-5));
+        }
+    }
+}
+
 #[test]
 fn hot_pixels_go_and_points_of_light_stay() {
     let mut raw = plain_sensor(Some(Cfa::bayer(RGGB)), 64, 64, |x, y| {

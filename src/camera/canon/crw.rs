@@ -652,4 +652,15 @@ pub(crate) mod tests {
         expect_that!(out[1], eq((0x1029, &[1u8, 2, 3, 4, 5, 6, 7, 8][..])));
         expect_that!(records(&heap[..3], 0, 3, 0, &mut out), none());
     }
+
+    /// Only the earliest, which say nothing of their sensor or how they are coded.
+    #[gtest]
+    fn later_crws_are_mosaics() {
+        let (sensor, table) = ((SENSOR_INFO, vec![0; 8]), (DECODER_TABLE, vec![0; 8]));
+        expect_true!(is_linear(&crw(&[])));
+        expect_true!(is_linear(&crw(std::slice::from_ref(&sensor))));
+        expect_true!(is_linear(&crw(std::slice::from_ref(&table))));
+        expect_false!(is_linear(&crw(&[sensor, table])));
+        expect_false!(is_linear(b"not one"));
+    }
 }

@@ -1799,4 +1799,15 @@ pub(crate) mod tests {
         );
         expect_that!(is_cr3(b"\0\0\0\x18ftypheic"), eq(false));
     }
+
+    #[gtest]
+    fn a_sample_is_where_it_is_said_to_be() {
+        for (name, file) in fuzz_seeds() {
+            let places = sample_places(&file);
+            expect_that!(places, not(is_empty()), "{name}");
+            for ((at, len), (_, sample)) in places.into_iter().zip(tracks(&file)) {
+                expect_that!(&file[at..at + len], eq(sample), "{name}");
+            }
+        }
+    }
 }

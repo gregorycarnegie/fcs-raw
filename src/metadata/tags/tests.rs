@@ -270,3 +270,14 @@ fn a_note_adobe_kept_is_read(#[case] little: bool) {
     let cut = &data[..data.len() - 2];
     expect_true!(adobe_note(cut, 0, &Tiff::new(&file).unwrap()).is_none());
 }
+
+/// Pentax's, whatever the file's own order is.
+#[gtest]
+fn a_note_may_be_big_endian() {
+    let note = b"PENTAX \0MM\0\x01\x7F\x01\0\x03\0\0\0\x01\0\x05\0\0\0\0\0\0";
+    let make = vec![text(camera::MAKE, "PENTAX")];
+    let tags = read(&camera_with(make, vec![], |_| note.to_vec()));
+    let own = tags.iter().find(|t| t.id == 0x7F01).unwrap();
+    expect_that!(own.namespace, eq(Namespace::Maker(Vendor::Pentax)));
+    expect_that!(own.value, eq(&Value::Short(vec![5])));
+}

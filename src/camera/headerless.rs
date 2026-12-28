@@ -784,6 +784,7 @@ mod tests {
         expect_that!(frame, eq((6, 2, 8, 10, Packing::Mipi)));
         expect_that!(hint, some(eq([2, 1, 1, 0])));
         expect_that!(broadcom(&file, 11), none());
+        expect_that!(broadcom_size(&file), some(eq((6, 2))));
 
         // Kodak's: header length, 4x2, RGGB.
         let mut file = b"KodakCommonInfo".to_vec();

@@ -1129,4 +1129,64 @@ mod tests {
         let shown = preview.picture(&file, told.orientation).unwrap();
         expect_that!((shown.width, shown.height), eq((32, 64)));
     }
+
+    /// `file`, whose only directory has eight entries, with `more` chained after it.
+    fn chained(mut file: Vec<u8>, more: impl Fn(u32) -> Vec<u8>) -> Vec<u8> {
+        let at = file.len() as u32;
+        file[8 + 2 + 8 * 12..][..4].copy_from_slice(&at.to_le_bytes());
+        file.extend(more(at));
+        file
+    }
+
+    /// Sony's second directory says what the lens does, and the image comes with it.
+    #[gtest]
+    fn an_image_comes_with_its_lens() {
+        use crate::camera::tests::directory;
+        let file = chained(mosaic(&[]), |at| {
+            let bends = directory(&[(0x7037, 8, 4, at + 18)]);
+            let values = [3i16, 0, -100, -200].map(i16::to_le_bytes);
+            [&bends[..], values.as_flattened()].concat()
+        });
+        let lens = crate::decode(&file).unwrap().lens.unwrap();
+        expect_that!(lens.distortion, some(anything()));
+        expect_that!(crate::decode(&mosaic(&[])).unwrap().lens, none());
+    }
+
+    /// Sinar's says it only of the raw.
+    #[gtest]
+    fn an_orientation_may_be_in_another_directory() {
+        use crate::camera::tests::directory;
+        let mut file = mosaic(&[]);
+        let six = [ORIENTATION, 3, 1, 0, 6].map(u16::to_le_bytes);
+        let six = six.as_flattened();
+        let at = file.windows(10).position(|w| w == six).unwrap();
+        file[at + 8] = 1;
+        let file = chained(file, |_| directory(&[(ORIENTATION, 3, 1, 8)]));
+        expect_that!(crate::decode(&file).unwrap().orientation, eq(8));
+        expect_that!(inspect(&file).unwrap().orientation, eq(8));
+    }
+
+    #[gtest]
+    fn full_colour_is_told_from_a_mosaic() {
+        use crate::camera::MAKE;
+        use crate::camera::tests::directory;
+        let of = |file: &[u8]| source(file, Format::Tiff);
+        expect_that!(of(&mosaic(&[])), eq(Source::Mosaic));
+        let four = mosaic(&[(SAMPLES_PER_PIXEL, 3, 1, 4)]);
+        expect_that!(of(&four), eq(Source::LinearRaw));
+        for (pattern, source) in [
+            (0x0201_0100, Source::Mosaic),
+            (0x0203_0100, Source::LinearRaw),
+        ] {
+            let file = mosaic(&[(CFA_PATTERN, 1, 4, pattern)]);
+            expect_that!(of(&file), eq(source));
+        }
+        // A film scanner's, without any raw directory.
+        let scanner = [
+            b"II*\0\x08\0\0\0",
+            &directory(&[(MAKE, 2, 6, 26)])[..],
+            b"Nikon\0",
+        ];
+        expect_that!(of(&scanner.concat()), eq(Source::LinearRaw));
+    }
 }

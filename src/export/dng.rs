@@ -559,4 +559,45 @@ mod tests {
         change(&mut raw);
         assert!(Dng::new().encode(&raw).is_err());
     }
+
+    #[googletest::test]
+    fn it_leaves_out_what_is_not_to_be_said() {
+        let raw = mosaic();
+        let mut about = Metadata::default();
+        about.shot.iso = Some(200);
+        about.body_serial = Some("SN-1234".into());
+        let said = |dng: Dng| {
+            let file = dng.encode(&raw).unwrap();
+            let said = crate::metadata::read(&file).unwrap();
+            (said.shot.iso, said.body_serial.is_some())
+        };
+        let all = Dng::new().metadata(&about);
+        expect_eq!(said(all.clone()), (Some(200), true));
+        expect_eq!(said(all.clone().redact(Redact::ALL)), (Some(200), false));
+        expect_eq!(said(all.clone().keep(Keep::All)), (Some(200), true));
+        expect_eq!(said(all.keep(Keep::Nothing)), (None, false));
+    }
+
+    /// Its maker's name once, whether the model starts with it or not.
+    #[rstest]
+    #[case("One", "Acme One\0")]
+    #[case("Acme One", "Acme One\0")]
+    #[case("Acme", "Acme\0")]
+    #[googletest::test]
+    fn a_camera_is_named_whole(#[case] model: &str, #[case] name: &str) {
+        let mut raw = mosaic();
+        raw.profile = None;
+        raw.shot.make = Some("Acme".into());
+        raw.shot.model = Some(model.into());
+        let file = Dng::new().encode(&raw).unwrap();
+        let tiff = crate::tiff::Tiff::new(&file).unwrap();
+        let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+        let bytes = tiff.bytes_of(&ifd0, dng::UNIQUE_CAMERA_MODEL).unwrap();
+        expect_that!(bytes, some(eq(name.as_bytes())));
+        // And both versions a reader looks for.
+        for tag in [dng::DNG_VERSION, dng::DNG_VERSION + 1] {
+            let version = tiff.get(&ifd0, tag).unwrap();
+            expect_that!(version.map(|v| v[0]), some(eq(1.0)));
+        }
+    }
 }

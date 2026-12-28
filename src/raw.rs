@@ -339,4 +339,15 @@ mod tests {
             expect_that!(dims(t), eq(good), "{t:?}");
         }
     }
+
+    #[gtest]
+    fn floats_must_fill_the_image_too() {
+        let (_, file) = crate::dng::tests::seed_files().swap_remove(0);
+        let mut raw = crate::decode(&file).unwrap();
+        let samples = raw.width * raw.height * raw.cpp;
+        for (n, good) in [(samples, true), (samples - 1, false), (samples + 1, true)] {
+            raw.floats = Some(vec![0.0; n]);
+            expect_that!(raw.check().is_ok(), eq(good), "{n} of {samples}");
+        }
+    }
 }

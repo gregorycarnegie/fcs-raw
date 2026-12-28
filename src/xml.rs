@@ -299,6 +299,13 @@ mod tests {
         assert_that!(parse(text), err(anything()));
     }
 
+    /// For itself, not only for the entities it may declare.
+    #[gtest]
+    fn a_document_type_is_refused_even_unused() {
+        let error = parse("<!DOCTYPE a><a/>").unwrap_err();
+        assert_that!(error, pat!(Error::Unsupported(_)));
+    }
+
     #[gtest]
     fn nesting_is_bounded() {
         let nested = |n: usize| "<a>".repeat(n) + &"</a>".repeat(n);

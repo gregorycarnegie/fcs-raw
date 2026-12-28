@@ -523,4 +523,41 @@ mod tests {
             prop_assert_eq!(Xmp::parse(text.as_bytes()).unwrap(), x);
         }
     }
+
+    #[gtest]
+    fn what_rdf_says_of_a_value_is_no_part_of_it() {
+        let of = |property: &str| {
+            Xmp::parse(
+                format!(
+                    r#"<rdf:RDF xmlns:rdf="{}" xmlns:my="urn:mine"><rdf:Description>{property}</rdf:Description></rdf:RDF>"#,
+                    ns::RDF
+                )
+                .as_bytes(),
+            )
+        };
+        let x = of(r#"<my:n rdf:datatype="urn:int">5</my:n>"#).unwrap();
+        let n = x.get("urn:mine", "n").unwrap();
+        expect_that!(n.as_text(), some(eq("5")));
+        expect_that!(n.qualifiers, len(eq(1)));
+        let packet = x.to_packet().unwrap();
+        expect_true!(packet.contains(r#"rdf:datatype="urn:int""#));
+        expect_false!(packet.contains("parseType"));
+        // Another's of the same name, and one that is no text, cannot be attributes.
+        for kind in [
+            Property::text("urn:mine", "datatype", "a"),
+            Property::new(ns::RDF, "ID", XmpValue::Uri("urn:u".into())),
+        ] {
+            let mut x = x.clone();
+            x.properties[0].qualifiers = vec![kind];
+            let packet = x.to_packet().unwrap();
+            expect_true!(packet.contains("parseType"));
+            expect_that!(Xmp::parse(packet.as_bytes()), ok(eq(&x)));
+        }
+        let literal = of(r#"<my:n rdf:parseType="Literal"><my:b/></my:n>"#);
+        expect_that!(literal, err(pat!(Error::Unsupported(_))));
+        // A bag of someone else's is a structure's type.
+        let other = of(r#"<my:n><my:Bag><my:x>1</my:x></my:Bag></my:n>"#).unwrap();
+        let x = other.get("urn:mine", "n").unwrap().field("urn:mine", "x");
+        expect_that!(x.and_then(Property::as_text), some(eq("1")));
+    }
 }

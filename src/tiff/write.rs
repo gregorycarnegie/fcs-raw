@@ -230,4 +230,13 @@ mod tests {
         expect_eq!(tiff.uint(&tiff.ifd(next).unwrap(), 0x0100).unwrap(), 7);
         expect_eq!(tiff.next_ifd(next).filter(|&n| n != 0), None);
     }
+
+    #[gtest]
+    fn values_start_at_even_places() {
+        for (mut out, place) in [(vec![1u8, 2, 3], 4), (vec![1, 2], 2)] {
+            expect_that!(append(&mut out, b"ab"), ok(eq(place)));
+            expect_true!(out.ends_with(b"ab"));
+            expect_that!(out.len(), eq(place as usize + 2));
+        }
+    }
 }

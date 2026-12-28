@@ -1304,4 +1304,42 @@ pub(crate) mod tests {
             }
         }
     }
+
+    #[gtest]
+    fn light_becomes_the_nearest_level() {
+        let light = RgbF32 {
+            width: 2,
+            height: 1,
+            pixels: vec![0.0, 0.25, 0.5, 1.0, -1.0, 2.0],
+            space: ColorSpace::LinearSrgb,
+        };
+        expect_that!(light.to_rgb8().pixels, eq(&[0, 64, 128, 255, 0, 255]));
+        let sixteen = light.to_rgb16().pixels;
+        expect_that!(sixteen, eq(&[0, 16384, 32768, 65535, 0, 65535]));
+    }
+
+    /// The same picture in Adobe RGB, by way of a space that has all its colours.
+    #[gtest]
+    fn adobe_rgb_is_developed_into() {
+        let data = (0..8 * 8 * 3).map(|i| 9000 + i * 37 % 6000).collect();
+        let mut raw = raw(3, None, data, 8, 8);
+        raw.white = [65535.0; 3];
+        let wide = raw.develop16_in(ColorSpace::LinearProPhoto).unwrap();
+        let light = RgbF32 {
+            width: wide.width,
+            height: wide.height,
+            pixels: wide
+                .pixels
+                .iter()
+                .map(|&v| f32::from(v) / 65535.0)
+                .collect(),
+            space: ColorSpace::LinearProPhoto,
+        };
+        let want = light.into_space(ColorSpace::AdobeRgb).to_rgb16();
+        let got = raw.develop16_in(ColorSpace::AdobeRgb).unwrap();
+        expect_that!(got.pixels, each(all![gt(1000), lt(60000)]));
+        for (got, want) in got.pixels.iter().zip(&want.pixels) {
+            expect_that!(got.abs_diff(*want), le(40), "{got} for {want}");
+        }
+    }
 }

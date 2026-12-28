@@ -2,7 +2,9 @@
 
 use super::containers::tiff;
 use super::photo::minutes;
-use super::tests::text;
+use super::photo::{IPTC_RECORDS, XMP_PACKET};
+use super::tests::{directory, text};
+use super::xmp::{Property, ns};
 use super::*;
 use crate::camera::{MAKE, MODEL};
 use crate::dng::tests::Field as Entry;
@@ -216,6 +218,7 @@ fn a_place_is_read_with_its_sides() {
     // Past a pole, and without a letter.
     expect_that!(at(["N", "E"], [90, 180]), eq((None, None)));
     expect_that!(at(["?", "E"], [51, 7]), eq((None, Some(7.25))));
+    expect_that!(at(["N", "?"], [51, 7]), eq((Some(51.51), None)));
 
     let full = [
         text(0x09, "A"),
@@ -385,4 +388,44 @@ fn values_keep_their_types() {
     };
     expect_that!(of(0xEEEE), eq(&(24, Some(vec![0.25, 1.5, 1.0]))));
     expect_that!(of(0xEEEF), eq(&(24, Some(vec![-0.25, 1.5, 1.0]))));
+}
+
+/// The picture's own directory counts before a thumbnail's, and records need no blocks around.
+#[gtest]
+fn what_is_said_of_the_picture_counts() {
+    let packet = |rating: &str| {
+        let mut xmp = Xmp::default();
+        xmp.set(Property::text(ns::XMP, "Rating", rating));
+        let packet = xmp.to_packet().unwrap();
+        Entry(XMP_PACKET, 1, packet.bytes().map(u32::from).collect())
+    };
+    let record = iptc::tests::record(2, 120, b"Sea");
+    let records = iptc::updated(&[], &iptc::editorial(&[record]));
+    let records = Entry(
+        IPTC_RECORDS,
+        7,
+        records.into_iter().map(u32::from).collect(),
+    );
+    let mut file = tiff(&[packet("4"), records], &[], &[]);
+    let entries = usize::from(u16::from_le_bytes([file[8], file[9]]));
+    let at = file.len() as u32;
+    file[10 + entries * 12..][..4].copy_from_slice(&at.to_le_bytes());
+    file.extend(directory(file.len(), &[packet("1")]));
+    let m = read(&file).unwrap();
+    expect_that!(m.editorial.number(Field::Rating), some(eq(4)));
+    expect_that!(m.editorial.text(Field::Caption), some(eq("Sea")));
+}
+
+/// A length of nothing is one that was not known.
+#[gtest]
+fn xmp_gives_the_focal_length_where_exif_does_not() {
+    let of = |length: &str| {
+        let mut xmp = Xmp::default();
+        xmp.set(Property::text(ns::EXIF, "FocalLength", length));
+        let packet = xmp.to_packet().unwrap();
+        let packet = packet.bytes().map(u32::from).collect();
+        says(&[Entry(XMP_PACKET, 1, packet)], &[], &[]).focal_length
+    };
+    expect_that!(of("50/1"), some(eq(50.0)));
+    expect_that!(of("0/1"), none());
 }

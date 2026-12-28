@@ -501,4 +501,23 @@ pub(super) mod tests {
             blocks(&shop);
         }
     }
+
+    /// What is written is marked as UTF-8, so what was not in it must become so, once.
+    #[gtest]
+    fn a_change_makes_the_other_records_utf_8() {
+        let mut new = Editorial::default();
+        new.set(Field::Subjects, vec!["01000000".to_owned()]);
+        let latin = [record(2, 122, b"Jos\xE9")];
+        let marked = [record(1, 90, UTF8), record(2, 122, "Jos\u{e9}".as_bytes())];
+        for old in [&latin[..], &marked] {
+            new.set(Field::CaptionWriter, "Jos\u{e9}");
+            let out = read(&updated(old, &new));
+            let value = |dataset| {
+                let found = out.iter().find(|r| (r.record, r.dataset) == (2, dataset));
+                found.map(|r| r.value.clone())
+            };
+            expect_that!(value(122), some(eq("Jos\u{e9}".as_bytes())));
+            expect_that!(value(12), some(eq(b"IPTC:01000000:::")));
+        }
+    }
 }

@@ -756,6 +756,29 @@ pub(crate) mod tests {
         expect_that!(profile.camera(), some(eq("Nikon Z 6")));
         expect_that!(profile.illuminants(), eq(1));
         expect_that!(
+            (profile.look_table(), profile.tone_curve()),
+            eq((None, None))
+        );
+        let curve = [0.0f32, 0.0, 0.5, 0.7, 1.0, 1.0].map(f32::to_bits);
+        let look = [vec![0f32; 1], vec![1.0; 2], vec![0.0; 1], vec![1.0; 2]].concat();
+        let more = [
+            &fields[..],
+            &[
+                Field(PROFILE_TONE_CURVE, 11, curve.to_vec()),
+                Field(PROFILE_LOOK_TABLE_DIMS, 4, vec![1, 2, 1]),
+                Field(
+                    PROFILE_LOOK_TABLE_DATA,
+                    11,
+                    look.into_iter().map(f32::to_bits).collect(),
+                ),
+            ],
+        ];
+        let styled = ColorProfile::from_dcp(&file(more.concat(), true)).unwrap();
+        let curve = [[0.0, 0.0], [0.5, 0.7], [1.0, 1.0]];
+        expect_that!(styled.tone_curve(), some(eq(&curve[..])));
+        let look = styled.look_table().map(|t| t.divisions);
+        expect_that!(look, some(eq([1, 2, 1])));
+        expect_that!(
             ColorProfile::from_dcp(&file(fields, false)),
             err(anything())
         );
@@ -801,6 +824,34 @@ pub(crate) mod tests {
         fields.extend(profile.map(|s| text(PROFILE_CALIBRATION_SIGNATURE, s)));
         let lit = read(fields).lit(Light::Xy(color::D65_XY)).unwrap();
         assert_that!(lit.neutral[0], near(red * color::D65[0], 1e-4));
+    }
+
+    /// So does one that a camera's DNG has, for another profile of the same reference.
+    #[gtest]
+    fn a_profile_takes_the_calibration_of_its_camera() {
+        let own = |cc, signature: &str| {
+            read(vec![
+                matrix_of(COLOR_MATRIX[0], [1000; 3]),
+                matrix_of(CAMERA_CALIBRATION[0], cc),
+                light(0, 21),
+                text(CAMERA_CALIBRATION_SIGNATURE, signature),
+                text(PROFILE_CALIBRATION_SIGNATURE, signature),
+            ])
+        };
+        let camera = own([2000, 1000, 1000], "com.a");
+        let red = |p: ColorProfile| p.for_camera(&camera).calibrations[0].cc[0][0];
+        expect_that!(red(own([1000; 3], "com.a")), eq(2.0));
+        expect_that!(red(own([1000; 3], "com.b")), eq(1.0));
+    }
+
+    #[gtest]
+    fn a_dcp_may_be_big_endian() {
+        let mut fields = image_fields(1, 1, 8, 1, 34892, 1);
+        fields.extend([matrix_of(COLOR_MATRIX[0], [900, 1000, 800]), light(0, 21)]);
+        let mut file = build(fields, &[vec![1]], false, false);
+        file[2..4].copy_from_slice(b"CR");
+        let profile = ColorProfile::from_dcp(&file).unwrap();
+        expect_that!(profile.illuminants(), eq(1));
     }
 
     fn three(third: Vec<Field>) -> ColorProfile {

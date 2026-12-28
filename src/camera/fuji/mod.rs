@@ -953,4 +953,40 @@ pub(crate) mod tests {
             }
         }
     }
+
+    #[gtest]
+    fn a_bare_section_is_sized_by_its_table() {
+        let samples: Vec<u16> = (0..8 * 6).map(|i| 500 + i * 3).collect();
+        let raw = samples.as_slice().iter().flat_map(|v| v.to_le_bytes());
+        let raw: Vec<u8> = raw.collect();
+        let of = |[h, w]: [u16; 2], layout: u8, most| {
+            let size = [h, w].map(u16::to_be_bytes);
+            let table = [
+                (RAW_SIZE, size.as_flattened()),
+                (SENSOR_SIZE, &[0, 100, 0, 80][..]),
+                (LAYOUT, &[0, layout]),
+                (BLACK, &[0, 1, 0, 2, 0, 3, 1, 0]),
+            ];
+            bare(&raw, &[], &table, 1, most)
+        };
+        let (image, wide) = of([6, 8], 8, 48).unwrap();
+        expect_that!((image.width, image.height), eq((8, 6)));
+        expect_that!(image.data, eq(&samples));
+        expect_that!(image.black, some(eq([1.0, 2.0, 3.0, 256.0])));
+        expect_true!(image.cfa.is_some() && wide.is_none());
+        let refused = |size, layout, most| of(size, layout, most).err().unwrap();
+        // A turned one is refused by the size it would come out at, 40 x 100 put upright.
+        let (w, h) = upright_size(40, 100);
+        for (layout, name) in [(8, "8x6".to_owned()), (0, format!("{w}x{h}"))] {
+            let error = refused([6, 8], layout, 47);
+            expect_true!(matches!(error, Error::TooLarge(_)));
+            expect_true!(error.to_string().ends_with(&name), "{error}");
+        }
+        for size in [[0, 8], [6, 0]] {
+            for layout in [0, 8] {
+                let error = refused(size, layout, 48);
+                expect_true!(matches!(error, Error::Damaged(_)), "{error}");
+            }
+        }
+    }
 }

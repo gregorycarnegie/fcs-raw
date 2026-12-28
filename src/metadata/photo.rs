@@ -290,8 +290,8 @@ struct Held<'a> {
     icc: Option<Vec<u8>>,
 }
 
-const XMP_PACKET: u16 = 0x02BC;
-const IPTC_RECORDS: u16 = 0x83BB;
+pub(super) const XMP_PACKET: u16 = 0x02BC;
+pub(super) const IPTC_RECORDS: u16 = 0x83BB;
 const PHOTOSHOP_BLOCKS: u16 = 0x8649;
 const ICC_PROFILE: u16 = 0x8773;
 

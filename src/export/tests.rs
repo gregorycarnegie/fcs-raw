@@ -517,3 +517,45 @@ fn rows_go_in_runs() {
     expect_that!(runs(1024, 200, true), eq(&vec![0..170, 170..200]));
     expect_that!(runs(400_000, 2, false), eq(&vec![0..1, 1..2]));
 }
+
+/// A grey device's picture has one sample to a pixel, in the files that can hold one.
+#[googletest::test]
+fn grey_devices_get_grey_files() {
+    let grey = moxcms::ColorProfile::new_gray_with_gamma(2.2).encode();
+    let grey = IccProfile::new(&grey.unwrap()).unwrap();
+    let to = crate::IccTransform::new(&grey, crate::Intent::Relative, false).unwrap();
+    let light = RgbF32 {
+        width: 16,
+        height: 8,
+        pixels: vec![0.5f32.powf(2.2); 16 * 8 * 3],
+        space: ColorSpace::LinearSrgb,
+    };
+    let eight = to.to_8(&light).unwrap();
+    let sixteen = to.to_16(&light).unwrap();
+    expect_that!(eight, len(eq(16 * 8)));
+    expect_that!(eight, each(all![ge(127), le(128)]));
+    expect_that!(sixteen, each(all![ge(32700), le(32835)]));
+    let picture = Picture::device(16, 8, Samples::Eight(&eight), &grey);
+    let file = |codec| Export::new(codec).encode(&picture).unwrap();
+
+    let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(file(JPEG)));
+    decoder.decode_headers().unwrap();
+    expect_that!(decoder.info().map(|i| i.components), some(eq(1)));
+    let png = chunks(&file(Codec::Png));
+    expect_that!((png[0].1[8], png[0].1[9]), eq((8, 0)));
+    let tiff = file(TIFF);
+    expect_that!(read_tiff(&tiff), eq(&eight));
+    let tiff = Tiff::new(&tiff).unwrap();
+    let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+    expect_that!(tiff.uint(&ifd, 0x0106), ok(eq(1)));
+}
+
+/// A decoder is told when it needs more than 16 bits to undo the coding.
+#[googletest::test]
+fn deep_jpeg_xl_says_its_level() {
+    let (fine, coarse) = (sixteen(8, 8), eight(8, 8));
+    let file = |picture: &Picture| Export::new(Codec::JpegXl).encode(picture).unwrap();
+    let has = |file: &[u8]| file.windows(4).any(|w| w == b"jxll");
+    expect_true!(has(&file(&Picture::rgb16(&fine, ColorSpace::Srgb))));
+    expect_false!(has(&file(&Picture::rgb8(&coarse, ColorSpace::Srgb))));
+}

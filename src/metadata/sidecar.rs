@@ -249,4 +249,16 @@ mod tests {
         expect_that!(Sidecar::open(&path), err(anything()));
         expect_that!(Sidecar::open(&place.0), err(anything()));
     }
+
+    #[gtest]
+    fn only_a_sidecar_that_is_not_there_is_empty() {
+        let place = Place::new("contents");
+        let path = place.0.join("a.xmp");
+        expect_that!(contents(&path), ok(none()));
+        // No system has a file of this name, which is not the same as having none.
+        expect_that!(contents(Path::new("a\0b")), err(pat!(Error::Io(_))));
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(MAX_SIZE + 1).unwrap();
+        expect_that!(contents(&path), err(pat!(Error::TooLarge(_))));
+    }
 }

@@ -71,5 +71,10 @@ mod tests {
         let (w, h, out) = upright(3, 2, 1, b"abcdef".to_vec(), orientation);
         assert_that!((w, h), eq((width, 6 / width)));
         assert_that!(out, eq(&want.as_bytes().to_vec()));
+        // A pixel's samples stay together.
+        let pair = |c: &u8| [*c, c.to_ascii_uppercase()];
+        let two = b"abcdef".iter().flat_map(pair).collect();
+        let want: Vec<u8> = want.as_bytes().iter().flat_map(pair).collect();
+        assert_that!(upright(3, 2, 2, two, orientation).2, eq(&want));
     }
 }
