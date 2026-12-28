@@ -1,6 +1,8 @@
 //! A JPEG file's marker segments: its size, profile and metadata, read without decoding it.
 
-pub(crate) use crate::jpeg_segments::{SOS, Segment, end, segments};
+pub(crate) use crate::jpeg_segments::{SOS, segments};
+#[cfg(feature = "metadata")]
+pub(crate) use crate::jpeg_segments::{Segment, end};
 
 pub(crate) const APP1: u8 = 0xE1;
 pub(crate) const APP2: u8 = 0xE2;
@@ -101,6 +103,7 @@ pub(crate) mod tests {
         [&[0xFF, 0xD8][..], &parts.concat(), &[0xFF, SOS, 0, 2, 9]].concat()
     }
 
+    #[cfg(feature = "metadata")]
     #[gtest]
     fn a_picture_ends_after_its_last_scan() {
         // Coded data, a restart, a second scan after a table, and filling.

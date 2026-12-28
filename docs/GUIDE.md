@@ -19,6 +19,9 @@ cargo run --release --example edit   -- <photo> <out: .jpg .png .tif .jxl .dng> 
 cargo run --release --example batch  -- <folder> <out folder> [<longest side>]
 ```
 
+A program that needs only some of this can leave the rest out: see the README's
+[features](../README.md#features).
+
 More on [editing](EDITING.md), [metadata](METADATA.md), [export](EXPORT.md) and
 [colour](COLOR.md).
 

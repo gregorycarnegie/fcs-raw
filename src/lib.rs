@@ -11,21 +11,36 @@
 //! let image = raw.develop()?; // 8-bit sRGB (`develop16` for 16-bit); rotate by `raw.orientation`
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! Decoding and developing are always there. The features `edit`, `export`, `icc`, `jxl` (reading
+//! DNGs compressed with JPEG XL) and `metadata` are on by default, and add the rest.
 #![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+// Helpers of a part left out by its feature; CI looks for dead code with every part in.
+#![cfg_attr(
+    not(all(feature = "edit", feature = "export", feature = "jxl")),
+    allow(dead_code)
+)]
 
 mod bits;
 mod camera;
 mod codecs;
 mod develop;
 mod dng;
+#[cfg(feature = "edit")]
 pub mod edit;
+#[cfg(feature = "export")]
 pub mod export;
 mod geometry;
+#[cfg(feature = "icc")]
 mod icc;
 mod inspect;
 mod jpeg_file;
 mod jpeg_segments;
+#[cfg(feature = "metadata")]
 pub mod metadata;
+#[cfg(not(feature = "metadata"))]
+mod metadata;
 mod orient;
 mod raw;
 mod rendered;
@@ -45,12 +60,13 @@ pub use dng::colour::ColorProfile;
 pub use dng::gain_table::GainTableMap;
 pub use dng::opcodes::{Late, Radial, Warp};
 pub use geometry::Rect;
+#[cfg(feature = "icc")]
 pub use icc::{IccProfile, IccTransform, Intent};
 pub use inspect::{
     Encoding, Format, Inspection, MAX_FILE, Preview, PreviewColor, Source, Warning, inspect,
     inspect_from,
 };
-pub use raw::{Black, ColorSource, Corrected, MAX_PIXELS, Raw};
+pub use raw::{Black, ColorSource, Corrected, LensProfile, MAX_PIXELS, Raw};
 pub use shot::Shot;
 
 use camera::canon::{cr3, crw};

@@ -5,25 +5,10 @@ use super::params::OpticsParams;
 use crate::dng::opcodes::Warp;
 use crate::raw::Raw;
 use crate::xml::{self, Element};
-use crate::{Error, Result};
+use crate::{Error, LensProfile, Result};
 
 /// Even steps from the centre to the corner of a [`LensProfile`]'s tables.
 const STEPS: usize = 128;
-
-/// What a lens does to a picture, at one focal length and aperture.
-///
-/// This crate brings no profiles: Lensfun's database is CC BY-SA 3.0, and LCP files that come
-/// with Adobe's software are not for passing on. An app gives the file it has the right to.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LensProfile {
-    /// The lens, as the profile names it.
-    pub name: String,
-    /// By distance from the picture's centre in even steps from 0 to the corner, how many times
-    /// farther out than it should be red, green and blue are.
-    pub distortion: Option<[Vec<f32>; 3]>,
-    /// By the same steps, the part of the light that is left.
-    pub vignetting: Option<Vec<f32>>,
-}
 
 /// How a picture was taken, to choose from a profile's measurements by.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -332,19 +317,6 @@ impl LensProfile {
         self.is_usable()
             .then_some(self)
             .ok_or_else(|| "lens profile does not describe a lens".into())
-    }
-
-    /// Whether its tables are long enough and their numbers sane.
-    pub(crate) fn is_usable(&self) -> bool {
-        let rises = |t: &Vec<f32>| {
-            let last = (t.len().max(2) - 1) as f32;
-            let r = |i: usize| i as f32 / last * t[i];
-            t.len() >= 2
-                && t.iter().all(|v| (0.2..5.0).contains(v))
-                && (1..t.len()).all(|i| r(i) > r(i - 1))
-        };
-        let lit = |t: &Vec<f32>| t.len() >= 2 && t.iter().all(|v| (0.02..50.0).contains(v));
-        self.distortion.iter().flatten().all(rises) && self.vignetting.iter().all(lit)
     }
 }
 

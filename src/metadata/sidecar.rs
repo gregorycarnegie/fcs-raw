@@ -1,7 +1,6 @@
 //! Sidecars: XMP files beside photos, which are left as they are.
 
-use super::xmp::{Property, Xmp, ns};
-use crate::edit::DevelopParams;
+use super::xmp::Xmp;
 use crate::{Error, Result};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -146,25 +145,6 @@ fn replace(
     done
 }
 
-/// The property that holds a recipe.
-const RECIPE: &str = "Develop";
-
-impl Xmp {
-    /// The edit recipe this crate stored in it; `None` without one. An error is for one of a
-    /// later version, or a damaged one: it can still be kept, or taken out by its name,
-    /// `Develop` of [`ns::FCS_RAW`].
-    pub fn recipe(&self) -> Result<Option<DevelopParams>> {
-        let text = self.text(ns::FCS_RAW, RECIPE);
-        text.map(DevelopParams::from_json).transpose()
-    }
-
-    /// Stores an edit recipe, with the version of its settings. Other programs keep it but do
-    /// not follow it, and what they store of their own edits is left as it is.
-    pub fn set_recipe(&mut self, params: &DevelopParams) {
-        self.set(Property::text(ns::FCS_RAW, RECIPE, &params.to_json()));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,30 +195,13 @@ mod tests {
 
         let mut sidecar = Sidecar::open(&adobe).unwrap();
         rated(&mut sidecar, 3);
-        let params = DevelopParams {
-            exposure: 0.5,
-            ..Default::default()
-        };
-        sidecar.xmp.set_recipe(&params);
         sidecar.save().unwrap();
         expect_that!(Sidecar::find(&photo), eq(&adobe));
         rated(&mut sidecar, 4);
         sidecar.save().unwrap();
         let back = Sidecar::open(&adobe).unwrap();
         expect_that!(back.xmp, eq(&sidecar.xmp));
-        expect_that!(back.xmp.recipe(), ok(some(eq(&params))));
         expect_that!(place.files(), len(eq(2)));
-    }
-
-    #[gtest]
-    fn a_later_recipe_is_kept_but_not_followed() {
-        let mut xmp = Xmp::default();
-        expect_that!(xmp.recipe(), ok(none()));
-        let later = Property::text(ns::FCS_RAW, RECIPE, r#"{"version":999}"#);
-        xmp.set(later.clone());
-        expect_that!(xmp.recipe(), err(anything()));
-        let back = Xmp::parse(xmp.to_sidecar().unwrap().as_bytes()).unwrap();
-        expect_that!(back.properties, elements_are![eq(&later)]);
     }
 
     #[gtest]

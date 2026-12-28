@@ -54,6 +54,27 @@ let jpeg = Export::new(Codec::Jpeg { quality: 90 })
 | See how accurate colour and lens corrections are | [COLOR.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/COLOR.md) |
 | Call it from C or Python: not published, what was tried | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
 
+## Features
+
+Decoding and developing are always there. The rest is on by default, and a program can leave it
+out, with the crates it needs:
+
+| Feature | What it adds | Crates |
+|---|---|---|
+| `edit` | `edit`: the editor and its saved settings | serde, serde_json |
+| `metadata` | `metadata`: EXIF, IPTC, XMP, makers' notes and sidecars, read and written | none |
+| `icc` | `IccProfile` and `IccTransform`: device colours and soft proofs | moxcms |
+| `export` | `export`: JPEG, PNG, TIFF, JPEG XL and DNG files; turns on `metadata` and `icc` | jpeg-encoder, miniz_oxide, zune-jpegxl |
+| `jxl` | Reading DNGs compressed with JPEG XL, which are `Unsupported` without it | jxl-oxide |
+
+```toml
+fcs-raw = "0.2"                                                         # all of it
+fcs-raw = { version = "0.2", default-features = false }                 # decode and develop
+fcs-raw = { version = "0.2", default-features = false, features = ["edit", "jxl"] }
+```
+
+All of it is 61 crates; decoding and developing alone, 28.
+
 ## What it decodes
 
 DNG, colour-filter (Bayer and X-Trans) and linear (demosaiced) images:

@@ -470,6 +470,7 @@ proptest! {
 pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let mut xmp = Xmp::default();
     says("A caption: Ünï 道")(&mut xmp).unwrap();
+    #[cfg(feature = "edit")]
     xmp.set_recipe(&Default::default());
     let note = [text(0x95, "EF50mm f/1.8"), Entry(1, 3, vec![2, 1])];
     vec![

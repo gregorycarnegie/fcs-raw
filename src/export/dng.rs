@@ -310,6 +310,7 @@ mod tests {
     use crate::dng::colour::*;
     use crate::dng::opcodes::{Radial, Warp};
     use crate::dng::tests::{Field, cfa_dng};
+    use crate::metadata::xmp::{Property, ns};
     use crate::raw::Black;
     use crate::{Cfa, Source, decode};
     use googletest::prelude::*;
@@ -514,12 +515,15 @@ mod tests {
         about.shot.make = Some("Acme".into());
         about.shot.iso = Some(200);
         let mut xmp = crate::metadata::Xmp::default();
-        xmp.set_recipe(&Default::default());
+        xmp.set(Property::text(ns::FCS_RAW, "Develop", "{}"));
         about.xmp = Some(xmp);
         let file = Dng::new().metadata(&about).encode(&raw).unwrap();
         let said = crate::metadata::read(&file).unwrap();
         expect_eq!(said.shot.iso, Some(200));
-        expect_true!(said.xmp.unwrap().recipe().unwrap().is_some());
+        expect_that!(
+            said.xmp.unwrap().text(ns::FCS_RAW, "Develop"),
+            some(eq("{}"))
+        );
         // No curve was said, so none is.
         let mut raw = raw;
         let has_curve = |raw: &Raw| {

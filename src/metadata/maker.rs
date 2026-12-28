@@ -5,7 +5,7 @@ mod lenses;
 
 use super::tags::{Directory, Role, Vendor, latin};
 use super::{Fields, words};
-use crate::edit::LensProfile;
+use crate::LensProfile;
 use crate::tiff::reads;
 use std::fmt;
 

@@ -59,10 +59,11 @@ mod tests;
 mod tone;
 mod white;
 
+pub use crate::LensProfile;
 pub use curve::Curve;
 pub use look::ProfileUsed;
 pub use mask::{HueRange, Join, Kind, LuminanceRange, Mask, Place, Shape};
-pub use optics::{LensProfile, Shooting};
+pub use optics::Shooting;
 pub use params::{
     ColorParams, CurveParams, Demosaic, DetailParams, DevelopParams, Display, Filmic, FrameParams,
     Grading, Highlights, LocalEdit, Mix, OpticsParams, PARAMS_VERSION, ParametricCurve, Rendering,

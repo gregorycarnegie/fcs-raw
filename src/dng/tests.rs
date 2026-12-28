@@ -9,9 +9,7 @@ use crate::dng::colour::{
     PROFILE_HUE_SAT_MAP_ENCODING, PROFILE_LOOK_TABLE_DATA, PROFILE_LOOK_TABLE_DIMS,
     PROFILE_LOOK_TABLE_ENCODING, PROFILE_TONE_CURVE,
 };
-use crate::dng::layout::{
-    DEFLATE, FloatTile, JPEG_XL, LOSSY_JPEG, ROWS_PER_STRIP, TILE_LENGTH, jpeg_xl,
-};
+use crate::dng::layout::{DEFLATE, FloatTile, JPEG_XL, LOSSY_JPEG, ROWS_PER_STRIP, TILE_LENGTH};
 use crate::raw::MAX_PIXELS;
 use googletest::prelude::*;
 use rstest::rstest;
@@ -882,8 +880,10 @@ const FLOAT_JXL: [u8; 79] = [
     0x18, 0x8b, 0x15, 0x42, 0xfa, 0xd2, 0x7f, 0x02, 0x00, 0x00, 0xf4, 0x00, 0x00, 0x38, 0x02,
 ];
 
+#[cfg(feature = "jxl")]
 #[gtest]
 fn a_jpeg_xl_tile_of_floats_is_not_one_of_integers() {
+    use super::layout::jpeg_xl;
     let mut fields = image_fields(2, 1, 32, JPEG_XL, LINEAR_RAW, 1);
     fields.push(Field(SAMPLE_FORMAT, 3, vec![3]));
     let raw = decode(&build(fields, &[FLOAT_JXL.to_vec()], false, true)).unwrap();
@@ -1165,8 +1165,18 @@ const SMALL_JXL: [u8; 112] = [
     0x86, 0x2a, 0xaf, 0xf2, 0x2a, 0x9f, 0xab, 0x2a, 0xaf, 0xf2, 0x01, 0xb0, 0x00, 0x60, 0x0c, 0x00,
 ];
 
+#[cfg(not(feature = "jxl"))]
+#[test]
+fn a_jpeg_xl_tile_is_unsupported_without_its_reader() {
+    let fields = image_fields(4, 3, 16, JPEG_XL, LINEAR_RAW, 3);
+    let dng = build(fields, &[SMALL_JXL.to_vec()], false, true);
+    assert!(matches!(decode(&dng), Err(Error::Unsupported(_))));
+}
+
+#[cfg(feature = "jxl")]
 #[gtest]
 fn a_jpeg_xl_tile_gives_back_its_integers() {
+    use super::layout::jpeg_xl;
     let want: Vec<u16> = (0..36u32)
         .map(|i| ((i * 997 + 123) % 65536) as u16)
         .collect();
@@ -1805,6 +1815,7 @@ fn mixed_opcodes(cfa: bool, warp: u32) -> Vec<u8> {
 /// of `dng_validate -16 -3`), here at three columns of three rows, although the gains before a
 /// mosaic's warp are applied before its demosaic. The SDK places a warp's pixels to about a tenth of
 /// one, a fifth for a fisheye's.
+#[cfg(feature = "edit")]
 #[rstest]
 #[case::linear(mixed_opcodes(false, 1), 0.002, [[0.2931, 0.3002, 0.4877], [0.4457, 0.3136, 0.4034], [0.6345, 0.3686, 0.3709], [0.3103, 0.3232, 0.5713], [0.4628, 0.3654, 0.4683], [0.6827, 0.4760, 0.4448], [0.3396, 0.3644, 0.6966], [0.4951, 0.4381, 0.5576], [0.7619, 0.6291, 0.5487]])]
 #[case::mosaic(mixed_opcodes(true, 1), 0.002, [[0.2931, 0.3374, 0.4878], [0.4457, 0.3534, 0.4026], [0.6346, 0.4153, 0.3709], [0.3103, 0.3656, 0.5712], [0.4628, 0.4127, 0.4680], [0.6827, 0.5361, 0.4449], [0.3397, 0.4135, 0.6966], [0.4951, 0.4935, 0.5584], [0.7620, 0.7009, 0.5488]])]
@@ -1973,6 +1984,7 @@ fn profiled(three: bool) -> Vec<u8> {
 
 /// The editor gives what Adobe's DNG SDK 1.7.1 makes of the same profile (the picture of
 /// `dng_validate -16 -tif`), at the middle of each patch.
+#[cfg(feature = "edit")]
 #[rstest]
 #[case::three_lights(true, [[0.8876, 0.7132, 0.6663], [0.9228, 0.5279, 0.3779], [0.6751, 0.7148, 0.5898], [0.6354, 0.5755, 0.7145], [0.4682, 0.3772, 0.3845], [0.9541, 0.7117, 0.5347], [0.7929, 0.5521, 0.6516], [0.7082, 0.6524, 0.7329]])]
 #[case::two_lights(false, [[0.8633, 0.7781, 0.7887], [0.9466, 0.6124, 0.5229], [0.6225, 0.7445, 0.6934], [0.5975, 0.6115, 0.7807], [0.4219, 0.3881, 0.4297], [0.9386, 0.7886, 0.6916], [0.7543, 0.5909, 0.7273], [0.6369, 0.6610, 0.7792]])]

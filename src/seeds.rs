@@ -1,5 +1,6 @@
 //! The fuzz targets' seeds.
 
+#[cfg(all(feature = "edit", feature = "export"))]
 /// Regenerate the seeds of the fuzz targets. `raw` takes every format: one file per DNG decoder
 /// path and one per other container, so the fuzzer starts past each magic. `metadata` takes what
 /// says something of a picture, and `edit` settings and a raw file. Run with
@@ -21,6 +22,7 @@ fn write_fuzz_seeds() {
     }
 }
 
+#[cfg(all(feature = "edit", feature = "export"))]
 fn about_seeds() -> Vec<(&'static str, Vec<u8>)> {
     [
         crate::metadata::tests::fuzz_seeds(),
@@ -30,6 +32,7 @@ fn about_seeds() -> Vec<(&'static str, Vec<u8>)> {
     .concat()
 }
 
+#[cfg(all(feature = "edit", feature = "export"))]
 /// JSON, a NUL and a raw file each.
 fn edit_seeds() -> Vec<(&'static str, Vec<u8>)> {
     let presets = [
@@ -50,6 +53,7 @@ fn edit_seeds() -> Vec<(&'static str, Vec<u8>)> {
         .collect()
 }
 
+#[cfg(all(feature = "edit", feature = "export"))]
 #[test]
 fn what_a_seed_says_reads() {
     for (name, bytes) in about_seeds() {
@@ -92,6 +96,9 @@ pub(crate) fn all_seeds() -> Vec<(&'static str, Vec<u8>)> {
         crate::camera::sigma::tests::fuzz_seeds(),
     ]
     .concat()
+    .into_iter()
+    .filter(|(name, _)| cfg!(feature = "jxl") || !name.contains("jpeg_xl"))
+    .collect()
 }
 
 #[test]

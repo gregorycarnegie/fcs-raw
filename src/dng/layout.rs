@@ -152,6 +152,7 @@ fn jpeg_xl_floats(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<Vec<f32
 
 /// A JPEG XL tile's samples, and how many bits they had if they were integers, which come as
 /// fractions of the most those hold.
+#[cfg(feature = "jxl")]
 fn jpeg_xl_samples(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<(Vec<f32>, Option<u32>)> {
     use jxl_oxide::{AllocTracker, JxlImage, image::BitDepth};
     let failed = |e: Box<dyn std::error::Error + Send + Sync>| {
@@ -180,6 +181,13 @@ fn jpeg_xl_samples(tile: &[u8], w: usize, h: usize, cpp: usize) -> Result<(Vec<f
         ));
     }
     Ok((pixels.buf().to_vec(), bits))
+}
+
+#[cfg(not(feature = "jxl"))]
+fn jpeg_xl_samples(_: &[u8], _: usize, _: usize, _: usize) -> Result<(Vec<f32>, Option<u32>)> {
+    Err(Error::Unsupported(
+        "DNG is compressed with JPEG XL, which this program was built without (fcs-raw's `jxl` feature)".into(),
+    ))
 }
 
 /// Decode every tile (or strip) into one interleaved buffer of stored sample values.

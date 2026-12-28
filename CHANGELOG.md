@@ -6,6 +6,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Added
 
 - `edit`: an editor. `DevelopParams` are the settings, saved as versioned JSON; `Editor` renders
@@ -30,8 +32,13 @@ Notable changes to fcs-raw, newest first, in the format of
 - `Raw::recover_highlights`: set it to develop highlights where one or two colours clipped
   from what the others measured. Off by default.
 
+- Features `edit`, `export`, `icc`, `jxl` and `metadata`, all on by default. With
+  `default-features = false` the crate only decodes and develops, and brings 28 crates, not 61.
+
 ### Changed
 
+- Reading DNGs compressed with JPEG XL is now the feature `jxl`. Programs that turn default features
+  off need to name it.
 - Bayer files develop with a better demosaic: edges keep their colour, with less zipper pattern
   and coloured noise. Developing takes about a quarter longer.
 - Samsung SRW, Canon CR3 and Nikon NEF files and uncompressed 10-, 12- and 14-bit samples
@@ -95,5 +102,6 @@ First release.
 - Damaged files open with what survives, flagged by `Raw::partial`.
 - `Error`, which tells an unrecognized file from an unsupported, oversized or damaged one.
 
-[Unreleased]: https://github.com/gregorycarnegie/fcs-raw/commits/main
+[Unreleased]: https://github.com/gregorycarnegie/fcs-raw/compare/v0.2.0...HEAD
+[0.2.0]: https://crates.io/crates/fcs-raw/0.2.0
 [0.1.0]: https://crates.io/crates/fcs-raw/0.1.0

@@ -39,6 +39,15 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      # Each part of the crate must build without the others, and decoding without any of them.
+      - name: Features
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          for features in "" edit export icc jxl metadata; do
+            echo "features: ${features:-none}"
+            cargo clippy --locked --lib --tests --no-default-features --features "$features" -- -D warnings
+          done
+          cargo test --locked --lib --no-default-features
       - name: Document
         if: matrix.os == 'ubuntu-latest'
         run: cargo doc --locked --no-deps
