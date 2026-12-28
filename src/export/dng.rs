@@ -317,7 +317,16 @@ mod tests {
     use rstest::rstest;
 
     fn matrix_of(tag: u16, diagonal: [u32; 3]) -> Field {
-        let one = |i: usize| [if i % 4 == 0 { diagonal[i / 4] } else { 30 }, 1000];
+        let one = |i: usize| {
+            [
+                if i.is_multiple_of(4) {
+                    diagonal[i / 4]
+                } else {
+                    30
+                },
+                1000,
+            ]
+        };
         Field(tag, 10, (0..9).flat_map(one).collect())
     }
 

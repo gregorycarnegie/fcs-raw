@@ -315,7 +315,7 @@ pub(crate) fn load<R: Read + Seek>(reader: R) -> Result<Sparse<R>> {
         Format::X3f => file.x3f()?,
         Format::Cr3 => file.cr3()?,
         Format::Jpeg => {
-            file.jpeg(0)?;
+            file.jpeg(0, usize::MAX)?;
             let shot = Shot::of(&file.bytes);
             if shot.make.is_some_and(|m| m.contains("aspberry")) {
                 file.fill(0, file.bytes.len())?;
@@ -327,7 +327,7 @@ pub(crate) fn load<R: Read + Seek>(reader: R) -> Result<Sparse<R>> {
         .map(|jpeg| offset(&file.bytes, jpeg))
         .collect();
     for at in placed {
-        file.jpeg(at)?;
+        file.jpeg(at, JPEG_HEAD)?;
     }
     Ok(file)
 }
@@ -522,12 +522,15 @@ fn jpegs(bytes: &[u8], format: Format) -> Vec<&[u8]> {
     }
 }
 
+/// The part of a preview that is searched for its size.
+const JPEG_HEAD: usize = 1 << 20;
+
 fn jpeg_preview(bytes: &[u8], jpeg: &[u8]) -> Option<Preview> {
     if jpeg.get(1..3)? != [0xD8, 0xFF] {
         return None;
     }
     // The header with Minolta's first byte put back.
-    let segments_end = jpeg.len().min(1 << 20);
+    let segments_end = jpeg.len().min(JPEG_HEAD);
     let head = [&[0xFF], &jpeg[1..segments_end]].concat();
     let (width, height) = jpeg_file::size(&head).filter(|_| jpeg_file::is_picture(&head))?;
     let tiff = Tiff::of_jpeg(&head);
@@ -749,7 +752,7 @@ impl<R: Read + Seek> Sparse<R> {
                         shift: 0,
                     };
                     let raw = place.uint(&ifd, e.tag).unwrap_or(0) as usize;
-                    self.jpeg(base.saturating_add(raw))?;
+                    self.jpeg(base.saturating_add(raw), JPEG_HEAD)?;
                 }
                 if noted
                     || !matches!(
@@ -812,29 +815,35 @@ impl<R: Read + Seek> Sparse<R> {
         Ok(Some(start - base + header))
     }
 
-    /// The segments of the JPEG at `at`, up to its scan.
-    fn jpeg(&mut self, at: usize) -> Result<()> {
+    /// The segments of the JPEG at `at`, up to its scan. Where they do not follow each other, its
+    /// first `most` bytes: a decoder searches past what is between them.
+    fn jpeg(&mut self, at: usize, most: usize) -> Result<()> {
         let mut next = at.saturating_add(2);
         for _ in 0..1024 {
             self.fill(next, 4)?;
-            let Some(&[0xFF, marker, hi, lo]) = self.bytes.get(next..next.saturating_add(4)) else {
+            let Some(&[0xFF, marker @ (0xC0..=0xCF | 0xDA..=0xFE), hi, lo]) =
+                self.bytes.get(next..next.saturating_add(4))
+            else {
                 break;
             };
             let len = usize::from(u16::from_be_bytes([hi, lo]));
             self.fill(at, 4)?;
             self.fill(next, 2 + len)?;
-            if marker == jpeg_file::SOS || len < 2 {
+            if len < 2 {
                 break;
+            }
+            if marker == jpeg_file::SOS {
+                return Ok(());
             }
             next += 2 + len;
         }
-        Ok(())
+        self.fill(at, most)
     }
 
     fn raf(&mut self) -> Result<()> {
         let word = |file: &Self, at| be32(&file.bytes, at).unwrap_or(0);
         let preview = word(self, 84);
-        self.jpeg(preview)?;
+        self.jpeg(preview, JPEG_HEAD)?;
         let (table, len) = (word(self, 92), word(self, 96));
         self.fill(table, len.min(MAX_VALUE))?;
         let raw = word(self, 100);
@@ -1082,6 +1091,19 @@ mod tests {
         assert_that!(told.previews[0].extract(&file).unwrap(), eq(&picture));
         if let Ok(raw) = crate::decode(&file) {
             assert_that!(raw.require_sensor().is_err(), eq(true));
+        }
+    }
+
+    /// Decoders search past what is between a damaged JPEG's segments, so a reader has to as well.
+    #[gtest]
+    fn strays_between_a_jpegs_segments_are_the_same_through_a_reader() {
+        let picture = jpeg(64, 32, true, 0, 7);
+        let comment = jpeg_file::tests::segment(0xFE, &[1; 5000]);
+        let strayed = [&picture[..2], &comment, b"stray", &picture[2..]].concat();
+        for file in [strayed.clone(), high_efficiency_file(&strayed)] {
+            let told = inspect(&file).unwrap();
+            expect_that!(told.size, some(eq((64, 32))));
+            expect_that!(inspect_from(Cursor::new(&file)), ok(eq(&told)));
         }
     }
 

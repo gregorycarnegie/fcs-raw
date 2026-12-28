@@ -1745,7 +1745,11 @@ fn mixed_opcodes(cfa: bool, warp: u32) -> Vec<u8> {
         ops.op(8, &head, k, &[], &[])
     };
     let rows = |ops: Ops, id: u32, by: &dyn Fn(f32) -> f32| {
-        let (n, across) = if id % 2 == 0 { (h, false) } else { (w, true) };
+        let (n, across) = if id.is_multiple_of(2) {
+            (h, false)
+        } else {
+            (w, true)
+        };
         let head = [&area(0, 3)[..], &[n]].concat();
         let last = if across { w - 1 } else { h - 1 } as f32;
         let v: Vec<f32> = (0..n).map(|i| by(i as f32 / last)).collect();
