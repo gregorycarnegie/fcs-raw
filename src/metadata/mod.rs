@@ -28,7 +28,8 @@ mod recipe;
 #[cfg(feature = "metadata")]
 mod sidecar;
 mod tags;
-#[cfg(all(test, feature = "metadata"))]
+#[cfg(test)]
+#[cfg(feature = "metadata")]
 pub(crate) mod tests;
 #[cfg(feature = "metadata")]
 mod update;
