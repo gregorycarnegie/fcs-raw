@@ -5,7 +5,7 @@ use crate::dng::tests::{Field as Entry, cfa_dng};
 use crate::metadata::iptc::tests::record;
 use crate::metadata::tests::{directory, holds, jpeg, text, with_segment};
 use crate::metadata::xmp::ArrayKind;
-use crate::metadata::{Tag, tags::Value};
+use crate::metadata::{Tag, iptc_places, tags::Value};
 use crate::tiff::tags::EXIF_IFD;
 use googletest::prelude::*;
 use rstest::rstest;
@@ -110,7 +110,8 @@ fn a_patch_knows_what_it_added() {
     expect_true!(patch.is_alone(&(at + 5..at + 6)));
     patch.used.push(at + 4..at + 5);
     expect_false!(patch.is_alone(&(at..at + 5)));
-    expect_true!(patch.is_alone(&(at..at + 4)));
+    // The rest of it is another's.
+    expect_false!(patch.is_alone(&(at..at + 4)));
     patch.clear(at..at + 5);
     expect_that!(&patch.bytes[at..at + 5], eq(b"abcde"));
     patch.used.pop();
@@ -289,7 +290,7 @@ fn redacted_records_and_blocks() {
     expect_false!(holds(&new, "hh"));
     expect_true!(new.starts_with(other));
     let new = blocks(&both, &vec![], CAMERA);
-    expect_that!(iptc::blocks(&new), len(eq(1)));
+    expect_that!(iptc_places::blocks(&new), len(eq(1)));
     expect_true!(new.starts_with(b"8BIM\x04\x04"));
     expect_that!(blocks(other, &vec![], CAMERA), len(eq(0)));
 }

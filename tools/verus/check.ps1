@@ -18,6 +18,9 @@ function Update-SourceOnce([string] $source, [string] $before, [string] $after) 
 $files = [ordered]@{
     tiff_reads = 'src/tiff/reads.rs'
     jpeg_segments = 'src/jpeg_segments.rs'
+    iptc_places = 'src/metadata/iptc_places.rs'
+    spans = 'src/metadata/spans.rs'
+    jpeg_parts = 'src/metadata/jpeg_parts.rs'
     msb_bits = 'src/bits/msb.rs'
     huffman = 'src/bits/huffman.rs'
     packed = 'src/bits/packed.rs'
@@ -116,6 +119,18 @@ try {
         @('jpeg_segments', "if len < 2 || len > jpeg.len() - at - 2 {`n                return out;", "if len > jpeg.len() - at - 2 {`n                return out;", 'JPEG segment that ends before it starts'),
         @('jpeg_segments', "if len < 2 || len > jpeg.len() - at - 2 {`n                return None;", "if len < 2 {`n                return None;", 'JPEG scan search that leaves the file'),
         @('jpeg_segments', 'return Some((out, at + 2));', 'return Some((out, at + 1));', 'JPEG picture that ends inside its last marker'),
+        @('jpeg_segments', 'at += 2; // coded data', 'at += 3; // coded data', 'JPEG scan search that steps over a marker'),
+        @('iptc_places', "if len > bytes.len() - start {", 'if len > bytes.len() {', 'IPTC record that runs past the file'),
+        @('iptc_places', 'more < 1 || more > 4 ||', 'more < 1 || more > 5 ||', 'IPTC length of more bytes than its number holds'),
+        @('iptc_places', 'if len % 2 != 0 && end < bytes.len() {', 'if len % 2 != 0 {', 'Photoshop block filled past the file'),
+        @('spans', 'if found || start != range.start', 'if start != range.start', 'TIFF change that clears values two tags share'),
+        @('spans', '&& data.len() <= range.end - at', '&& data.len() <= self.bytes.len() - at', 'TIFF change that writes over what follows a value'),
+        @('spans', '{ self.bytes[k + 12] }', '{ self.bytes[k + 11] }', 'TIFF directory whose entries move by less than one'),
+        @('spans', 'if parts[i].start < parts[i - 1].start {', 'if false {', 'TIFF whose parts out of order are blanked'),
+        @('spans', 'self.bytes[at] = if little { d } else { a };', 'self.bytes[at] = if little { a } else { d };', 'TIFF offset written in the other byte order'),
+        @('jpeg_parts', 's.marker != 0xFE && !(s.marker >= 0xE0', '!(s.marker >= 0xE0', 'redacted JPEG that keeps comments'),
+        @('jpeg_parts', 'out.push(if gone || k >= end {', 'out.push(if gone {', 'redacted JPEG that keeps what follows it'),
+        @('jpeg_parts', "at = s.end;`n        i += 1;", "at = s.start;`n        i += 1;", 'redacted JPEG that keeps the body of a segment it drops'),
         @('huffman', 'self.pos += 2;', 'self.pos += 1;', 'bit reader that keeps the stuffed zero byte'),
         @('huffman', '&= (1u64 << (k as u64)) - 1;', '&= 1u64 << (k as u64);', 'bit reader that keeps the wrong bits'),
         @('huffman', 'if code + count > limit {', 'if code + count > limit * 2 {', 'Huffman table whose codes overflow their lengths'),

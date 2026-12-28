@@ -576,7 +576,7 @@ fn a_redacted_file_has_no_place_left_anywhere() {
     expect_true!(out.ends_with(&end));
 
     // The same picture inside a DNG.
-    let end = jpeg_file::after_scan(&file).unwrap().1;
+    let end = jpeg_file::whole(&file).unwrap().1;
     let inside = jpeg_file::tests::segment(0, &file[..end]);
     let (dng, _) = dng(&[]);
     let at = dng.len() as u32;

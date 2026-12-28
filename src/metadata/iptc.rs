@@ -1,6 +1,7 @@
 //! Legacy IPTC metadata (IIM): numbered records of bytes, as programs before XMP wrote them.
 
 use super::editorial::{Editorial, Field, FieldValue, Kind};
+use super::iptc_places::{self, blocks};
 use super::tags::latin;
 
 /// More records than anyone writes; the rest are left out.
@@ -55,34 +56,13 @@ pub(super) fn room(field: Field) -> Option<usize> {
 
 /// The records in `bytes`, up to the first that is damaged.
 pub(super) fn read(bytes: &[u8]) -> Vec<IptcRecord> {
-    let mut out = Vec::new();
-    let mut rest = bytes;
-    while let [0x1C, record, dataset, hi, lo, after @ ..] = rest
-        && out.len() < MAX_RECORDS
-    {
-        let short = u16::from_be_bytes([*hi, *lo]);
-        // The top bit says that the length is in as many bytes as the rest of it counts.
-        let (len, after) = match short & 0x7FFF {
-            n if short >> 15 == 0 => (usize::from(n), after),
-            n @ 1..=4 => {
-                let Some((len, after)) = after.split_at_checked(usize::from(n)) else {
-                    break;
-                };
-                (len.iter().fold(0, |v, &b| v << 8 | usize::from(b)), after)
-            }
-            _ => break,
-        };
-        let Some((value, after)) = after.split_at_checked(len) else {
-            break;
-        };
-        out.push(IptcRecord {
-            record: *record,
-            dataset: *dataset,
-            value: value.to_vec(),
-        });
-        rest = after;
-    }
-    out
+    let places = iptc_places::records(bytes, MAX_RECORDS).into_iter();
+    let record = |r: iptc_places::Record| IptcRecord {
+        record: r.record,
+        dataset: r.dataset,
+        value: bytes[r.start..r.end].to_vec(),
+    };
+    places.map(record).collect()
 }
 
 fn write(records: &[IptcRecord]) -> Vec<u8> {
@@ -101,46 +81,25 @@ fn write(records: &[IptcRecord]) -> Vec<u8> {
     out
 }
 
-/// The blocks of Photoshop's resources: each one's number, where its data are, and where it ends.
-pub(super) fn blocks(bytes: &[u8]) -> Vec<(u16, std::ops::Range<usize>, usize)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some([b'8', b'B', b'I', b'M', hi, lo, name]) = bytes.get(at..at + 7) {
-        let start = at + 6 + (usize::from(*name) + 2) / 2 * 2;
-        let Some(len) = crate::jpeg_file::be32(bytes, start) else {
-            break;
-        };
-        let from = start + 4;
-        if bytes.len() - from < len {
-            break;
-        }
-        // Some writers leave the last one's filling out.
-        let end = (from + len + len % 2).min(bytes.len());
-        out.push((u16::from_be_bytes([*hi, *lo]), from..from + len, end));
-        at = end;
-    }
-    out
-}
-
 /// The records in Photoshop's resources.
 pub(super) fn in_blocks(bytes: &[u8]) -> Option<&[u8]> {
     let mut all = blocks(bytes).into_iter();
-    let (_, data, _) = all.find(|b| b.0 == IPTC_BLOCK)?;
-    bytes.get(data)
+    let block = all.find(|b| b.id == IPTC_BLOCK)?;
+    bytes.get(block.start..block.end)
 }
 
 /// Photoshop's resources with `iptc` for the records in them, and without their digest.
 pub(super) fn with_blocks(bytes: &[u8], iptc: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
-    for (id, _, end) in blocks(bytes) {
-        if id != IPTC_BLOCK && id != DIGEST_BLOCK {
-            out.extend(&bytes[at..end]);
-            if end % 2 != 0 {
+    for block in blocks(bytes) {
+        if block.id != IPTC_BLOCK && block.id != DIGEST_BLOCK {
+            out.extend(&bytes[at..block.next]);
+            if block.next % 2 != 0 {
                 out.push(0);
             }
         }
-        at = end;
+        at = block.next;
     }
     if !iptc.is_empty() {
         out.extend(b"8BIM");

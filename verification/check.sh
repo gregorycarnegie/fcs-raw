@@ -28,23 +28,30 @@ translate "$here" "$build"
 LEAN_PATH="$build" lake -d "$backend" env lean -DwarningAsError=true "$here/GeometryProofs.lean"
 echo 'Lean proved fcs-raw geometry'
 
-# A crop check that lets the crop run one pixel past the area must fail the proofs.
-mutant="$cache/fcs-raw-mutation"
-mkdir -p "$mutant/src" "$mutant/verification"
-cp "$here/Cargo.toml" "$here/Cargo.lock" "$here/lib.rs" "$mutant/verification/"
-sed 's/w <= width - x/w <= width - x + 1/' "$here/../src/geometry.rs" > "$mutant/src/geometry.rs"
-if cmp -s "$here/../src/geometry.rs" "$mutant/src/geometry.rs"; then
-    echo 'Mutation did not change the source' >&2
-    exit 1
-fi
-translate "$mutant/verification" "$mutant/build"
-if LEAN_PATH="$mutant/build" lake -d "$backend" env lean -DwarningAsError=true \
-    "$here/GeometryProofs.lean" > "$mutant/proof.log" 2>&1; then
-    echo 'Lean accepted the deliberately broken crop' >&2
-    exit 1
-fi
-if ! grep -Eq 'scalar_tac failed to prove|unsolved goals' "$mutant/proof.log"; then
-    cat "$mutant/proof.log" >&2
-    exit 1
-fi
-echo 'Lean rejected the deliberately broken crop'
+# Change the source with the sed script $2: the proof of $3 must fail for that copy, called $1.
+reject() {
+    local mutant="$cache/fcs-raw-mutation"
+    mkdir -p "$mutant/src" "$mutant/verification"
+    cp "$here/Cargo.toml" "$here/Cargo.lock" "$here/lib.rs" "$mutant/verification/"
+    sed "$2" "$here/../src/geometry.rs" > "$mutant/src/geometry.rs"
+    if cmp -s "$here/../src/geometry.rs" "$mutant/src/geometry.rs"; then
+        echo 'Mutation did not change the source' >&2
+        exit 1
+    fi
+    translate "$mutant/verification" "$mutant/build"
+    if LEAN_PATH="$mutant/build" lake -d "$backend" env lean -DwarningAsError=true \
+        "$here/GeometryProofs.lean" > "$mutant/proof.log" 2>&1; then
+        echo "Lean accepted the deliberately broken $1" >&2
+        exit 1
+    fi
+    if ! grep -Eq 'scalar_tac failed to prove|unsolved goals' "$mutant/proof.log" ||
+        ! grep -Eq "'$3' depends on axioms:.*sorryAx" "$mutant/proof.log"; then
+        cat "$mutant/proof.log" >&2
+        exit 1
+    fi
+    echo "Lean rejected the deliberately broken $1"
+}
+
+# One that lets the crop run one pixel past the area, and one that turns right by the wrong side.
+reject crop 's/w <= width - x/w <= width - x + 1/' default_crop_spec
+reject turn 's/6 => (y, height - 1 - x)/6 => (y, width - 1 - x)/' upright_source_spec

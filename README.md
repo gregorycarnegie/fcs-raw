@@ -174,7 +174,11 @@ calls them, apart from the code around them, because Verus checks those files.
 - **Verus** proves the readers, inline in the source:
   - `tiff/reads.rs`: TIFF integer reads;
   - `jpeg_segments.rs`: the walk over a JPEG's segments, on which reading, changing and redacting
-    its metadata rest;
+    its metadata rest: up to the picture's end none is left out;
+  - `metadata/`: what a redacted JPEG keeps (`jpeg_parts.rs`): from its scan on, and in the pictures
+    inside a file, no segment but the picture's own and those for its colours, and nothing after its
+    end; changes to a TIFF in place (`spans.rs`), which leave every other part that is known as it
+    was; and the walks over IPTC records and Photoshop's blocks (`iptc_places.rs`);
   - `bits/`: the JPEG bit reader and canonical Huffman decode (`huffman.rs`), the bit
     reader Nikon, Panasonic, Olympus, Sony and Pentax share (`msb.rs`), the one Sigma and
     VC-5 share (`cursor.rs`), the word reader Phase One, Hasselblad and Samsung share
@@ -191,7 +195,8 @@ calls them, apart from the code around them, because Verus checks those files.
   deliberately broken copies must fail verification.
 - **Lean** proves the geometry (`geometry.rs`): an accepted active area or default crop
   lies inside the image, one is refused only when it doesn't fit, a crop trimmed by an opcode
-  stays inside both, and a packed row's byte length is exact (`verification/`, translated by Charon and Aeneas).
+  stays inside both, a packed row's byte length is exact, and turning a picture upright takes every
+  stored pixel once (`verification/`, translated by Charon and Aeneas).
 - **Tests**: rstest cases, googletest matchers and proptest properties, including
   round trips of the lossless-JPEG and bit-packing paths against independent encoders,
   and every truncation of sample files decoding or erroring without a panic. That the
@@ -202,7 +207,8 @@ calls them, apart from the code around them, because Verus checks those files.
   (bounded `get`s and zipped iterators) and filters in 64-bit with saturating narrowing;
   a property test feeds it hostile bands (any sizes, any phase, `i32` extremes) under
   overflow checks.
-- **Tested and fuzzed, not proved**: everything in `metadata/`, `edit/`, `export/`, `icc.rs`,
+- **Tested and fuzzed, not proved**: all else in `metadata/` (which tags and fields name a place or a
+  camera, and what a redacted EXIF, XMP or IPTC still says), `edit/`, `export/`, `icc.rs`,
   `xml.rs` and `inspect.rs`, and what is above `tiff/reads.rs` in the TIFF directories: following
   and writing them, and the maker notes. Those reads are bounded `get`s, sizes and counts have
   [limits](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/GUIDE.md#limits), and a directory that

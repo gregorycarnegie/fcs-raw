@@ -2,10 +2,12 @@
 //! are, and copies without what tells where a photo was taken and by which camera.
 
 use super::editorial::{Editorial, Field, FieldValue};
+use super::jpeg_parts::{blanked, is_harmless, tail};
+use super::spans::Patch;
 use super::xmp::{Property, Xmp, XmpValue, ns};
 use super::{iptc, read};
 use crate::inspect::{Format, GPS_IFD, INTEROP_IFD};
-use crate::jpeg_file::{self, APP1, APP2, APP13, Segment};
+use crate::jpeg_file::{self, APP1, APP2, APP13};
 use crate::tiff::tags::{EXIF_IFD, MAKER_NOTE, SUB_IFDS};
 use crate::tiff::{Entry, Tiff};
 use crate::{Error, Result};
@@ -271,13 +273,6 @@ fn blocks(bytes: &[u8], altered: &Altered, redact: Redact) -> Vec<u8> {
     }
 }
 
-/// A TIFF being changed in place: what was in it stays where it was, but for what is replaced.
-struct Patch {
-    bytes: Vec<u8>,
-    /// Where each part of it is that this crate knows of, the header first.
-    used: Vec<Range<usize>>,
-}
-
 /// A directory of a [`Patch`]: where it is, and its entries.
 type Table = (usize, Vec<Entry>);
 
@@ -381,41 +376,12 @@ impl Patch {
         Ok(out)
     }
 
-    /// Whether nothing else known lies in `range`, whose own part is there once.
-    fn is_alone(&self, range: &Range<usize>) -> bool {
-        let meet = |p: &&Range<usize>| p.start < range.end && range.start < p.end;
-        self.used.iter().filter(meet).count() <= 1
-    }
-
-    /// Zeros what was in `range`, if it was there alone.
-    fn clear(&mut self, range: Range<usize>) {
-        if self.is_alone(&range) {
-            self.bytes[range.clone()].fill(0);
-            self.used.retain(|p| *p != range);
-        }
-    }
-
     fn store(&mut self, at: usize, value: usize, width: usize) -> Result<()> {
         let little = self.tiff()?.little;
-        let value = u32::try_from(value)
-            .map_err(|_| unsafe_to("file would grow past what a TIFF can hold"))?;
-        let all = match (little, width) {
-            (true, _) => value.to_le_bytes()[..width].to_vec(),
-            (false, _) => value.to_be_bytes()[4 - width..].to_vec(),
-        };
-        self.bytes[at..at + width].copy_from_slice(&all);
-        Ok(())
-    }
-
-    /// Adds `data` at the end, at an even place; where that is.
-    fn append(&mut self, data: &[u8]) -> usize {
-        if !self.bytes.len().is_multiple_of(2) {
-            self.bytes.push(0);
+        match self.write_word(at, value, width, little) {
+            true => Ok(()),
+            false => Err(unsafe_to("file would grow past what a TIFF can hold")),
         }
-        let at = self.bytes.len();
-        self.bytes.extend(data);
-        self.used.push(at..at + data.len());
-        at
     }
 
     /// Gives `tag` of the first directory `data`, as bytes of type `kind`.
@@ -440,26 +406,16 @@ impl Patch {
         }
         let e = ifd.find(tag).ok_or("TIFF tag went missing")?;
         let old = self.values(e)?;
-        let place = match old {
-            _ if data.len() <= 4 => None,
-            Some(old) if data.len() <= old.len() && self.is_alone(&old) => Some(old.start),
-            _ => Some(usize::MAX),
-        };
-        if let Some(old) = self.values(e)? {
-            self.clear(old);
-        }
-        self.bytes[e.field..e.field + 4].fill(0);
-        match place {
-            None => self.bytes[e.field..e.field + data.len()].copy_from_slice(data),
-            Some(usize::MAX) => {
-                let at = self.append(data);
-                self.store(e.field, at, 4)?;
+        if data.len() <= 4 {
+            if let Some(old) = old {
+                self.clear(old);
             }
-            Some(at) => {
-                self.bytes[at..at + data.len()].copy_from_slice(data);
-                self.used.push(at..at + data.len());
-                self.store(e.field, at, 4)?;
-            }
+            let field = &mut self.bytes[e.field..e.field + 4];
+            field.fill(0);
+            field[..data.len()].copy_from_slice(data);
+        } else {
+            let at = self.replace(old, data);
+            self.store(e.field, at, 4)?;
         }
         self.store(e.field - 6, usize::from(kind), 2)?;
         self.store(e.field - 4, data.len(), 4)
@@ -476,10 +432,9 @@ impl Patch {
             if let Some(old) = self.values(ifd.entries()[i]).ok().flatten() {
                 self.clear(old);
             }
-            // Those after it move up, and the offset of the next directory with them.
-            let (from, end) = (at + 2 + i * 12, at + 2 + n * 12 + 4);
-            self.bytes.copy_within(from + 12..end, from);
-            self.bytes[end - 12..end].fill(0);
+            if !self.close_up(at, n, i) {
+                return Err(unsafe_to("a directory is cut short"));
+            }
             self.store(at, n - 1, 2)?;
         }
         Ok(())
@@ -657,58 +612,29 @@ fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
     // What nothing places any more, or never did.
     let mut kept = patch.parts()?;
     kept.sort_by_key(|p| p.start);
-    let mut at = 0;
-    for part in &kept {
-        let start = part.start.min(patch.bytes.len());
-        if at < start {
-            patch.bytes[at..start].fill(0);
-        }
-        at = at.max(part.end).min(patch.bytes.len());
+    match patch.keep_only(kept) {
+        true => Ok(()),
+        false => Err(unsafe_to("the file's parts are in no order")),
     }
-    patch.bytes[at..].fill(0);
-    patch.used = kept;
-    Ok(())
 }
 
 /// A JPEG inside another file without what `redact` names, and as long as it was.
 fn redact_inside(jpeg: &[u8], redact: Redact) -> Result<Vec<u8>> {
-    let mut out = jpeg.to_vec();
-    let (later, end) =
-        jpeg_file::after_scan(jpeg).ok_or_else(|| unsafe_to("a picture inside has no end"))?;
-    for s in jpeg_file::segments(jpeg).into_iter().chain(later) {
-        let body = &jpeg[s.start..s.end];
-        let exif = body
-            .strip_prefix(jpeg_file::EXIF)
-            .filter(|_| s.marker == APP1);
-        if let Some(exif) = exif {
-            // Its orientation and colours stay.
-            let at = s.start + jpeg_file::EXIF.len();
-            let clean = Patch::new(exif).and_then(|mut p| {
-                redact_tiff(&mut p, redact, false)?;
-                Ok(p.bytes)
-            });
-            match clean {
-                Ok(clean) => out[at..s.end].copy_from_slice(&clean),
-                Err(_) => out[s.start..s.end].fill(0),
-            }
-        } else if !is_harmless(&s, body) {
-            out[s.start..s.end].fill(0);
+    let (mut out, all) = blanked(jpeg).ok_or_else(|| unsafe_to("a picture inside has no end"))?;
+    for s in all.into_iter().filter(|s| s.marker == APP1) {
+        let Some(exif) = jpeg[s.start..s.end].strip_prefix(jpeg_file::EXIF) else {
+            continue;
+        };
+        // Its orientation and colours stay, if it reads.
+        let clean = Patch::new(exif).and_then(|mut p| {
+            redact_tiff(&mut p, redact, false)?;
+            Ok(p.bytes)
+        });
+        if let Ok(clean) = clean {
+            out[s.start..s.end].copy_from_slice(&[jpeg_file::EXIF, &clean].concat());
         }
     }
-    out[end..].fill(0);
     Ok(out)
-}
-
-/// Whether a segment is the picture's, or says only what its colours are.
-fn is_harmless(s: &Segment, body: &[u8]) -> bool {
-    match s.marker {
-        APP2 => body.starts_with(jpeg_file::ICC),
-        // JFIF's first segment, without its thumbnail's, and Adobe's.
-        0xE0 => body.starts_with(b"JFIF\0"),
-        0xEE => body.starts_with(b"Adobe"),
-        0xE1..=0xEF | 0xFE => false,
-        _ => true,
-    }
 }
 
 const MPF: &[u8] = b"MPF\0";
@@ -810,7 +736,7 @@ fn jpeg(
                     add(&mut head, APP13, &[jpeg_file::PHOTOSHOP, &new])?;
                 }
             }
-            _ if redact.any() && !is_harmless(s, body) => {}
+            _ if redact.any() && !is_harmless(bytes, s) => {}
             marker => {
                 if marker == APP2 && body.starts_with(MPF) {
                     directory = Some((s.start + MPF.len(), head.len() + 4 + MPF.len()));
@@ -821,21 +747,11 @@ fn jpeg(
     }
     let grown = head.len() as i64 - scan as i64;
     let mut out = head;
-    let mut at = scan;
-    let mut end = bytes.len();
-    if redact.any() {
+    match redact.any() {
         // Other pictures and films follow in some files, with metadata of their own.
-        let (later, last) =
-            jpeg_file::after_scan(bytes).ok_or_else(|| unsafe_to("JPEG has no end"))?;
-        end = last;
-        for s in later {
-            if !is_harmless(&s, &bytes[s.start..s.end]) {
-                out.extend_from_slice(&bytes[at..s.start - 4]);
-                at = s.end;
-            }
-        }
+        true => out.extend(tail(bytes).ok_or_else(|| unsafe_to("JPEG has no end"))?),
+        false => out.extend_from_slice(&bytes[scan..]),
     }
-    out.extend_from_slice(&bytes[at..end]);
     if let Some((was, is)) = directory {
         move_pictures(&mut out, is, grown - (is as i64 - was as i64), grown)?;
     }

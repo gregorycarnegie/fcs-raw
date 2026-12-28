@@ -25,12 +25,62 @@ pub open spec fn placed(s: Segment, jpeg: Seq<u8>) -> bool {
     &&& s.end - s.start + 2 == jpeg[s.start - 2] * 256 + jpeg[s.start - 1]
 }
 
+/// Whether no segment starts from `from` up to `to`: each 0xFF there is before another, filling, or
+/// before a 0 or a restart's number, in coded data.
+pub open spec fn quiet(jpeg: Seq<u8>, from: int, to: int) -> bool {
+    forall|k: int| from <= k < to && #[trigger] jpeg[k] == 0xFF ==>
+        jpeg[k + 1] == 0 || jpeg[k + 1] == 0xFF || 0xD0 <= jpeg[k + 1] <= 0xD7
+}
+
+/// Where segment `i` could start at the earliest: after the one before it, or the file's mark.
+pub open spec fn after(out: Seq<Segment>, i: int) -> int {
+    if i <= 0 { 2 } else { out[i - 1].end as int }
+}
+
+/// Whether `out` are segments of the file in their order, with no other before or between them.
+pub open spec fn are_all(jpeg: Seq<u8>, out: Seq<Segment>) -> bool {
+    &&& forall|i: int| 0 <= i < out.len() ==> placed(#[trigger] out[i], jpeg)
+    &&& forall|i: int, j: int| 0 <= i < j < out.len() ==>
+        (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start
+    &&& forall|i: int| 0 <= i < out.len() ==>
+        quiet(jpeg, #[trigger] after(out, i), out[i].start - 4)
+}
+
+/// Whether `out` are all the segments of a picture that ends at `end`, after the mark of that.
+pub open spec fn is_whole(jpeg: Seq<u8>, out: Seq<Segment>, end: int) -> bool {
+    &&& are_all(jpeg, out)
+    &&& 4 <= end <= jpeg.len() && jpeg[end - 2] == 0xFF && jpeg[end - 1] == 0xD9
+    &&& after(out, out.len() as int) <= end - 2
+    &&& quiet(jpeg, after(out, out.len() as int), end - 2)
+}
+
+/// One more segment, after what holds none.
+proof fn one_more(jpeg: Seq<u8>, out: Seq<Segment>, s: Segment)
+    requires
+        are_all(jpeg, out),
+        placed(s, jpeg),
+        after(out, out.len() as int) <= s.start - 4,
+        quiet(jpeg, after(out, out.len() as int), s.start - 4),
+    ensures
+        are_all(jpeg, out.push(s)),
+{
+    let new = out.push(s);
+    assert forall|i: int| 0 <= i < new.len() implies
+        quiet(jpeg, #[trigger] after(new, i), new[i].start - 4) by {
+        assert(after(new, i) == after(out, i));
+    }
+    assert forall|i: int, j: int| 0 <= i < j < new.len() implies
+        (#[trigger] new[i]).end + 4 <= (#[trigger] new[j]).start by {
+        if j == out.len() && i + 1 < j {
+            assert(out[i].end + 4 <= out[j - 1].start);
+        }
+    }
+}
+
 /// The segments up to the start of the scan, that one included.
 pub fn segments(jpeg: &[u8]) -> (out: Vec<Segment>)
     ensures
-        forall|i: int| 0 <= i < out.len() ==> placed(#[trigger] out[i], jpeg@),
-        forall|i: int, j: int| 0 <= i < j < out.len() ==>
-            (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start,
+        are_all(jpeg@, out@),
 {
     let mut out: Vec<Segment> = Vec::new();
     if jpeg.len() < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 {
@@ -40,10 +90,9 @@ pub fn segments(jpeg: &[u8]) -> (out: Vec<Segment>)
     while jpeg.len() - at >= 4 && jpeg[at] == 0xFF
         invariant
             2 <= at <= jpeg.len(),
-            forall|i: int| 0 <= i < out.len() ==> placed(#[trigger] out[i], jpeg@),
-            forall|i: int| 0 <= i < out.len() ==> (#[trigger] out[i]).end <= at,
-            forall|i: int, j: int| 0 <= i < j < out.len() ==>
-                (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start,
+            are_all(jpeg@, out@),
+            after(out@, out.len() as int) <= at,
+            quiet(jpeg@, after(out@, out.len() as int), at as int),
         decreases jpeg.len() - at,
     {
         let marker = jpeg[at + 1];
@@ -56,7 +105,11 @@ pub fn segments(jpeg: &[u8]) -> (out: Vec<Segment>)
                 return out;
             }
             let end = at + 2 + len;
-            out.push(Segment { marker, start: at + 4, end });
+            let s = Segment { marker, start: at + 4, end };
+            proof {
+                one_more(jpeg@, out@, s);
+            }
+            out.push(s);
             at = end;
             if marker == 0xDA {
                 return out;
@@ -66,35 +119,27 @@ pub fn segments(jpeg: &[u8]) -> (out: Vec<Segment>)
     out
 }
 
-/// The segments after the first scan's, and where the picture ends, after its last scan: what
-/// follows is another file's.
-pub fn after_scan(jpeg: &[u8]) -> (r: Option<(Vec<Segment>, usize)>)
+/// All the segments of the picture, those after its first scan too, and where it ends, after its
+/// last scan: what follows is another file's.
+pub fn whole(jpeg: &[u8]) -> (r: Option<(Vec<Segment>, usize)>)
     ensures
-        r matches Some((out, e)) ==> {
-            &&& 4 <= e <= jpeg.len() && jpeg[e - 2] == 0xFF && jpeg[e - 1] == 0xD9
-            &&& forall|i: int| 0 <= i < out.len() ==>
-                placed(#[trigger] out[i], jpeg@) && out[i].end + 2 <= e
-            &&& forall|i: int, j: int| 0 <= i < j < out.len() ==>
-                (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start
-        },
+        r matches Some((out, end)) ==> is_whole(jpeg@, out@, end as int),
 {
-    let all = segments(jpeg);
-    if all.is_empty() {
+    let mut out = segments(jpeg);
+    if out.is_empty() {
         return None;
     }
-    let scan = all[all.len() - 1];
+    let scan = out[out.len() - 1];
     if scan.marker != 0xDA {
         return None;
     }
-    let mut out: Vec<Segment> = Vec::new();
     let mut at = scan.end;
     while jpeg.len() - at >= 2
         invariant
             6 <= at <= jpeg.len(),
-            forall|i: int| 0 <= i < out.len() ==>
-                placed(#[trigger] out[i], jpeg@) && out[i].end <= at,
-            forall|i: int, j: int| 0 <= i < j < out.len() ==>
-                (#[trigger] out[i]).end + 4 <= (#[trigger] out[j]).start,
+            are_all(jpeg@, out@),
+            after(out@, out.len() as int) <= at,
+            quiet(jpeg@, after(out@, out.len() as int), at as int),
         decreases jpeg.len() - at,
     {
         if jpeg[at] != 0xFF {
@@ -118,7 +163,11 @@ pub fn after_scan(jpeg: &[u8]) -> (r: Option<(Vec<Segment>, usize)>)
                 return None;
             }
             let end = at + 2 + len;
-            out.push(Segment { marker, start: at + 4, end });
+            let s = Segment { marker, start: at + 4, end };
+            proof {
+                one_more(jpeg@, out@, s);
+            }
+            out.push(s);
             at = end;
         }
     }

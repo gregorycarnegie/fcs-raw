@@ -1,8 +1,8 @@
 //! A JPEG file's marker segments: its size, profile and metadata, read without decoding it.
 
+#[cfg(all(test, feature = "metadata"))]
+pub(crate) use crate::jpeg_segments::whole;
 pub(crate) use crate::jpeg_segments::{SOS, segments};
-#[cfg(feature = "metadata")]
-pub(crate) use crate::jpeg_segments::{Segment, after_scan};
 
 pub(crate) const APP1: u8 = 0xE1;
 pub(crate) const APP2: u8 = 0xE2;
@@ -112,13 +112,13 @@ pub(crate) mod tests {
         let scan = [&[0xFF, 0xFF, SOS, 0, 2][..], &coded, &[0xFF, 0xD9]].concat();
         let jpeg = [file(&[]), coded.to_vec(), table, scan].concat();
         let more = [&jpeg[..], b"more"].concat();
-        let (later, end) = after_scan(&more).unwrap();
+        let (all, end) = whole(&more).unwrap();
         expect_that!(end, eq(jpeg.len()));
-        let markers: Vec<u8> = later.iter().map(|s| s.marker).collect();
-        expect_that!(markers, eq(&[0xC4, SOS]));
-        expect_that!(jpeg[later[0].start..later[0].end], eq([7, 0xFF, 0xD9]));
+        let markers: Vec<u8> = all.iter().map(|s| s.marker).collect();
+        expect_that!(markers, eq(&[SOS, 0xC4, SOS]));
+        expect_that!(jpeg[all[1].start..all[1].end], eq([7, 0xFF, 0xD9]));
         for cut in 0..jpeg.len() {
-            expect_that!(after_scan(&jpeg[..cut]), none());
+            expect_that!(whole(&jpeg[..cut]), none());
         }
         // Longer than the file.
         expect_that!(segments(b"\xFF\xD8\xFF\xE1\0\x09abc"), is_empty());

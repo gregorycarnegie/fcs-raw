@@ -1,5 +1,8 @@
 //! Turning a picture upright, by EXIF's orientation.
 
+pub(crate) use crate::geometry::upright_size as size;
+use crate::geometry::upright_source;
+
 /// `pixels`, `width` x `height` of `N` samples, turned to be upright by an EXIF `orientation`:
 /// the new width, height and samples. Anything but 2 to 8 leaves them as they are.
 pub(crate) fn upright<T: Copy + Default>(
@@ -17,33 +20,11 @@ pub(crate) fn upright<T: Copy + Default>(
     let row = (w * channels).max(1);
     for (y, line) in out.chunks_exact_mut(row).enumerate() {
         for (x, o) in line.chunks_exact_mut(channels).enumerate() {
-            let (sx, sy) = stored(width, height, orientation, x, y);
+            let (sx, sy) = upright_source(width, height, orientation, x, y);
             o.copy_from_slice(&pixels[(sy * width + sx) * channels..][..channels]);
         }
     }
     (w, h, out)
-}
-
-/// An upright picture's size, from the stored one's.
-pub(crate) fn size(width: usize, height: usize, orientation: u16) -> (usize, usize) {
-    match orientation {
-        5..=8 => (height, width),
-        _ => (width, height),
-    }
-}
-
-/// Where the pixel at `x`, `y` of the upright picture is in the stored one.
-fn stored(width: usize, height: usize, orientation: u16, x: usize, y: usize) -> (usize, usize) {
-    match orientation {
-        2 => (width - 1 - x, y),
-        3 => (width - 1 - x, height - 1 - y),
-        4 => (x, height - 1 - y),
-        5 => (y, x),
-        6 => (y, height - 1 - x),
-        7 => (width - 1 - y, height - 1 - x),
-        8 => (width - 1 - y, x),
-        _ => (x, y),
-    }
 }
 
 #[cfg(test)]

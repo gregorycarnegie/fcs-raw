@@ -1,5 +1,6 @@
 //! The integer arithmetic the decoder trusts to stay inside the image: the sensor's active
-//! area, the default crop inside it, and a packed row's length. Lean proves these, from an
+//! area, the default crop inside it, a packed row's length, and where an upright picture's pixels
+//! are in the stored one. Lean proves these, from an
 //! Aeneas translation of this file (verification/); keep it free of crate imports.
 
 /// A rectangle: left, top, width, height.
@@ -64,6 +65,36 @@ pub fn row_bytes(cols: usize, bits: usize) -> Option<usize> {
         // Rounded up without `total + 7`, which could overflow.
         Some(total) => Some(total / 8 + (total % 8 + 7) / 8),
         None => None,
+    }
+}
+
+/// The size of a picture turned upright by an EXIF `orientation`, from the stored one's.
+// Not `5..=8`, here and below: plain patterns are what Aeneas translates.
+#[allow(clippy::manual_range_patterns)]
+pub fn upright_size(width: usize, height: usize, orientation: u16) -> (usize, usize) {
+    match orientation {
+        5 | 6 | 7 | 8 => (height, width),
+        _ => (width, height),
+    }
+}
+
+/// Where the pixel at `x`, `y` of the upright picture is in the stored one.
+pub fn upright_source(
+    width: usize,
+    height: usize,
+    orientation: u16,
+    x: usize,
+    y: usize,
+) -> (usize, usize) {
+    match orientation {
+        2 => (width - 1 - x, y),
+        3 => (width - 1 - x, height - 1 - y),
+        4 => (x, height - 1 - y),
+        5 => (y, x),
+        6 => (y, height - 1 - x),
+        7 => (width - 1 - y, height - 1 - x),
+        8 => (width - 1 - y, x),
+        _ => (x, y),
     }
 }
 
