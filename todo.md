@@ -1,220 +1,253 @@
-# Professional RAW editing and metadata SDK roadmap
+# fcs-raw roadmap from 0.2.0 to 1.0
 
-The first milestone is a catalog that can inspect a folder, show previews and tell the
-user which files support sensor-level edits. The second is a reproducible edit that can
-be saved, reopened and exported without changing the original.
+**Next up** — Make the real-file tests mandatory for release candidates, capture a 0.2.0
+baseline, then improve color and detail against it. In parallel, make saved edits portable
+before changing profile defaults. Track progress by the acceptance tests below.
 
-Checked items describe this checkout. See the [changelog](CHANGELOG.md) for release
-status. API names below are proposals. Each phase ends with a testable result.
+| Priority | Work | Evidence |
+|---|---|---|
+| First | Release validation and recipe portability | A reproducible corpus report and edits that survive a move to another machine |
+| Before 1.0 | Color, image quality, metadata reliability and API stability | Held-out comparisons, round trips and real application results |
+| As demand warrants | Retouching, HDR, compression, GPU and language bindings | Separate benchmarks and compatibility tests for each addition |
 
-## Already available
+See the [changelog](CHANGELOG.md) for shipped features and the [SDK guide](docs/GUIDE.md)
+for compatibility guarantees. Numeric goals below are proposed targets unless marked as
+measured results. Record the test conditions and actual results before checking an item off.
 
-- [x] [Decode RAW files](src/lib.rs) from bytes with a pixel limit, typed errors and a
-  [partial image flag](src/raw.rs) for recoverable damage.
-- [x] Read make, model, lens, ISO, shutter speed, aperture and capture time where
-  available through [`Raw::shot`](src/shot.rs). Orientation is on `Raw`.
-- [x] [Develop](src/develop/mod.rs) Bayer, X-Trans and linear images with controls for
-  exposure, camera neutral, tone curve, crop and optional highlight recovery.
-- [x] Return 8-bit sRGB or 16-bit sRGB, Display P3 and linear ProPhoto RGB. The caller
-  handles orientation and profile tagging. Linear ProPhoto can still include a tone curve.
-- [x] Apply [embedded DNG color data](src/dng/colour.rs) and [supported opcodes](src/dng/opcodes.rs).
-  Many native formats use [color fitted to the embedded preview](src/develop/fit.rs).
-- [x] Run cross-platform tests, fuzz decode and develop, verify selected readers and
-  codec loops with Verus, and prove geometry properties with Lean. See [verification scope](README.md#how-it-is-checked).
+## Already shipped in 0.2.0
 
-## 1. Inspect files and extract previews
+- [x] **Decoding and DNG** — The [reported corpus run](README.md#how-it-is-checked) opened
+  1,726 of 1,729 files, including partial images and rendered fallbacks. Native `Raw::floats`,
+  all 14 DNG opcodes, third-illuminant profiles and both profile gain table maps are supported.
+  Verus covers selected readers and codec loops. Lean covers geometry and orientation.
+- [x] **Inspection & previews** — `inspect` / `inspect_from` with bounded `Read + Seek`,
+  `Source` classification, structured `Warning`s, and selective `Preview::extract_from`.
+- [x] **Staged editor (`edit`)** — Five-stage `Editor` with a 512 MiB default cache limit, `Ticket`
+  cancellation, seamless ROI tiles, proxy downsampling, versioned JSON `DevelopParams`, LMMSE
+  Bayer and one- and three-pass X-Trans demosaicing, spatial highlight recovery, noise reduction,
+  Lensfun/LCP optics, filmic/AgX tone mapping, Oklab grading, and geometric + range masks.
+- [x] **Color and ICC** — Standalone DCP loading, wide linear and display spaces,
+  ICC v2/v4 transforms and soft proofing with `moxcms`. Use `Editor` for profile gain tables.
+- [x] **Metadata and sidecars** — EXIF, GPS, timestamp offsets, IPTC, XMP and selected
+  fields from eight makers' notes. Atomic sidecar updates detect conflicts. JPEG, TIFF and
+  DNG updates work on copies. Proofs cover selected byte operations. See the
+  [redaction limits](docs/METADATA.md#taking-out-the-location-and-identifiers).
+- [x] **Export** — JPEG, 8/16-bit PNG and TIFF with ICC, lossless JPEG XL with named color
+  encoding, and uncompressed DNG with sample verification. See [format differences](docs/EXPORT.md).
 
-- [x] Expose `inspect(bytes)` using the existing `Shot::of` readers. Return format,
-  dimensions, orientation, capture metadata and available images without decoding pixels.
-- [x] Distinguish missing tags, malformed metadata and unsupported formats. Return usable
-  fields with warnings when the sensor stream is unreadable.
-- [x] Report the image source on inspection and decode. Distinguish mosaic, monochrome,
-  linear RAW, standalone rendered images and embedded JPEG fallbacks. Keep damage
-  (`partial`) independent of source. Let callers require sensor data.
-- [x] List embedded JPEGs and RGB thumbnails with size, encoding, orientation and color
-  information where known. Extract a selected preview without decoding every candidate.
-- [x] Add bounded `Read + Seek` access. Validate offsets, lengths and nesting. Document
-  formats that require a full scan or decompression, including bzip2 wrappers.
-- [x] **Acceptance test** — Compare inspection with decode on DNG, NEF, CR3, RAF and JPEG.
-  Include a missing preview, truncated pixels with intact metadata and a synthetic Nikon
-  HE fallback. Use a counting reader to verify that indexed files skip sensor payloads.
+## First priority — release validation and portable edits
 
-## 2. Make edits reproducible and preserve highlight detail
+### Make real-file coverage visible
 
-- [x] Introduce versioned, serializable `DevelopParams` and a render API that borrows
-  the source. Separate file defaults from edit overrides, including baseline exposure
-  versus relative EV. Support reset, presets and migration of saved settings.
-- [x] Add `RgbF32` and a scene-linear rendering path with an explicit working space,
-  white point and reference white. Bypass display tone curves, creative looks and
-  output clipping. Document sensor saturation and any format-required range limits.
-- [x] Audit early clamps in [`Raw::render`](src/develop/mod.rs) and DNG processing.
-  Keep valid negative and above-white values through white balance, exposure and
-  matrix transforms. Define behavior for NaN, infinity and rendered inputs.
-- [x] Preserve floating-point DNG samples before [conversion to integers](src/dng/mod.rs).
-  Offer a compatibility path for callers using `Raw::data: Vec<u16>`. Test floating-point
-  JPEG XL tiles separately from the existing integer JPEG XL decoder.
-- [x] Add as-shot, temperature/tint and grey-card white balance. Sample an unclipped
-  neutral region, reject unusable selections and test camera-neutral conversions
-  under both calibration illuminants. Document tint units and round-trip tolerance.
-- [x] Separate reusable sensor preparation, demosaic, optical corrections, color,
-  creative edits and output encoding. Record which corrections decode already applied.
-  Invalidate cached stages when an upstream setting changes.
-- [x] **Acceptance test** — Render the same source with two recipes, reload the first
-  and reproduce its pixels. Check a synthetic exposure ramp above 1.0 and negative
-  matrix output before display mapping. Compare existing 8/16-bit APIs with saved
-  reference outputs and verify that the source samples remain unchanged.
+- [ ] Add a release job alongside [regular CI](.github/workflows/ci.yml). Keep local tests
+  usable without external files. Require `FCS_RAW_CORPUS` for [corpus tests](tests/corpus.rs)
+  and `FCS_RAW_SAMPLES` for [DNG parity](tests/rawler_parity.rs) in the release job.
+  Reject missing or empty datasets and unexpected sampling via `FCS_RAW_EVERY`.
+- [ ] Version the fixture manifest. Check expected cameras, formats, charts and large images.
+  Record discovered, attempted, compared, skipped and refused counts with reasons. Separate
+  sensor data, linear RAW and rendered fallbacks. Count damage independently of source.
+- [ ] Run [the report example](examples/report.rs) on 0.2.0 and the candidate using the same
+  fixtures and machine. Save sample and render differences, peak memory, timings and tool
+  versions. Review changes by camera before accepting a new baseline.
+- [ ] **Acceptance test** — Point the job at a missing directory, an empty folder and a test
+  set missing a required camera in three separate runs. Each must fail the release job.
+  A complete run must attach a comparison report to the candidate without publishing private photos or metadata.
 
-## 3. Read, reconcile and write metadata
+### Reopen an edit on another machine
 
-### Structured fields and raw tags
+[`DevelopParams`](src/edit/params.rs) stores a DCP name. External lens profiles are supplied
+to [`Editor::set_lens`](src/edit/mod.rs) separately. A sidecar alone cannot identify all of
+the resources used for a render.
 
-- [x] Keep `Shot` as the summary. Add a typed `Metadata` view and enumerate tags by
-  directory, namespace, ID, type and source. Preserve unknown tags and exact rationals.
-- [x] Add focal length, 35 mm equivalent, exposure bias and program, metering, flash,
-  white balance mode and subject distance.
-- [x] Preserve capture subseconds and UTC offsets. Keep a missing offset unknown.
-  Read GPS coordinates, altitude, direction and UTC time with their reference tags.
-- [x] Read artist, copyright, description, software and body/lens serial numbers.
-- [x] Close the [documented gaps](README.md#what-it-decodes) for Leaf MOS, ARRI ARI,
-  Light LRI, Kodak DCR/KDC ISO and Nikon D1-series ISO where fixtures provide evidence.
-- [x] Parse embedded XMP in TIFF/DNG, JPEG, CR3 and RAF. Handle split packets and
-  extract ICC profiles from TIFF and multipart JPEG segments.
-- [x] Read legacy IPTC IIM and map IPTC Core and Extension fields in XMP, including
-  keywords, captions, creator, rights and location.
+- [ ] Save stable identifiers, versions and content fingerprints for external camera and lens
+  profiles. Record the resolved calibration when automatic lookup affects a saved edit.
+  Allow the host to locate resources without relying on an absolute file path.
+- [ ] Distinguish missing, changed, ambiguous and incompatible profiles. Require explicit
+  fallback when exact reproduction is requested. Preserve the original recipe on failure.
+- [ ] Extend [saved-render tests](src/edit/saved.rs) with real Bayer and X-Trans edits,
+  old JSON and XMP sidecars, external profiles, masks and crops. Document the migration
+  policy for version 1 recipes with only a name or no recorded lens.
+- [ ] **Acceptance test** — Move an edit and its profiles to a clean machine. Compare with
+  the saved reference at a recorded pixel tolerance. Repeat with a missing lens and a
+  different DCP of the same name. Both must report the dependency problem.
 
-### MakerNotes and camera-specific data
+## 1. Per-camera color, lens corrections and metadata
 
-- [x] Track support by model and firmware with sample files for Nikon, Canon, Sony,
-  Fujifilm, Pentax, Olympus/OM and Panasonic. Distinguish unavailable data from zero.
-- [x] Expose shutter counts, focus points and AF areas where validated. Preserve
-  numeric lens IDs and report ambiguous lens matches.
-- [x] Decode picture styles, film simulations, Creative Look, Active D-Lighting, DRO
-  and Highlight Tone Priority where present.
-- [x] Read maker lens correction coefficients, ISO-dependent noise data and DNG
-  `NoiseProfile` with the units and coordinate systems needed by the renderer.
+### Calibrated camera profiles for non-DNGs
 
-### Sidecars and safe writes
+The [24-chart baseline](docs/COLOR.md) uses manufacturer matrices. The median of the
+photo medians is ΔE00 2.9 and the worst single patch is 15.3. Keep these charts held out.
 
-- [x] Read and write XMP sidecars for ratings, labels, keywords and hierarchies,
-  captions, rights and supported pick/reject conventions. Store versioned edit
-  recipes in an SDK namespace. Document mappings to other editors.
-- [x] Define precedence and conflict reporting across sidecar, embedded XMP, IPTC
-  and EXIF. Preserve unrelated namespaces, arrays and language alternatives.
-- [x] Write sidecars atomically and detect concurrent modifications. Keep original
-  RAWs untouched by default. Offer explicit removal of location and identifiers
-  from exports, including duplicate tags and embedded previews.
-- [x] Add opt-in JPEG, TIFF and DNG metadata updates on a copy. Preserve image
-  payloads, MakerNote offsets and unknown data. Refuse layouts that cannot be
-  rewritten safely and offer a sidecar instead.
-- [x] **Acceptance test** — Compare selected fields against independent ExifTool
-  output. Round-trip non-ASCII, conflicting and unknown tags. Simulate interrupted
-  writes, check original bytes and image payloads, and verify redacted exports.
+- [ ] Capture separate calibration and validation sets under daylight, tungsten and mixed
+  light. Include skin tones, saturated cyan, neutral ramps and repeat shots under different
+  camera picture styles. Record the illuminant, white balance and exposure normalization.
+- [ ] Design an optional clean-room camera-profile data source (bundled feature or sibling
+  `fcs-raw-profiles` crate). Derive per-camera dual-illuminant matrices from measured spectral
+  sensitivities or ColorChecker captures. Record sources and keep LGPL tables out.
+- [ ] Integrate automatic per-camera lookup into `Rendering::Calibrated` and `Rendering::Neutral`
+  after explicit and embedded profiles, before the manufacturer fallback. Report the exact
+  source in `ProfileUsed` and keep previously saved renders reproducible.
+- [ ] **Acceptance test** — Run the same held-out charts with and without the new profiles.
+  Publish matched camera counts, per-light and per-camera errors, skin-tone results and
+  outliers. Target a median of photo medians below 2.0 and worst patch below 8.0 on covered
+  cameras. Keep the full fallback suite and report uncovered cameras separately.
 
-## 4. Calibrate color and correct optics
+### Embedded lens corrections and remaining MakerNotes
 
-### Camera profiles and DNG rendering
+- [ ] Decode embedded in-camera lens correction parameters for distortion, lateral chromatic
+  aberration and vignetting where the files provide them.
+  - [ ] Canon RF / EF (CR3 & CR2 MakerNotes)
+  - [ ] Nikon Z (NEF MakerNotes)
+  - [ ] Panasonic / Leica L-mount & Micro Four Thirds (RW2 / RWL)
+  - [ ] Olympus / OM System Micro Four Thirds (ORF / ORI)
+- [ ] Expand MakerNote coverage where validated by corpus fixtures.
+  - [ ] Canon shutter counts and remaining Sony DSLR, SLT, NEX and compact counts where available
+  - [ ] Nikon DSLR / Pentax AF point coordinates where geometry is known
+  - [ ] Broader clean-room `LensId` resolution for common modern lenses that omit `LensModel`
+- [ ] Update the [model coverage table](docs/METADATA_MODELS.md) from fixtures and compare
+  decoded fields with ExifTool and known camera settings. Keep unknowns distinct from zero.
+- [ ] **Acceptance test** — Measure straightness, corner brightness and channel alignment
+  on real grids, flat fields and edges at several focal lengths. Verify DNG, external and
+  embedded corrections take precedence in that order and never apply twice.
 
-- [x] Load standalone DCP profiles using the existing matrix, hue/saturation map,
-  look table, tone curve and exposure-offset logic. Validate camera compatibility.
-- [x] Offer calibrated, neutral and preview-matched rendering. Report which profile
-  or fallback was used. Check calibrated color across different camera picture styles.
-- [x] Check `CameraCalibrationSignature` against `ProfileCalibrationSignature`.
-  Support third-illuminant matrices, calibration, illuminant data and hue/saturation
-  maps. Recompute interpolation when white balance changes.
-- [x] Implement DNG 1.6 `ProfileGainTableMap` and 1.7 `ProfileGainTableMap2` with
-  precedence tests. Follow the [Adobe DNG specification](https://helpx.adobe.com/camera-raw/desktop/dng-and-file-formats/digital-negative.html)
-  for profile processing and opcode order.
-- [x] Test mixed opcode lists against a reference implementation. Apply list 1 to
-  stored samples, list 2 after linearization and list 3 after demosaic. Check the
-  existing early application of list 3 gains with spatially varying maps and warps.
-- [x] Add `WarpFisheye` (2), `TrimBounds` (6), row/column deltas (10/11), row/column
-  scales (12/13) and `WarpRectilinear2` (14), including its fallback warp rule.
-  Keep rejecting unknown required opcodes and skipping unknown optional ones.
+### Metadata writing and privacy
 
-### Sensor, lens and output profiles
+- [ ] Support editing extended JPEG XMP that no longer fits one APP1 segment. Test packet
+  reassembly, stale extension removal and preservation of unrelated properties. Document
+  what is discarded during redaction and keep unsafe layouts on the sidecar path.
+- [ ] Test conflicting sidecar writes, interrupted saves, multilingual captions, unknown
+  namespaces, duplicate fields and embedded previews across JPEG, TIFF and DNG.
+- [ ] **Acceptance test** — Reopen changed copies with independent readers. Verify image
+  samples, orientation, original file bytes, surviving MakerNotes and expected field changes.
+  Seed location and identifier tags in multiple containers and check every copy after
+  redaction. Document free text and visible image content outside the redaction scope.
 
-- [x] Detect hot/dead pixels and correct green-channel imbalance on affected sensors.
-- [x] Correct lateral chromatic aberration, purple fringing, distortion and vignetting.
-  Reconcile MakerNotes, DNG corrections and external Lensfun or LCP profiles so each
-  correction runs once. Check profile redistribution rights before bundling data.
-- [x] Add linear sRGB, linear Display P3, linear Rec. 2020, ACEScg and ACES2065-1
-  working spaces. Add Adobe RGB output and test white-point adaptation.
-- [x] Support ICC v2/v4 matrix/TRC and LUT transforms, display conversion and
-  soft proofing. Expose rendering intent and out-of-gamut warnings.
-- [x] **Acceptance test** — Track median and worst-patch ΔE00 on held-out charts
-  under multiple illuminants. Record profile, camera and thresholds. Test distortion
-  on grids, vignetting on flat fields and channel alignment on high-contrast edges.
+## 2. Image quality and interactive editing
 
-## 5. Build interactive editing and image-quality controls
+### Demosaic, denoising and recovery
 
-### Global and local edits
+- [ ] Build a repeatable blind comparison using matched crops from fcs-raw, Lightroom,
+  Capture One, DxO and darktable where available. Record versions, profiles, settings and
+  output scale. Compare default renders separately from matched exposure and white balance.
+- [ ] Include high-ISO portraits, hair, fabric, foliage, grey rings, deep shadow lifts and
+  one-, two- and three-channel clipping. Score texture, false color, halos, skin detail,
+  shadow noise and highlight hue. Keep failed examples as regression cases.
+- [ ] Compare `Fast` and LMMSE on Bayer, and one- and three-pass detail modes on X-Trans.
+  On [grey rings](docs/EDITING.md#demosaics), Bayer LMMSE scored 39.6 dB versus 46.6 dB
+  for `Fast`. Investigate that trade-off. Evaluate RCD only if a sufficient independent
+  description and compatible provenance become available.
+- [ ] Profile [CPU denoising](src/edit/noise.rs) and test SIMD and multiscale previews.
+  The [16-core measurements](docs/EDITING.md#how-fast-it-is) show 1280px proxy p95 of
+  70–120 ms and 2560px preview p95 of 210–556 ms. Keep final-quality rendering available.
+- [ ] **Acceptance test** — Run [demosaic](examples/demosaics.rs) and [latency](examples/latency.rs)
+  benchmarks on the same inputs before and after changes. Target proxy denoise p95 below
+  30 ms on the reference 7950X. Report memory, image-quality trade-offs and blind review
+  results by scene before changing defaults.
 
-- [x] Add contrast, highlights, shadows, whites, blacks and master/per-channel point
-  and parametric curves. Test neutral settings and smooth gradients.
-- [x] Add vibrance, saturation, HSL mixer, split toning, color grading, local contrast,
-  clarity and dehaze. Check skin tones, halos and hue continuity.
-- [x] Offer configurable filmic display mapping with toe, shoulder and highlight
-  desaturation. Evaluate AgX and ACES transforms with reference images.
-- [x] Support crop, straighten, arbitrary rotation and perspective correction.
-  Specify coordinates across sensor crop, lens warp, EXIF orientation and display.
-- [x] Add linear and radial gradients, brush masks and luminosity/hue ranges.
-  Persist mask geometry, feathering and local edits across preview and export.
+### Optional masking and retouching tools
 
-### Demosaic and detail
+- [ ] Add an **external raster alpha mask** input (e.g. `Kind::Alpha` or attached normalized mask
+  plane in upright coordinates) so host apps can feed AI subject/sky/face segmentation straight
+  into `LocalEdit` without adding ML dependencies to `fcs-raw`.
+- [ ] Add **spot healing / sensor-dust removal** (cloning and seamless Poisson/patch healing in
+  upright coordinates, stored in `DevelopParams`, applied cleanly across proxy, ROI, and full-res).
 
-- [x] Keep the current directional Bayer path as the speed baseline. Compare RCD,
-  AMaZE or LMMSE for Bayer and one/three-pass Markesteijn for X-Trans. Evaluate
-  clean-room implementations on detail, moiré, false color, memory and latency.
-- [x] Add optional chroma filtering and spatial highlight reconstruction alongside
-  [the current per-pixel recovery](src/develop/mod.rs). Test one, two and three
-  saturated channels and transitions into unclipped areas.
-- [x] Add raw/scene-linear luminance and chroma denoising guided by ISO and noise
-  profiles. Separate capture sharpening from output sharpening after resizing.
+### Optional display and proofing tools
 
-### Preview performance
+- [ ] Expose fast **histogram, RGB parade / luminance stats, and shadow/highlight clipping masks**
+  from `Editor` renders without forcing apps to re-scan or re-render.
+- [ ] Expose a direct **soft-proof + out-of-gamut overlay** helper combining `Editor` and
+  `IccTransform` for interactive display proofing.
+- [ ] **Acceptance test** — Check masks and heals across proxy, rotated crop, tiled ROI
+  and full-size export. Check histograms against a direct scan and gamut warnings against
+  `IccTransform`. Distinguish sensor clipping from clipping in the display space.
 
-- [x] Add reduced-resolution Bayer and X-Trans previews and region-of-interest
-  rendering. Include neighboring pixels required by filters and geometric warps.
-- [x] Bound cache and scratch memory, expose progress and cancellation, and discard
-  stale renders when a newer edit wins. Benchmark cold opens and repeated edits.
-- [x] Measure median and p95 slider-to-preview latency on named hardware at recorded
-  source and preview sizes. Evaluate 60 fps on proxies and an optional `wgpu`
-  backend against the CPU reference after profiling.
-- [x] **Acceptance test** — Compare stitched tiles and zoomed regions with full-frame
-  crops within a documented tolerance. Check seams, mask placement, cache invalidation,
-  cancellation and peak memory on representative 50–100 MP images.
+## 3. Export fidelity and optional compressed or HDR formats
 
-## 6. Export images and stabilize the SDK
+- [ ] Track the [independent DNG validation results](docs/EXPORT.md#checked-with-other-programs).
+  Reproduce the three validator crashes with originals and rewritten files. Isolate the
+  Blackmagic exposure difference and document how to preserve the file's stated exposure.
+- [ ] **Acceptance test** — Run the existing export matrix through independent readers.
+  Compare lossless samples exactly, measure JPEG error and check orientation, color encoding
+  and metadata policy. Record validator crashes separately from successful validation.
 
-- [x] Export 8-bit JPEG, 8/16-bit PNG and TIFF, and JPEG XL with explicit bit depth,
-  ICC profile and metadata policy. Apply orientation once and update dimensions,
-  orientation tags and thumbnails after crop or rotation.
-- [x] Treat DNG writing separately. Define supported mosaic and linear inputs,
-  preserve calibration and required opcodes, and validate reopened samples.
-- [x] Publish Rust examples for folder inspection, preview selection, editing,
-  sidecar sync, batch rendering and export. Document limits, errors, cancellation,
-  thread-pool use, compatibility guarantees and recipe migrations.
-- [x] Evaluate separate C ABI and Python binding crates. Specify buffer ownership,
-  error propagation and version negotiation while keeping the Rust core safe.
-- [x] **Acceptance test** — Open exports in independent readers. Compare pixel values
-  using codec-appropriate tolerances, check profiles, orientation and metadata, and
-  run the documented end-to-end examples on Windows, macOS and Linux.
-  Done in December 2026, see [docs/EXPORT.md](docs/EXPORT.md); CI runs the examples'
-  test, `tests/end_to_end.rs`, on all three.
+### Optional formats
+
+- [ ] Add lossless JPEG or JPEG XL tiles to `export::Dng` alongside uncompressed strips.
+  Specify which integer and float layouts each encoder accepts. Retain sample verification.
+- [ ] Add **lossy JPEG XL** quality control (if a suitable safe Rust encoder is available) and
+  evaluate **AVIF** output for wide-gamut 10/12-bit web delivery.
+- [ ] Add HDR delivery options.
+  - [ ] PQ (Rec. 2100 / ST 2084) and HLG transfer curves in `ColorSpace` / `export`
+  - [ ] ISO 21496-1 / Ultra HDR **gain-map JPEG** export from the unbounded scene-linear render
+- [ ] **Acceptance test** — Validate compressed DNGs with Adobe `dng_validate` and ExifTool.
+  Require bit-exact samples and report size ratios by sensor type and ISO. Target a median
+  2× reduction on the agreed Bayer/X-Trans set. Test PQ, HLG and gain maps in independent
+  compatible viewers, including SDR fallback, peak luminance and color tagging.
+
+## 4. Optional GPU and language bindings
+
+Keep `#![forbid(unsafe_code)]` in `fcs-raw`. The [GPU](docs/EDITING.md#would-a-gpu-help)
+and [binding](docs/BINDINGS.md) prototypes establish feasibility. Choose a real consumer
+and validate its workflow before publishing each companion crate.
+
+### GPU acceleration (`fcs-raw-gpu`)
+
+- [ ] Prototype a narrow interface for the `Editor`'s **Place-stage `RgbF32` buffer**
+  and prepared color and tone parameters so external backends can accelerate stages 4–5 without
+  duplicating demosaic, optics, or caching logic.
+- [ ] Build and publish `fcs-raw-gpu` (`wgpu`) accelerating the color, tone, curve, mask, and
+  display stages for 60 fps 2560px+ previews on low-core-count machines, verified within 1 LSB of
+  the CPU reference.
+- [ ] **Acceptance test** — Measure cold start, transfers, readback, peak memory and p95
+  latency on named hardware. For supported adjustments, target 16.7 ms per warm preview
+  and at most one 8-bit level of error. Test CPU fallback when no adapter is available.
+
+### C ABI (`fcs-raw-capi`) and Python (`fcs-raw-py`)
+
+- [ ] Implement and publish `fcs-raw-capi` covering `inspect`, `decode`,
+  `Editor` (8/16/f32, ROI, cancel/ticket), `metadata` + `Sidecar`, and `export`.
+- [ ] Generate C headers with `cbindgen` (checked in CI) and test ownership/thread-safety under
+  AddressSanitizer / ThreadSanitizer.
+- [ ] Implement and publish `fcs-raw-py` (`PyO3`, `abi3` for Python 3.11+) with zero-copy
+  `memoryview` / NumPy buffer protocol, GIL release during decode/render, `KeyboardInterrupt`
+  cancellation wiring, and prebuilt wheels for Windows, Linux, and macOS (x86-64 & ARM64).
+- [ ] **Acceptance test** — Run C and Python clients through inspection, editing, sidecar
+  conflicts, cancellation and export. Check buffer lifetimes, errors and sample parity
+  with Rust. Compare encoded bytes only where the encoder guarantees deterministic output.
+
+## 5. Production use and 1.0 API stability
+
+- [ ] Exercise an interactive editor and a high-volume batch workflow in Face Crop Studio.
+  Include mixed camera folders, damaged images, JPEG fallbacks, concurrent exports and
+  rapid slider changes. Track peak memory, cache use, cancellation latency and stale frames.
+- [ ] Repeat the [large-image tests](tests/corpus.rs) on 40–102 MP files with default
+  and constrained caches. Measure total process memory separately from the 512 MiB cache.
+  Compare 4-thread and 16-core runs for cold opens, repeated edits and batch throughput.
+- [ ] Check `cargo package --list` for stray development files. Keep local `examples/zz_*`
+  scripts ignored and move reusable benchmarks into documented examples.
+- [ ] Audit public types, `#[non_exhaustive]`, error handling, feature dependencies,
+  minimum Rust version and recipe migrations against the [compatibility guide](docs/GUIDE.md).
+  Test external callers with defaults, no defaults and supported feature combinations.
+- [ ] **Acceptance test** — Build a downstream application against the packaged candidate.
+  Reopen edits from 0.2.0, repeat a batch after cancellation and verify exported pixels,
+  metadata and unchanged originals. Record regressions, fixes and remaining limitations.
 
 ## Checks for every release
 
-- [x] Keep `#![forbid(unsafe_code)]` and the clean-room MIT OR Apache-2.0 licensing
-  policy. Record provenance for algorithms, profiles, fixtures and dependencies.
-- [x] Fuzz new parsers and writers with truncated, oversized and cyclic inputs. Bound
-  allocations, decompression, XML nesting and tag counts. Disable external XML
-  entity resolution. Extend Verus and Lean coverage and document unproved paths.
-- [x] Follow the [Nikon HE and HE* rules](docs/NIKON_HE.md#rules-for-contributors).
-  Use the full-size embedded JPEG or return `Unsupported`. Exclude TicoRAW/JPEG XS
-  decoders, including plugins and dependencies. Use marker bytes and zeros in tests.
-- [x] Run formatting, Clippy, tests, documentation, packaging and proof checks.
-  Record actual fixture counts for [DNG parity](tests/rawler_parity.rs) and flag
-  runs without `FCS_RAW_SAMPLES` as skipped.
-- [x] Track full sensor decodes, linear RAWs, rendered fallbacks, damaged files and
-  refusals separately in corpus reports. Compare decode and render time, peak memory
-  and image-quality regressions against the previous release on the same fixtures.
+Reset these checks for each candidate and link the evidence to its commit.
+
+- [ ] Keep `#![forbid(unsafe_code)]` and the MIT OR Apache-2.0 licensing policy for `fcs-raw`.
+  [Document provenance](docs/PROVENANCE.md), compatible licenses and redistribution rights
+  for algorithms, profiles, fixtures and dependencies.
+- [ ] Fuzz every new parser and writer (MakerNotes, lens corrections, compressed DNG, HDR/gain-map
+  containers, raster masks) with bounded allocations and nesting limits. Extend Verus and Lean
+  proofs for new readers and geometry transforms. Document remaining coverage gaps.
+- [ ] Follow the [Nikon HE and HE* rules](docs/NIKON_HE.md#rules-for-contributors) (full-size
+  embedded JPEG fallback or `Unsupported`). Exclude TicoRAW / JPEG XS decoders and streams.
+- [ ] Run [CI](.github/workflows/ci.yml) across Windows, macOS and Linux. Include formatting,
+  Clippy, nextest, documentation tests, feature checks, packaging, Verus and Lean on their
+  configured platforms. Review mutation results for changed modules.
+- [ ] Attach the required corpus and parity reports, independent export checks and
+  performance comparisons. Record changes to samples, saved renders and metadata behavior
+  in the [changelog](CHANGELOG.md).
