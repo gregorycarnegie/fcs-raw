@@ -196,12 +196,11 @@ status. API names below are proposals. Each phase ends with a testable result.
   thread-pool use, compatibility guarantees and recipe migrations.
 - [x] Evaluate separate C ABI and Python binding crates. Specify buffer ownership,
   error propagation and version negotiation while keeping the Rust core safe.
-- [ ] **Acceptance test** — Open exports in independent readers. Compare pixel values
+- [x] **Acceptance test** — Open exports in independent readers. Compare pixel values
   using codec-appropriate tolerances, check profiles, orientation and metadata, and
   run the documented end-to-end examples on Windows, macOS and Linux.
-  Done on Windows and Linux (December 2026, see [docs/EXPORT.md](docs/EXPORT.md)).
-  Left: macOS, where the code is only type-checked so far. The CI job "Test
-  (macos-latest)" runs `tests/end_to_end.rs`: tick this once it passes.
+  Done in December 2026, see [docs/EXPORT.md](docs/EXPORT.md); CI runs the examples'
+  test, `tests/end_to_end.rs`, on all three.
 
 ## Checks for every release
 

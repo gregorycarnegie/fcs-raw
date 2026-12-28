@@ -261,4 +261,87 @@ mod tests {
         expect_that!(gains(vec![one]), some(eq(1.0)));
         expect_that!(gains(vec![]), none());
     }
+
+    #[gtest]
+    fn halves_are_read_by_their_bits() {
+        for (bits, is) in [
+            (0x3C00, 1.0),
+            (0xBC00, -1.0),
+            (0x3800, 0.5),
+            (0x4200, 3.0),
+            (0x0400, 2f32.powi(-14)),
+            (0x0200, 2f32.powi(-15)),
+            (0x8001, -(2f32.powi(-24))),
+            (0, 0.0),
+        ] {
+            expect_that!(half(bits), eq(is), "{bits:#x}");
+        }
+        expect_true!(half(0x7C00).is_nan());
+    }
+
+    /// Damage of each kind is refused, and either byte order read.
+    #[gtest]
+    fn a_damaged_map_is_none() {
+        let one = |weight: f32, gain: f32| {
+            let head = header([1, 1, 1], [weight; 5]);
+            parse(&[head, floats(&[gain])].concat(), true, false).is_some()
+        };
+        expect_that!(one(1.0, 1.0), eq(true));
+        expect_that!(one(f32::NAN, 1.0), eq(false));
+        expect_that!(one(1.0, -1.0), eq(false));
+        expect_that!(one(1.0, 1e6), eq(false));
+        let two = |gamma: f32| {
+            let more = [3u32.to_le_bytes().to_vec(), floats(&[gamma, 0.0, 1.0, 2.0])].concat();
+            parse(&[header([1, 1, 1], [1.0; 5]), more].concat(), true, true)
+        };
+        expect_that!(two(0.1), none());
+        expect_that!(two(8.5), none());
+        // What is written is read again, by the version that has a gamma where there is one.
+        for (gamma, tag) in [
+            (1.0, PROFILE_GAIN_TABLE_MAP),
+            (2.0, PROFILE_GAIN_TABLE_MAP_2),
+        ] {
+            let map = two(gamma).unwrap();
+            let (is, bytes) = map.written();
+            expect_that!(is, eq(tag));
+            let back = parse(&bytes, true, tag == PROFILE_GAIN_TABLE_MAP_2);
+            expect_true!(back == Some(map));
+        }
+        let empty = header([1, 0, 1], [1.0; 5]);
+        expect_that!(parse(&empty, true, false), none());
+        // A big-endian map in a little-endian file.
+        let turned: Vec<u8> = [
+            1u32.to_be_bytes().repeat(2),
+            [0.5f64, 0.5, 0.25, 0.25]
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect(),
+            1u32.to_be_bytes().to_vec(),
+            [1f32, 1.0, 1.0, 1.0, 1.0, 3.0]
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect(),
+        ]
+        .concat();
+        let mut fields = image_fields(1, 1, 8, 1, 34892, 1);
+        let bytes = turned.iter().map(|&b| b.into()).collect();
+        fields.push(Field(PROFILE_GAIN_TABLE_MAP, 7, bytes));
+        let file = build(fields, &[vec![1]], false, true);
+        let tiff = Tiff::new(&file).unwrap();
+        let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+        let map = read(&tiff, &[&ifd]).unwrap();
+        expect_that!(map.gains, elements_are![eq(&3.0)]);
+    }
+
+    /// Steps of nothing stay at the first place.
+    #[gtest]
+    fn a_map_without_spacing_has_one_place() {
+        let mut bytes = [header([2, 1, 1], [1.0; 5]), floats(&[2.0, 4.0])].concat();
+        let map = parse(&bytes, true, false).unwrap();
+        expect_that!(map.gain(0.5, 0.5, [0.0; 3]), near(3.0, 1e-6));
+        expect_that!(map.gain(0.375, 0.5, [0.0; 3]), near(2.5, 1e-6));
+        bytes[8..16].fill(0);
+        let map = parse(&bytes, true, false).unwrap();
+        expect_that!(map.gain(0.9, 0.5, [0.0; 3]), near(2.0, 1e-6));
+    }
 }

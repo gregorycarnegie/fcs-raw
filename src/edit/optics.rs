@@ -557,4 +557,164 @@ mod tests {
         let p = LensProfile::from_lensfun(&folds, "20-50mm f/4", SHOT, (300, 200));
         expect_that!(p, err(anything()));
     }
+
+    /// Of several entries for a lens, that of the nearest sensor no smaller than the camera's.
+    #[gtest]
+    fn the_nearest_sensors_entry_is_taken() {
+        let entry = |crop: &str, k: &str| {
+            format!(
+                r#"<lens><maker>M</maker><model>Z</model>{crop}<calibration>
+                <distortion model="poly3" focal="35" k1="{k}"/></calibration></lens>"#
+            )
+        };
+        let sized = |crop: f32, k| entry(&format!("<cropfactor>{crop}</cropfactor>"), k);
+        let of = |entries: &[String]| {
+            let file = format!("<lensdatabase>{}</lensdatabase>", entries.concat());
+            let p = LensProfile::from_lensfun(&file, "Z", SHOT, (300, 200)).unwrap();
+            p.distortion.unwrap()[1][0]
+        };
+        // In the middle a poly3's scale is 1 - k1.
+        let (one, near_by, small) = (sized(1.0, "0.1"), sized(1.4, "0.2"), sized(2.0, "0.3"));
+        for all in [
+            [one.clone(), near_by.clone(), small.clone()],
+            [small.clone(), near_by.clone(), one.clone()],
+        ] {
+            expect_that!(of(&all), near(0.8, 1e-6));
+        }
+        expect_that!(of(&[small.clone(), one.clone()]), near(0.9, 1e-6));
+        expect_that!(of(&[one, small.clone()]), near(0.9, 1e-6));
+        // One that does not say is of a full frame; a twentieth smaller is as good as the same.
+        expect_that!(of(&[small, entry("", "0.4")]), near(0.6, 1e-6));
+        expect_that!(
+            of(&[sized(1.0, "0.1"), sized(1.56, "0.2")]),
+            near(0.8, 1e-6)
+        );
+    }
+
+    /// Lensfun's three models of distortion and one of light, by their formulas.
+    #[gtest]
+    fn every_lensfun_model_is_its_formula() {
+        let of = |inside: &str| {
+            let file = format!(
+                "<lensdatabase><lens><model>Z</model><cropfactor>1.5</cropfactor>\
+                 <calibration>{inside}</calibration></lens></lensdatabase>"
+            );
+            LensProfile::from_lensfun(&file, "Z", SHOT, (300, 200)).unwrap()
+        };
+        let corner = 300f32.hypot(200.0) / 200.0;
+        for i in [0, STEPS / 2, STEPS] {
+            let part = i as f32 / STEPS as f32;
+            let r = part * corner;
+            let p = of(r#"<distortion model="poly3" focal="35" k1="0.03"/>"#);
+            let [red, green, _] = p.distortion.unwrap();
+            expect_that!(green[i], near(1.0 - 0.03 + 0.03 * r * r, 1e-5));
+            expect_that!(red[i], eq(green[i]));
+            let p = of(r#"<distortion model="poly5" focal="35" k1="0.03" k2="-0.004"/>"#);
+            let want = 1.0 + 0.03 * r.powi(2) - 0.004 * r.powi(4);
+            expect_that!(p.distortion.unwrap()[1][i], near(want, 1e-5));
+            // Colours alone, without a bend.
+            let p = of(r#"<tca model="linear" focal="35" kr="1.001" kb="0.998"/>"#);
+            let [red, green, blue] = p.distortion.unwrap().map(|t| t[i]);
+            expect_that!((green, p.vignetting), eq(&(1.0, None)));
+            expect_that!((red, blue), eq((1.001, 0.998)));
+            let p = of(r#"<vignetting model="pa" focal="35" k1="-0.3" k2="0.1" k3="-0.05"/>"#);
+            expect_that!(p.distortion, none());
+            let want = 1.0 - 0.3 * part.powi(2) + 0.1 * part.powi(4) - 0.05 * part.powi(6);
+            expect_that!(p.vignetting.unwrap()[i], near(want, 1e-5));
+        }
+    }
+
+    /// What was measured nearest to the shot's aperture and distance counts.
+    #[gtest]
+    fn light_is_as_measured_nearest_the_shot() {
+        let point = |aperture: f32, distance: f32, k: f32| {
+            format!(
+                r#"<vignetting model="pa" focal="35" aperture="{aperture}" distance="{distance}" k1="{k}"/>"#
+            )
+        };
+        let all = [
+            point(2.8, 10.0, -0.1),
+            point(4.0, 0.5, -0.2),
+            point(4.0, 8.0, -0.3),
+            point(5.6, 10.0, -0.4),
+        ];
+        let of = |all: &[String], aperture, distance| {
+            let file = format!(
+                "<lensdatabase><lens><model>Z</model><cropfactor>1.5</cropfactor>\
+                 <calibration>{}</calibration></lens></lensdatabase>",
+                all.concat()
+            );
+            let shot = Shooting {
+                aperture,
+                distance,
+                ..SHOT
+            };
+            let p = LensProfile::from_lensfun(&file, "Z", shot, (300, 200)).unwrap();
+            p.vignetting.unwrap()[STEPS]
+        };
+        for (aperture, distance, light) in [
+            (2.8, 10.0, 0.9),
+            (4.0, 0.5, 0.8),
+            (4.0, 10.0, 0.7),
+            (4.2, 100.0, 0.7),
+            (5.6, 10.0, 0.6),
+            (22.0, 10.0, 0.6),
+        ] {
+            expect_that!(
+                of(&all, aperture, distance),
+                near(light, 1e-5),
+                "{aperture} {distance}"
+            );
+        }
+    }
+
+    /// The bend of an LCP's red and blue is of green's bent image, and light by its own length.
+    #[gtest]
+    fn an_lcps_sides_go_by_greens_image() {
+        let item = |focal: u32, aperture: u32, away: &str, by: f32| {
+            format!(
+                r#"<li FocalLength="{focal}" ApertureValue="{aperture}" FocusDistance="{away}">
+                <PerspectiveModel FocalLengthX="1.5">
+                <ChromaticGreenModel FocalLengthX="1.0" RadialDistortParam1="{by}"/>
+                <ChromaticRedModel ScaleFactor="1.002" RadialDistortParam1="0.01" RadialDistortParam2="0.02" RadialDistortParam3="0.03"/>
+                <ChromaticBlueModel ScaleFactor="0.997" RadialDistortParam1="-0.04"/>
+                <VignetteModel FocalLengthX="2.0" VignetteModelParam1="-0.5"/>
+                </PerspectiveModel></li>"#
+            )
+        };
+        let of = |items: &str, shot| {
+            let file = format!("<x><CameraProfiles><Seq>{items}</Seq></CameraProfiles></x>");
+            LensProfile::from_lcp(&file, shot, (300, 200)).unwrap()
+        };
+        let p = of(&item(35, 4, "10", -0.1), SHOT);
+        let half = 300f32.hypot(200.0) / 2.0 / 300.0;
+        let [red, green, blue] = p.distortion.unwrap().map(|t| t[STEPS]);
+        let want = 1.0 - 0.1 * half * half;
+        expect_that!(green, near(want, 1e-5));
+        let r2 = (half * want).powi(2);
+        let side = 1.0 + 0.01 * r2 + 0.02 * r2 * r2 + 0.03 * r2.powi(3);
+        expect_that!(red, near(want * 1.002 * side, 1e-5));
+        expect_that!(blue, near(want * 0.997 * (1.0 - 0.04 * r2), 1e-5));
+        let light = 1.0 - 0.5 * (half / 2.0).powi(2);
+        expect_that!(p.vignetting.unwrap()[STEPS], near(light, 1e-5));
+        // f/4 is 4 stops from f/1; a metre and a half is nearer to one metre than to two.
+        let items = [
+            item(35, 4, "1", -0.1),
+            item(35, 4, "2", -0.2),
+            item(35, 8, "1.5", -0.3),
+        ];
+        let close = |distance, aperture| {
+            let shot = Shooting {
+                distance,
+                aperture,
+                ..SHOT
+            };
+            let bend = of(&items.concat(), shot).distortion.unwrap()[1][STEPS];
+            ((bend - 1.0) / half / half * 100.0).round()
+        };
+        expect_that!(close(1.0, 4.0), eq(-10.0));
+        expect_that!(close(2.0, 4.0), eq(-20.0));
+        expect_that!(close(100.0, 4.0), eq(-20.0));
+        expect_that!(close(1.5, 16.0), eq(-30.0));
+    }
 }

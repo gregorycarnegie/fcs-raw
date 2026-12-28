@@ -2014,3 +2014,69 @@ fn whole_profiles_give_what_adobes_sdk_does(#[case] three: bool, #[case] want: [
         );
     }
 }
+
+/// A trim in list 1 cuts the stored image, whole numbers or not; one in list 3 only the crop.
+#[gtest]
+fn a_trim_cuts_the_image_or_its_crop() {
+    let trim = |list: usize| Field(OPCODE_LISTS[list], 7, one_opcode(6, &[2, 1, 4, 5]));
+    let (file, samples) = cfa_dng(16, true, vec![trim(0)]);
+    let raw = decode(&file).unwrap();
+    expect_that!((raw.width, raw.height), eq((4, 2)));
+    let want = [&samples[13..17], &samples[19..23]].concat();
+    expect_that!(raw.data, eq(&want));
+    let (file, samples) = cfa_dng(16, true, vec![trim(2)]);
+    let raw = decode(&file).unwrap();
+    expect_that!(raw.data, eq(&samples));
+    expect_that!(raw.crop, eq((1, 2, 4, 2)));
+    // Three samples a pixel.
+    let raw = decode(&linear_dng(6, 4, 4, true, vec![trim(0)])).unwrap();
+    let at = |x: u16, y: u16| (y * 6 + x) * 3..(y * 6 + x + 4) * 3;
+    let want: Vec<u16> = at(1, 2).chain(at(1, 3)).collect();
+    expect_that!((raw.width, raw.height), eq((4, 2)));
+    expect_that!(raw.data, eq(&want));
+    // Floating point.
+    let floats: Vec<u8> = (0..24)
+        .flat_map(|i| (i as f32 / 32.0).to_le_bytes())
+        .collect();
+    let mut fields = image_fields(6, 4, 32, UNCOMPRESSED, LINEAR_RAW, 1);
+    fields.extend([Field(SAMPLE_FORMAT, 3, vec![3]), trim(0)]);
+    let raw = decode(&build(fields, &[floats], false, true)).unwrap();
+    let want: Vec<f32> = (13..17)
+        .chain(19..23)
+        .map(|i| i as f32 / 32.0 * 65535.0)
+        .collect();
+    expect_that!(raw.floats, some(eq(&want)));
+}
+
+/// A noise profile is one pair for all, one a colour, or one a place of a Bayer filter.
+#[gtest]
+fn noise_is_told_by_colour() {
+    let of = |values: &[f64], linear: bool| {
+        let bits = values.iter().map(|v| (*v as f32).to_bits()).collect();
+        let field = Field(NOISE_PROFILE, 11, bits);
+        let file = match linear {
+            true => linear_dng(6, 4, 4, true, vec![field]),
+            false => {
+                cfa_dng(
+                    16,
+                    true,
+                    vec![field, Field(CFA_PATTERN, 1, vec![1, 0, 2, 1])],
+                )
+                .0
+            }
+        };
+        decode(&file).unwrap().noise
+    };
+    let pair = |i: u32| [2f32.powi(-(i as i32) - 1), 2f32.powi(-(i as i32) - 9)];
+    let pairs = |n: u32| -> Vec<f64> { (0..n).flat_map(|i| pair(i).map(f64::from)).collect() };
+    expect_that!(of(&pairs(1), false), some(eq([pair(0); 3])));
+    expect_that!(of(&pairs(3), true), some(eq([pair(0), pair(1), pair(2)])));
+    // Green, red, blue, green: the second green counts.
+    expect_that!(of(&pairs(4), false), some(eq([pair(1), pair(3), pair(2)])));
+    expect_that!(of(&pairs(4), true), none());
+    expect_that!(of(&pairs(2), false), none());
+    for bad in [[1.0, 0.0], [0.0, 1.0], [-0.1, 0.0], [0.0, -0.1]] {
+        expect_that!(of(&bad, false), none(), "{bad:?}");
+    }
+    expect_that!(of(&[0.0, 0.0], false), some(eq([[0.0; 2]; 3])));
+}

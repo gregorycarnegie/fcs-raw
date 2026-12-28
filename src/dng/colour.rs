@@ -882,4 +882,52 @@ pub(crate) mod tests {
             expect_that!(back.xy[1], near(xy[1], 1e-4));
         }
     }
+
+    /// What no light is: colours of no light, and spectra without two samples a step apart.
+    #[gtest]
+    fn a_light_that_is_none_is_refused() {
+        let words = |v: &[u32]| -> Vec<u8> { v.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        let xy = |x: u32, y: u32| {
+            let data = [vec![0, 0], words(&[x, 10, y, 10])].concat();
+            white_of_data(&data, true).is_some()
+        };
+        for (x, y, good) in [
+            (3, 3, true),
+            (4, 5, true),
+            (0, 3, false),
+            (3, 0, false),
+            (5, 5, false),
+            (7, 7, false),
+        ] {
+            expect_that!(xy(x, y), eq(good), "{x} {y}");
+        }
+        let spectrum = |n: u32, step: u32| {
+            let powers = vec![1; 2 * n as usize];
+            let data = [vec![1, 0], words(&[n, 360, 1, step, 1]), words(&powers)].concat();
+            white_of_data(&data, true).is_some()
+        };
+        expect_that!(
+            (spectrum(2, 470), spectrum(1, 470), spectrum(2, 0)),
+            eq((true, false, false))
+        );
+        // Between samples a line, before the first and after the last level: only the reds here.
+        let lit = |from: u32| {
+            let data = [vec![1, 0], words(&[3, from, 1, 50, 1, 0, 1, 0, 1, 1, 1])].concat();
+            color::xyz_to_xy(white_of_data(&data, true).unwrap()).unwrap()
+        };
+        expect_that!(lit(550)[0], gt(0.6));
+        expect_that!(lit(260)[0], near(1.0 / 3.0, 3e-3));
+        // By hand: half-way up a step from 400 to 500 nm, power rises by a hundredth a nanometre.
+        let mut xyz = [0.0; 3];
+        for nm in 360..=830 {
+            let power = (f64::from(nm - 400) / 100.0).clamp(0.0, 1.0);
+            let seen = matching(f64::from(nm));
+            (0..3).for_each(|k| xyz[k] += power * seen[k]);
+        }
+        let want = color::xyz_to_xy(xyz.map(|v| v as f32)).unwrap();
+        let data = [vec![1, 0], words(&[2, 400, 1, 100, 1, 0, 1, 1, 1])].concat();
+        let got = color::xyz_to_xy(white_of_data(&data, true).unwrap()).unwrap();
+        expect_that!(got[0], near(want[0], 1e-5));
+        expect_that!(got[1], near(want[1], 1e-5));
+    }
 }

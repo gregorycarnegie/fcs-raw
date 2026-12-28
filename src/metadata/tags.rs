@@ -285,21 +285,19 @@ fn vendor_note<'a>(
         first_ifd,
         shift,
     };
-    let count = inner.u16_at(first_ifd)?;
-    let ifd = inner.ifd(first_ifd).ok().or_else(|| {
-        // The other byte order: Adobe's converter does not say whose the note is in.
-        let turned = Tiff {
-            little: !little,
-            ..inner
-        };
-        turned.ifd(first_ifd).ok()
-    })?;
-    // What only happens to be laid out like a directory has types TIFF has not.
-    let known = ifd.entries().iter().filter(|e| e.size().is_some()).count();
-    let sane =
-        count > 0 && ifd.entries().len() <= MAX_ENTRIES && known * 8 >= ifd.entries().len() * 7;
-    (sane && (vendor != Vendor::Other || known == ifd.entries().len()))
-        .then_some((vendor, inner, ifd))
+    // The other byte order too: Adobe's converter does not say whose the note is in.
+    let turned = Tiff {
+        little: !little,
+        ..inner
+    };
+    [inner, turned].into_iter().find_map(|tiff| {
+        let ifd = tiff.ifd(first_ifd).ok()?;
+        let n = ifd.entries().len();
+        // What only happens to be laid out like a directory has types TIFF has not.
+        let known = ifd.entries().iter().filter(|e| e.size().is_some()).count();
+        let sane = (1..=MAX_ENTRIES).contains(&n) && known * 8 >= n * 7;
+        (sane && (vendor != Vendor::Other || known == n)).then_some((vendor, tiff, ifd))
+    })
 }
 
 /// The original's maker note in what Adobe's converter keeps, `data` at `at` in the DNG: where it
@@ -632,3 +630,7 @@ pub(crate) fn all(bytes: &[u8], format: Format, directories: &[Directory]) -> Ve
     out.truncate(MAX_TAGS);
     out
 }
+
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod tests;

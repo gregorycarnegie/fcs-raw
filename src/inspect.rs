@@ -22,6 +22,10 @@ const MAX_VALUE: usize = 16 << 20;
 const MAX_NOTE: usize = 1 << 20;
 const MAX_NOTE_VALUE: usize = 1 << 16;
 
+/// What is read at once where there is no telling how much is needed. Little in tests, whose
+/// small files would otherwise be read whole by the first of these.
+const BLOCK: usize = if cfg!(test) { 128 } else { 4096 };
+
 /// The most entries a directory [`inspect_from`] follows may have.
 const MAX_ENTRIES: usize = 1024;
 
@@ -286,7 +290,7 @@ pub fn inspect_from<R: Read + Seek>(reader: R) -> Result<Inspection> {
 /// The file with only those parts of it read.
 pub(crate) fn load<R: Read + Seek>(reader: R) -> Result<Sparse<R>> {
     let mut file = Sparse::new(reader)?;
-    file.fill(0, 4096)?;
+    file.fill(0, BLOCK)?;
     let format = Format::of(&file.bytes);
     let whole = bzip2::is_bzip2(&file.bytes);
     match format {
@@ -676,7 +680,7 @@ impl<R: Read + Seek> Sparse<R> {
 
     /// The directories of the TIFF at `base`, and every value they hold.
     fn tiff(&mut self, base: usize) -> Result<()> {
-        self.fill(base, 4096)?;
+        self.fill(base, BLOCK)?;
         let Some(first) = Tiff::new(self.bytes.get(base..).unwrap_or_default()) else {
             return Ok(());
         };
@@ -879,7 +883,7 @@ impl<R: Read + Seek> Sparse<R> {
             if matches!(tag >> 8 & 0x38, 0x28 | 0x30) && depth < 8 {
                 self.crw(place, size, depth + 1)?;
             } else {
-                self.fill(place, size.min(4096))?;
+                self.fill(place, size.min(BLOCK))?;
             }
         }
         Ok(())
@@ -933,7 +937,7 @@ impl<R: Read + Seek> Sparse<R> {
             at = at.saturating_add(size);
         }
         for (at, _) in cr3::sample_places(&self.bytes) {
-            self.fill(at, 4096)?;
+            self.fill(at, BLOCK)?;
         }
         Ok(())
     }

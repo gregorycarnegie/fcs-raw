@@ -53,6 +53,8 @@ mod mix;
 mod noise;
 mod optics;
 mod params;
+#[cfg(test)]
+mod saved;
 mod sensor;
 #[cfg(test)]
 mod tests;

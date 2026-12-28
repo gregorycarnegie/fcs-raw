@@ -298,3 +298,7 @@ impl Metadata {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod tests;

@@ -8,11 +8,16 @@ use googletest::prelude::*;
 use rstest::rstest;
 use std::sync::atomic::AtomicUsize;
 
-const RGGB: [u8; 4] = [0, 1, 1, 2];
+pub(super) const RGGB: [u8; 4] = [0, 1, 1, 2];
 
 /// A 12-bit-like sensor of `w` x `h` whose light at a place is `scene`'s, by channel, 1 its
 /// white.
-fn sensor(cfa: Option<Cfa>, w: usize, h: usize, scene: impl Fn(f32, f32) -> [f32; 3]) -> Raw {
+pub(super) fn sensor(
+    cfa: Option<Cfa>,
+    w: usize,
+    h: usize,
+    scene: impl Fn(f32, f32) -> [f32; 3],
+) -> Raw {
     let level = |x: usize, y: usize| {
         let light = scene(x as f32 + 0.5, y as f32 + 0.5);
         let v = light[usize::from(cfa.map_or(0, |cfa| cfa.at(y, x)))];
@@ -31,14 +36,14 @@ fn sensor(cfa: Option<Cfa>, w: usize, h: usize, scene: impl Fn(f32, f32) -> [f32
     raw
 }
 
-fn x_trans() -> Cfa {
+pub(super) fn x_trans() -> Cfa {
     let rows = [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1];
     let more = [1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1];
     Cfa::new(6, 6, &[rows, more].concat()).unwrap()
 }
 
 /// Smooth light with an edge, a bright spot that clips, and some colour.
-fn scene(x: f32, y: f32) -> [f32; 3] {
+pub(super) fn scene(x: f32, y: f32) -> [f32; 3] {
     let wave = 0.25 + 0.2 * (x / 17.0).sin() * (y / 23.0).cos();
     let edge = if x > 70.0 && y > 40.0 { 2.2 } else { 1.0 };
     let spot = 3.0 * (-((x - 40.0).powi(2) + (y - 60.0).powi(2)) / 90.0).exp();
@@ -533,7 +538,7 @@ fn plain_sensor(cfa: Option<Cfa>, w: usize, h: usize, light: impl Fn(f32, f32) -
 }
 
 /// Unit noise that is the same every time.
-fn noise(i: usize) -> f32 {
+pub(super) fn noise(i: usize) -> f32 {
     let mut s = (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = || {
         s = (s ^ (s >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

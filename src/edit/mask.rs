@@ -455,4 +455,90 @@ mod tests {
             prop_assert!((at(&mask, here) - want).abs() < 0.02);
         }
     }
+
+    /// Each number out of its range alone makes a mask of no use.
+    #[gtest]
+    fn every_number_of_a_mask_has_its_range() {
+        let of = |kind: Kind| {
+            let mask = Mask {
+                shapes: vec![shape(Join::Add, kind)],
+                ..Mask::default()
+            };
+            mask.is_usable()
+        };
+        let linear = |from, to| of(Kind::Linear { from, to });
+        expect_true!(linear([-8.0, 0.0], [8.0, 1.0]));
+        expect_false!(linear([-8.1, 0.0], [0.0, 1.0]));
+        expect_false!(linear([0.0, 0.0], [0.0, f32::NAN]));
+        let radial = |centre, radii, angle, feather| {
+            of(Kind::Radial {
+                centre,
+                radii,
+                angle,
+                feather,
+            })
+        };
+        expect_true!(radial([0.5; 2], [0.1, 8.0], -360.0, 1.0));
+        expect_false!(radial([9.0, 0.5], [0.1; 2], 0.0, 0.0));
+        expect_false!(radial([0.5; 2], [0.1, 0.0], 0.0, 0.0));
+        expect_false!(radial([0.5; 2], [0.1; 2], 361.0, 0.0));
+        expect_false!(radial([0.5; 2], [0.1; 2], 0.0, 1.1));
+        let brush = |n: usize, at, radius, feather| {
+            of(Kind::Brush {
+                points: vec![at; n],
+                radius,
+                feather,
+            })
+        };
+        expect_true!(brush(MAX_POINTS, [0.5; 2], 1.0, 0.0));
+        expect_false!(brush(MAX_POINTS + 1, [0.5; 2], 1.0, 0.0));
+        expect_false!(brush(1, [0.5, 9.0], 1.0, 0.0));
+        expect_false!(brush(1, [0.5; 2], 1.1, 0.0));
+        expect_false!(brush(1, [0.5; 2], 1.0, -0.1));
+        let bright = |least, most, feather| {
+            let luminance = Some(LuminanceRange {
+                least,
+                most,
+                feather,
+            });
+            Mask {
+                luminance,
+                ..Mask::default()
+            }
+            .is_usable()
+        };
+        expect_true!(bright(0.0, 1.0, 1.0) && bright(0.5, 0.5, 0.0));
+        expect_false!(bright(-0.1, 1.0, 0.0));
+        expect_false!(bright(0.0, 1.1, 0.0));
+        expect_false!(bright(0.6, 0.5, 0.0));
+        expect_false!(bright(0.0, 1.0, 1.1));
+        let hue = |hue, width, feather| {
+            let hue = Some(HueRange {
+                hue,
+                width,
+                feather,
+            });
+            Mask {
+                hue,
+                ..Mask::default()
+            }
+            .is_usable()
+        };
+        expect_true!(hue(-360.0, 360.0, 0.0));
+        expect_false!(hue(361.0, 0.0, 0.0));
+        expect_false!(hue(0.0, -1.0, 0.0));
+        expect_false!(hue(0.0, 0.0, 361.0));
+        let many = |n: usize, amount| {
+            let one = shape(Join::Add, circle([0.5; 2], [0.1; 2], 0.0));
+            Mask {
+                shapes: vec![one; n],
+                amount,
+                ..Mask::default()
+            }
+            .is_usable()
+        };
+        expect_true!(many(MAX_SHAPES, 1.0));
+        expect_false!(many(MAX_SHAPES + 1, 1.0));
+        expect_false!(many(0, 1.1));
+    }
 }

@@ -749,6 +749,32 @@ pub(crate) mod tests {
         [&file, table, &tiff].concat()
     }
 
+    /// Which RAFs a SuperCCD's samples make: turned by the header's table, in no TIFF.
+    #[gtest]
+    fn a_turned_sensor_is_told_by_its_table() {
+        let entry = |tag: u16, v: &[u8]| {
+            let head = [tag.to_be_bytes(), (v.len() as u16).to_be_bytes()].concat();
+            [&head[..], v].concat()
+        };
+        let of = |entries: &[Vec<u8>]| {
+            [&(entries.len() as u32).to_be_bytes()[..], &entries.concat()].concat()
+        };
+        let other = entry(0x131, &[0, 0]);
+        for (layout, turned) in [(0, true), (7, true), (8, false), (0xFF, false)] {
+            let table = of(&[other.clone(), entry(LAYOUT, &[0, layout])]);
+            expect_that!(is_turned(&tags(&table)), eq(turned), "{layout}");
+            // The raw section here is a TIFF, which has a layout of its own.
+            let file = raf(&table, &[], &[]);
+            expect_that!(is_linear(&file), eq(false));
+            let mut bare = file;
+            let raw_at = 108 + table.len();
+            bare[raw_at..raw_at + 2].copy_from_slice(&[0, 0]);
+            expect_that!(is_linear(&bare), eq(turned));
+        }
+        expect_that!(is_turned(&tags(&of(&[other]))), eq(false));
+        expect_that!(is_turned(&tags(&of(&[entry(LAYOUT, &[0])]))), eq(false));
+    }
+
     /// A RAF holding rafc's two-stripe, 780x18 compressed test stream.
     fn compressed_raf() -> Vec<u8> {
         let size = [(RAF_WIDTH, 780), (RAF_HEIGHT, 18), (RAF_BITS, 14)];

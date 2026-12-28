@@ -531,6 +531,59 @@ pub(crate) mod tests {
     }
 
     #[gtest]
+    fn a_spaces_profile_has_its_name() {
+        let name = |space| IccProfile::of(space).name().map(str::to_owned);
+        expect_that!(name(ColorSpace::Srgb).as_deref(), some(eq("sRGB")));
+        let p3 = IccProfile::new(IccProfile::of(ColorSpace::DisplayP3).bytes()).unwrap();
+        expect_that!(p3.name(), some(eq("Display P3")));
+    }
+
+    /// Paper's white counts, and a screen's from version 4 on; one of no light never does.
+    #[gtest]
+    fn the_white_is_the_papers() {
+        let white = |class, version, y: f64| {
+            let mut profile = IccProfile::of(ColorSpace::Srgb).profile;
+            profile.profile_class = class;
+            profile.media_white_point = Some(moxcms::Xyzd { x: 0.9, y, z: 0.6 });
+            let mut bytes = profile.encode().unwrap();
+            bytes[8] = version;
+            let mut profile = ColorProfile::new_from_slice(&bytes).unwrap();
+            profile.media_white_point = Some(moxcms::Xyzd { x: 0.9, y, z: 0.6 });
+            IccProfile { profile, bytes }.white()
+        };
+        let (screen, paper) = (ProfileClass::DisplayDevice, ProfileClass::OutputDevice);
+        let (old, new) = (2, 4);
+        expect_that!(white(paper, old, 1.0), eq([0.9, 1.0, 0.6]));
+        expect_that!(white(paper, new, 1.0), eq([0.9, 1.0, 0.6]));
+        expect_that!(white(screen, new, 1.0), eq([0.9, 1.0, 0.6]));
+        expect_that!(white(screen, old, 1.0), eq(color::D50));
+        expect_that!(white(paper, old, 0.0), eq(color::D50));
+    }
+
+    /// In 8 bits as in 16, and by runs of pixels as well as at once.
+    #[gtest]
+    fn many_pixels_come_out_as_few_do() {
+        let way = IccTransform::new(
+            &IccProfile::of(ColorSpace::AdobeRgb),
+            Intent::Relative,
+            true,
+        );
+        let way = way.unwrap();
+        let few = picture(ColorSpace::LinearSrgb);
+        let sixteen = way.to_16(&few).unwrap();
+        let eight = way.to_8(&few).unwrap();
+        for (a, b) in eight.iter().zip(&sixteen) {
+            expect_that!(f32::from(*a), near(f32::from(*b) / 257.0, 0.51));
+        }
+        let many = RgbF32 {
+            width: few.width * 1500,
+            pixels: few.pixels.repeat(1500),
+            ..few
+        };
+        expect_true!(way.to_8(&many).unwrap() == eight.repeat(1500));
+    }
+
+    #[gtest]
     fn colours_out_of_a_devices_reach_are_told() {
         let srgb = IccTransform::new(&IccProfile::of(ColorSpace::Srgb), Intent::Relative, true);
         let srgb = srgb.unwrap();

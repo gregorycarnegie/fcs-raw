@@ -290,3 +290,53 @@ impl Black {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use googletest::prelude::*;
+
+    /// A lens's tables have a value for its middle and corner at least, and never fold the
+    /// picture over itself.
+    #[gtest]
+    fn a_lens_profile_must_be_of_a_lens() {
+        let bends = |t: &[f32]| {
+            let profile = LensProfile {
+                name: String::new(),
+                distortion: Some([vec![1.0; 2], t.to_vec(), vec![1.0; 2]]),
+                vignetting: None,
+            };
+            profile.is_usable()
+        };
+        let dims = |t: &[f32]| {
+            let profile = LensProfile {
+                name: String::new(),
+                distortion: None,
+                vignetting: Some(t.to_vec()),
+            };
+            profile.is_usable()
+        };
+        for (t, good) in [
+            (&[1.0, 1.0][..], true),
+            (&[1.0], false),
+            (&[], false),
+            (&[1.0, 0.1], false),
+            (&[1.0, 5.0], false),
+            (&[1.0, f32::NAN], false),
+            // Thrice as far out in thirds: 2/3, then 0.7 and at last less again.
+            (&[1.0, 2.0, 1.05, 1.0], true),
+            (&[1.0, 2.0, 1.0, 1.0], false),
+            (&[1.0, 2.0, 0.9, 1.0], false),
+        ] {
+            expect_that!(bends(t), eq(good), "{t:?}");
+        }
+        for (t, good) in [
+            (&[1.0, 0.03][..], true),
+            (&[1.0], false),
+            (&[1.0, 0.01], false),
+            (&[50.0, 1.0], false),
+        ] {
+            expect_that!(dims(t), eq(good), "{t:?}");
+        }
+    }
+}

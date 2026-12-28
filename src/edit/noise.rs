@@ -119,3 +119,68 @@ pub(crate) fn balanced(noise: Noise, sensor: &Sensor) -> Noise {
         [noise[c][0] * gain, noise[c][1] * gain * gain]
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{RGGB, noise, sensor};
+    use super::*;
+    use crate::Cfa;
+    use googletest::prelude::*;
+
+    #[gtest]
+    fn a_noisier_iso_is_taken_to_be_noisier() {
+        // 50,000 electrons at ISO 100, and an error of three in reading them.
+        let [scale, offset] = typical(100.0);
+        expect_that!(scale, near(2e-5, 1e-10));
+        expect_that!(offset, near(3.6e-9, 1e-13));
+        let [scale, offset] = typical(6400.0);
+        expect_that!(scale, near(64.0 * 2e-5, 1e-8));
+        expect_that!(offset, near(4096.0 * 3.6e-9, 1e-9));
+        expect_that!(typical(0.0), eq(typical(25.0)));
+    }
+
+    /// `w` x `h` steps of grey, with noise of `scale` and `offset`; a border about it of `edge`
+    /// samples and `black`.
+    fn steps(w: usize, h: usize, [scale, offset]: [f32; 2]) -> Raw {
+        let grey = |x: f32, _: f32| [0.8 * 2f32.powi(-((x as i32) / 40)); 3];
+        let mut raw = sensor(Some(Cfa::bayer(RGGB)), w, h, grey);
+        for (i, v) in raw.data.iter_mut().enumerate() {
+            let own = (f32::from(*v) - 100.0) / 4000.0;
+            let own = own + (scale * own + offset).sqrt() * noise(i);
+            *v = (100.0 + own * 4000.0).round().max(0.0) as u16;
+        }
+        raw
+    }
+
+    #[gtest]
+    fn noise_is_measured_over_brightness() {
+        let is = [4e-4, 4e-6];
+        let raw = steps(240, 160, is);
+        let [scale, offset] = measured(&raw).unwrap();
+        expect_that!(scale, near(is[0], is[0] * 0.35));
+        expect_that!(offset, near(is[1], 2e-5));
+        // Floating-point samples say the same, and so does an active area inside a border.
+        let mut floats = raw.clone();
+        floats.floats = Some(raw.data.iter().map(|&v| v.into()).collect());
+        floats.data = vec![0; raw.data.len()];
+        expect_that!(measured(&floats), some(eq([scale, offset])));
+        let (w, h) = (raw.width + 6, raw.height + 4);
+        let mut border = raw.clone();
+        border.data = (0..w * h)
+            .map(|i| match (i % w, i / w) {
+                (x, y) if x >= 6 && y >= 4 => raw.data[(y - 4) * raw.width + x - 6],
+                _ => 9999,
+            })
+            .collect();
+        (border.width, border.height) = (w, h);
+        border.active_area = (6, 4, raw.width as u32, raw.height as u32);
+        border.crop = (0, 0, raw.width as u32, raw.height as u32);
+        expect_that!(measured(&border), some(eq([scale, offset])));
+        // One of a single tone does not tell how noise goes with it, nor one too small.
+        expect_that!(measured(&steps(40, 160, is)), none());
+        expect_that!(measured(&steps(16, 160, is)), none());
+        // Of no noise at all there is none.
+        let still = measured(&steps(240, 160, [0.0; 2])).unwrap();
+        expect_that!(still, each(all![ge(0.0), lt(1e-6)]));
+    }
+}

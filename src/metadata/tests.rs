@@ -12,7 +12,7 @@ use proptest::prelude::*;
 use rstest::rstest;
 
 /// A little-endian directory at `base` of its file, its values after it.
-fn directory(base: usize, fields: &[Entry]) -> Vec<u8> {
+pub(super) fn directory(base: usize, fields: &[Entry]) -> Vec<u8> {
     let mut fields = fields.to_vec();
     fields.sort_by_key(|f| f.0);
     let mut out = (fields.len() as u16).to_le_bytes().to_vec();
@@ -44,7 +44,7 @@ fn directory(base: usize, fields: &[Entry]) -> Vec<u8> {
     out
 }
 
-fn text(tag: u16, text: &str) -> Entry {
+pub(super) fn text(tag: u16, text: &str) -> Entry {
     let bytes = text.bytes().chain([0]);
     Entry(tag, 2, bytes.map(u32::from).collect())
 }
@@ -52,22 +52,34 @@ fn text(tag: u16, text: &str) -> Entry {
 /// A TIFF of `make`'s `model` with a maker note: `head`, then a directory of `note` whose offsets
 /// count from the file's start.
 fn camera(make: &str, model: &str, head: &[u8], note: &[Entry]) -> Vec<u8> {
-    let main = |exif| {
-        let fields = [
-            text(MAKE, make),
-            text(MODEL, model),
-            Entry(EXIF_IFD, 4, vec![exif]),
-        ];
-        directory(8, &fields)
-    };
+    let own = |base| [head, &directory(base + head.len(), note)].concat();
+    camera_with([text(MAKE, make), text(MODEL, model)].into(), vec![], own)
+}
+
+/// A TIFF of those fields in its main and Exif directories, with the maker note that `note` makes
+/// of its place in the file.
+pub(super) fn camera_with(
+    main: Vec<Entry>,
+    exif: Vec<Entry>,
+    note: impl Fn(usize) -> Vec<u8>,
+) -> Vec<u8> {
+    let main = |at| directory(8, &[&main[..], &[Entry(EXIF_IFD, 4, vec![at])]].concat());
     let exif_at = 8 + main(0).len();
     let exif = |note: Vec<u8>| {
         let note = note.into_iter().map(u32::from).collect();
-        directory(exif_at, &[Entry(MAKER_NOTE, 7, note)])
+        // The note's tag comes last here, and so do its bytes.
+        directory(
+            exif_at,
+            &[&exif[..], &[Entry(MAKER_NOTE, 7, note)]].concat(),
+        )
     };
     let note_at = exif_at + exif(vec![0; 5]).len() - 5;
-    let note = [head, &directory(note_at + head.len(), note)].concat();
-    [b"II*\0\x08\0\0\0", &main(exif_at as u32)[..], &exif(note)].concat()
+    [
+        b"II*\0\x08\0\0\0",
+        &main(exif_at as u32)[..],
+        &exif(note(note_at)),
+    ]
+    .concat()
 }
 
 fn notes(make: &str, model: &str, head: &[u8], note: &[Entry]) -> CameraNotes {
@@ -297,7 +309,7 @@ fn a_changed_dng_keeps_all_else(#[case] caption: &str) {
     expect_true!(again == out);
 }
 
-fn holds(file: &[u8], text: &str) -> bool {
+pub(super) fn holds(file: &[u8], text: &str) -> bool {
     file.windows(text.len()).any(|w| w == text.as_bytes())
 }
 
@@ -350,7 +362,7 @@ fn what_cannot_be_done_safely_is_refused() {
 }
 
 /// A JPEG with EXIF, a comment, IPTC, a profile, `mpf`'s directory of pictures, and one after it.
-fn jpeg() -> Vec<u8> {
+pub(super) fn jpeg() -> Vec<u8> {
     let mut out = vec![0xFF, 0xD8];
     let mut add = |marker, name: &[u8], body: &[u8]| {
         let len = (name.len() + body.len() + 2) as u16;
@@ -420,7 +432,7 @@ fn a_changed_jpeg_says_it_everywhere_and_keeps_its_picture() {
 }
 
 /// `jpeg`, with `segment` after its first two bytes.
-fn with_segment(jpeg: &[u8], marker: u8, parts: &[&[u8]]) -> Vec<u8> {
+pub(super) fn with_segment(jpeg: &[u8], marker: u8, parts: &[&[u8]]) -> Vec<u8> {
     let segment = jpeg_file::tests::segment(marker, &parts.concat());
     [&jpeg[..2], &segment, &jpeg[2..]].concat()
 }

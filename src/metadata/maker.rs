@@ -2,6 +2,9 @@
 
 mod keys;
 mod lenses;
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod tests;
 
 use super::tags::{Directory, Role, Vendor, latin};
 use super::{Fields, words};

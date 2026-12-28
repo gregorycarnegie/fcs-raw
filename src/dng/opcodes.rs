@@ -1595,4 +1595,176 @@ mod tests {
         expect_that!(part[..], eq(&whole[6..15]));
         expect_that!(whole[15..], elements_are![eq(&3.0), eq(&3.0), eq(&3.0)]);
     }
+
+    /// Parameters cut short, or with a number that is none, are damage.
+    #[gtest]
+    fn damaged_parameters_are_refused() {
+        let ok = |id, params: Params| {
+            let list = if matches!(id, WARP_RECTILINEAR | WARP_RECTILINEAR_2) {
+                3
+            } else {
+                2
+            };
+            run(list, id, &params.0, &mut [500; 8], 4).is_ok()
+        };
+        let table = |n: u32, values: &[u16]| Params::default().u(&AREA).u(&[n]).h(values);
+        expect_true!(ok(MAP_TABLE, table(2, &[1, 2])));
+        expect_false!(ok(MAP_TABLE, table(3, &[1, 2])));
+        expect_false!(ok(MAP_TABLE, table(0, &[])));
+        let scales = |by: &[f32]| Params::default().u(&AREA).u(&[2]).f(by);
+        expect_true!(ok(SCALE_PER_ROW, scales(&[1.0, 2.0])));
+        expect_false!(ok(SCALE_PER_ROW, scales(&[1.0])));
+        expect_false!(ok(SCALE_PER_ROW, scales(&[1.0, f32::NAN])));
+        let warp = |k: f64, centre: f64| {
+            let k = [1.0, 0.0, 0.0, 0.0, 0.0, k];
+            Params::default().u(&[1]).d(&k).d(&[0.5, centre])
+        };
+        expect_true!(ok(WARP_RECTILINEAR, warp(0.0, 0.5)));
+        expect_false!(ok(WARP_RECTILINEAR, warp(f64::INFINITY, 0.5)));
+        expect_false!(ok(WARP_RECTILINEAR, warp(0.0, f64::NAN)));
+        let wide = |term: f64, from: f64, to: f64| {
+            let mut k = [0.0; 15];
+            (k[0], k[14]) = (1.0, term);
+            let k = Params::default().u(&[1]).d(&k).d(&[0.0, 0.0, from, to]);
+            k.d(&[0.5, 0.5]).u(&[0])
+        };
+        expect_true!(ok(WARP_RECTILINEAR_2, wide(0.0, 0.0, 1.0)));
+        expect_true!(ok(WARP_RECTILINEAR_2, wide(0.0, 1.0, 1.0)));
+        expect_false!(ok(WARP_RECTILINEAR_2, wide(0.0, 1.0, 0.5)));
+        expect_false!(ok(WARP_RECTILINEAR_2, wide(0.0, 0.0, f64::INFINITY)));
+        expect_false!(ok(WARP_RECTILINEAR_2, wide(f64::NAN, 0.0, 1.0)));
+        // Trims that leave nothing or reach past the image's 4 by 2.
+        for (trim, good) in [
+            ([0, 0, 2, 4], true),
+            ([1, 3, 2, 4], true),
+            ([1, 0, 1, 4], false),
+            ([0, 2, 2, 2], false),
+            ([0, 0, 3, 4], false),
+            ([0, 0, 2, 5], false),
+        ] {
+            expect_that!(
+                ok(TRIM_BOUNDS, Params::default().u(&trim)),
+                eq(good),
+                "{trim:?}"
+            );
+        }
+    }
+
+    /// As the specification writes a warp, with what the tangential terms do.
+    #[gtest]
+    fn a_warp_with_a_tilt_takes_pixels_from_where_the_formula_says() {
+        let (k, t) = ([0.9, 0.05, 0.02, 0.01], [0.03, -0.02]);
+        let warp = Warp {
+            planes: vec![
+                [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                [k[0], k[1], k[2], k[3], t[0], t[1]],
+            ],
+            centre: [0.4, 0.6],
+            radial: Radial::Even,
+        };
+        let (w, h) = (30.0, 20.0);
+        // The corner farthest from (12, 12) is at (30, 0).
+        let far = 18f64.hypot(12.0);
+        for at in [[25.0, 3.0], [2.0, 17.0], [12.0, 12.0]] {
+            let (dx, dy) = ((at[0] - 12.0) / far, (at[1] - 12.0) / far);
+            let r2 = dx * dx + dy * dy;
+            let by = k[0] + k[1] * r2 + k[2] * r2.powi(2) + k[3] * r2.powi(3);
+            let want = [
+                12.0 + far * (dx * by + t[0] * 2.0 * dx * dy + t[1] * (r2 + 2.0 * dx * dx)),
+                12.0 + far * (dy * by + t[1] * 2.0 * dx * dy + t[0] * (r2 + 2.0 * dy * dy)),
+            ];
+            // A plane there is none for goes by the last.
+            for c in [1, 2] {
+                let got = warp.source(c, at, w, h);
+                expect_that!(got[0], near(want[0], 1e-9));
+                expect_that!(got[1], near(want[1], 1e-9));
+            }
+            let same = warp.source(0, at, w, h);
+            expect_that!(same[0], near(at[0], 1e-9));
+        }
+        expect_that!(warp.source(1, [0.0, 0.0], 0.0, 0.0), eq([0.0, 0.0]));
+        // In one plane of a row, the fast way finds the same.
+        let warp = Warp {
+            centre: [0.5, 0.5],
+            planes: warp.planes[1..].to_vec(),
+            ..warp
+        };
+        let rgb: Vec<f32> = (0..24 * 16 * 3).map(|i| (i / 3 % 24) as f32).collect();
+        let got = super::warp(&rgb, 24, 16, &warp);
+        for (x, y) in [(3, 2), (20, 9), (12, 8)] {
+            let at = warp.source(0, [x as f64 + 0.5, y as f64 + 0.5], 24.0, 16.0);
+            let from = (at[0] - 0.5).clamp(0.0, 23.0) as f32;
+            expect_that!(got[(y * 24 + x) * 3], near(from, 2e-4));
+        }
+    }
+
+    /// Whole only with coefficients, and with a wide warp's terms and ranges for every plane.
+    #[gtest]
+    fn a_warp_is_whole_with_terms_for_every_plane() {
+        let of = |planes: usize, terms: Option<(usize, usize)>| {
+            let radial = terms.map_or(Radial::Even, |(terms, ranges)| Radial::Powers {
+                terms: vec![[0.0; 15]; terms],
+                ranges: vec![[0.0, 1.0]; ranges],
+                reciprocal: false,
+            });
+            let planes = vec![[0.0; 6]; planes];
+            let warp = Warp {
+                planes,
+                centre: [0.5; 2],
+                radial,
+            };
+            warp.is_whole()
+        };
+        expect_that!(
+            (of(1, None), of(3, None), of(0, None)),
+            eq((true, true, false))
+        );
+        expect_that!(of(3, Some((3, 3))), eq(true));
+        expect_that!(of(3, Some((2, 3))), eq(false));
+        expect_that!(of(3, Some((3, 2))), eq(false));
+        expect_that!(of(0, Some((0, 0))), eq(false));
+    }
+
+    /// A list written back says in which version each opcode came.
+    #[gtest]
+    fn a_wide_warp_is_written_as_of_dng_1_6() {
+        let version = |radial| {
+            let warp = Warp {
+                planes: vec![[1.0; 6]],
+                centre: [0.5; 2],
+                radial,
+            };
+            let (bytes, _) = list3(Some(&warp), &Late::default());
+            u32::from_be_bytes(bytes[8..12].try_into().unwrap())
+        };
+        let wide = Radial::Powers {
+            terms: vec![[0.0; 15]],
+            ranges: vec![[0.0, 1.0]],
+            reciprocal: false,
+        };
+        expect_that!(version(Radial::Even), eq(0x0103_0000));
+        expect_that!(version(wide), eq(0x0106_0000));
+    }
+
+    /// A fixed pixel among floating-point samples is the mean of its neighbours, not rounded.
+    #[gtest]
+    fn floats_are_mended_as_floats() {
+        let params = Params::default().u(&[7, 1]).0;
+        let bytes = list(&[(FIX_BAD_PIXELS_CONSTANT, 0, &params)]);
+        // Of its colour are those two away: 1, 2, 2.5 and 2.5.
+        let mut data = [0.0f32; 25];
+        (data[2], data[10], data[14], data[22], data[12]) = (1.0, 2.0, 2.5, 2.5, 7.0);
+        let mut stage = Stage {
+            data: &mut data[..],
+            width: 5,
+            cpp: 1,
+            area: (0, 0, 5, 5),
+            cfa: None,
+            levels: None,
+        };
+        apply(&parse(&bytes, 1).unwrap(), &mut stage).unwrap();
+        expect_that!(data[12], eq(2.0));
+        expect_that!(<f32 as Sample>::mean(5.0, 2), eq(2.5));
+        expect_that!(<f32 as Sample>::put8(f32x8::splat(1.5)), eq([1.5; 8]));
+    }
 }

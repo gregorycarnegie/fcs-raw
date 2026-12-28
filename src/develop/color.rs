@@ -288,14 +288,10 @@ pub fn delta_e(one: [f32; 3], two: [f32; 3]) -> f32 {
         ((a * stretch).hypot(b), hue.rem_euclid(360.0))
     };
     let ((c1, h1), (c2, h2)) = (polar(a1, b1), polar(a2, b2));
-    let coloured = c1 * c2 != 0.0;
-    // The short way round between the hues, and the middle of it.
-    let turn = if coloured {
-        (h2 - h1 + 180.0).rem_euclid(360.0) - 180.0
-    } else {
-        0.0
-    };
-    let hue = if coloured { h1 + turn / 2.0 } else { h1 + h2 };
+    // The short way round between the hues, and the middle of it. Greys have none, and nothing
+    // that uses it counts for them.
+    let turn = (h2 - h1 + 180.0).rem_euclid(360.0) - 180.0;
+    let hue = h1 + turn / 2.0;
     let (light, chroma) = ((l1 + l2) / 2.0, (c1 + c2) / 2.0);
     let cos = |degrees: f64| degrees.to_radians().cos();
     let t = 1.0 - 0.17 * cos(hue - 30.0) + 0.24 * cos(2.0 * hue) + 0.32 * cos(3.0 * hue + 6.0)
@@ -605,6 +601,22 @@ mod tests {
         assert_that!(white, each(near(1.0, 1e-4)));
     }
 
+    /// Near black the cube root gives way to a line, which meets it.
+    #[gtest]
+    fn lightness_is_a_line_near_black() {
+        let l = |y: f32| lab([0.0, y, 0.0], [1.0; 3]);
+        expect_that!(l(0.0), eq([0.0, -0.0, 0.0]));
+        expect_that!(l(0.005)[0], near(0.005 * 24389.0 / 27.0, 1e-4));
+        expect_that!(
+            l(0.005)[1],
+            near(-500.0 * 0.005 * 24389.0 / 27.0 / 116.0, 1e-3)
+        );
+        let meet = 216.0 / 24389.0;
+        expect_that!(l(meet * 0.999)[0], near(8.0, 0.01));
+        expect_that!(l(meet * 1.001)[0], near(8.0, 0.01));
+        expect_that!(l(0.18)[0], near(49.496, 1e-2));
+    }
+
     /// From the test data published with the paper.
     #[rstest]
     #[case([50.0, 2.6772, -79.7751], [50.0, 0.0, -82.7485], 2.0425)]
@@ -612,6 +624,9 @@ mod tests {
     #[case([50.0, 0.0, 0.0], [50.0, -1.0, 2.0], 2.3669)]
     #[case([50.0, 2.5, 0.0], [73.0, 25.0, -18.0], 27.1492)]
     #[case([50.0, 2.5, 0.0], [50.0, 3.1736, 0.5854], 1.0)]
+    #[case([50.0, 2.5, 0.0], [61.0, -5.0, 29.0], 22.8977)]
+    #[case([50.0, 2.5, 0.0], [56.0, -27.0, -3.0], 31.9030)]
+    #[case([50.0, 2.5, 0.0], [58.0, 24.0, 15.0], 19.4535)]
     #[case([60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644)]
     #[case([22.7233, 20.0904, -46.694], [23.0331, 14.973, -42.5619], 2.0373)]
     #[case([90.8027, -2.0831, 1.441], [91.1528, -1.6435, 0.0447], 1.4441)]

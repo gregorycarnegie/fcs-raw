@@ -371,4 +371,72 @@ mod tests {
         let error = grey_card(&card(level), area).unwrap_err().to_string();
         assert_that!(error, contains_substring(why));
     }
+
+    /// A file without a profile goes by its matrix, made as strong as cameras are.
+    #[gtest]
+    fn the_shots_own_light_is_told() {
+        let mut raw = crate::dng::tests::two_lights();
+        let (kelvin, tint) = as_shot(&raw).unwrap();
+        let own = raw
+            .profile
+            .as_ref()
+            .unwrap()
+            .lit(Light::Neutral(raw.neutral))
+            .unwrap();
+        expect_that!((kelvin, tint), eq(temperature_and_tint(own.xy)));
+        raw.profile = None;
+        raw.neutral = DAYLIGHT;
+        let (kelvin, tint) = as_shot(&raw).unwrap();
+        expect_that!(kelvin, near(6504.0, 30.0));
+        expect_that!(tint, near(9.6, 1.0));
+        raw.xyz_to_cam = None;
+        expect_that!(as_shot(&raw), none());
+    }
+
+    /// The card is where the area says, in a sensor with a border, as integers and floats.
+    #[gtest]
+    fn a_grey_card_is_found_in_its_place() {
+        let mut raw = card(cast);
+        let whole = grey_card(&raw, (4, 4, 12, 12)).unwrap();
+        let (w, h) = (22, 20);
+        let inner = raw.data.clone();
+        raw.data = (0..w * h)
+            .map(|i| match (i % w, i / w) {
+                (x, y) if x >= 6 && y >= 4 => inner[(y - 4) * 16 + x - 6],
+                _ => 60_000,
+            })
+            .collect();
+        (raw.width, raw.height) = (w, h);
+        raw.active_area = (6, 4, 16, 16);
+        raw.crop = (0, 0, 16, 16);
+        expect_that!(grey_card(&raw, (4, 4, 12, 12)).unwrap(), eq(whole));
+        raw.floats = Some(raw.data.iter().map(|&v| v.into()).collect());
+        raw.data = vec![0; w * h];
+        expect_that!(grey_card(&raw, (4, 4, 12, 12)).unwrap(), eq(whole));
+        raw.cfa = None;
+        let error = grey_card(&raw, (4, 4, 12, 12)).unwrap_err().to_string();
+        expect_that!(error, contains_substring("without colour"));
+        // Three samples a pixel, whose rows are cells of their own.
+        let mut linear = card(cast);
+        linear.cfa = None;
+        linear.cpp = 3;
+        linear.black.levels = vec![64.0; 3];
+        linear.data = [264, 464, 364].repeat(256);
+        let WhiteBalance::Neutral(neutral) = grey_card(&linear, (1, 2, 9, 7)).unwrap() else {
+            panic!("a grey card gives a neutral");
+        };
+        expect_that!(
+            neutral,
+            elements_are![near(0.5, 1e-3), eq(&1.0), near(0.75, 1e-3)]
+        );
+        // One cell in sixteen of another colour is enough to refuse it.
+        for cell in 0..16 {
+            let mut odd = linear.clone();
+            for i in (0..256).filter(|i| i / 64 * 4 + i % 16 / 4 == cell) {
+                odd.data[i * 3] = 330;
+            }
+            let error = grey_card(&odd, (0, 0, 16, 16)).unwrap_err().to_string();
+            expect_that!(error, contains_substring("more than one"), "{cell}");
+        }
+    }
 }

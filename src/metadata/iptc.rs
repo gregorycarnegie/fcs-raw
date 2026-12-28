@@ -369,6 +369,127 @@ pub(super) mod tests {
         expect_that!(with_blocks(&whole, &[]), eq(&other.to_vec()));
     }
 
+    /// Every field's own record, back and forth, as long as there is room for it.
+    #[gtest]
+    fn each_field_has_its_record() {
+        for (dataset, room, field) in FIELDS {
+            expect_that!(super::room(field), some(eq(room)));
+            let mut e = Editorial::default();
+            let (said, is) = match field {
+                Field::Created => ("2020-12-31T01:02:03", "2020-12-31"),
+                Field::Subjects => ("15000000", "15000000"),
+                _ => ("ab", "ab"),
+            };
+            e.set(field, said);
+            // An unmarked record beside it is Latin-1 no more.
+            let bytes = updated(&[record(2, 4, b"\xE9"), record(2, 220, b"\xE9")], &e);
+            let back = read(&bytes);
+            expect_that!(back, contains(eq(&record(2, 4, "é".as_bytes()))));
+            expect_that!(back, contains(eq(&record(2, 220, b"\xE9"))));
+            expect_that!(
+                back.iter()
+                    .filter(|r| (r.record, r.dataset) == (2, dataset))
+                    .count(),
+                eq(1)
+            );
+            let after = editorial(&back);
+            let texts = after.get(field).map(|v| v.texts());
+            expect_that!(texts, some(eq(&vec![is])), "{field:?}");
+        }
+        expect_that!(super::room(Field::Label), none());
+    }
+
+    /// A date with its time and zone as far as each reads.
+    #[gtest]
+    fn a_moment_is_told_as_far_as_it_reads() {
+        let of = |date, time| moment(date, time);
+        expect_that!(of("20201231", None).as_deref(), some(eq("2020-12-31")));
+        for bad in ["2020123", "2020123x", "00000101"] {
+            expect_that!(of(bad, None), none());
+        }
+        for (time, is) in [
+            ("235959", "T23:59:59"),
+            ("23595", ""),
+            ("23595x", ""),
+            ("235959+0130", "T23:59:59+01:30"),
+            ("235959-0130", "T23:59:59-01:30"),
+            ("235959 0130", "T23:59:59"),
+            ("235959+013", "T23:59:59"),
+            ("235959+01x0", "T23:59:59"),
+        ] {
+            let whole = format!("2020-12-31{is}");
+            expect_that!(of("20201231", Some(time)), some(eq(&whole)), "{time}");
+        }
+    }
+
+    /// The date and its time go together; the same numbers of another group are others.
+    #[gtest]
+    fn a_changed_date_loses_the_old_time() {
+        let old = [
+            record(1, 60, b"kept"),
+            record(2, 55, b"20201231"),
+            record(2, 60, b"235959"),
+            record(2, 25, b"key"),
+        ];
+        let numbers = |e: &Editorial| -> Vec<_> {
+            let new = read(&updated(&old, e)).into_iter();
+            new.map(|r| (r.record, r.dataset)).collect()
+        };
+        let mut e = editorial(&old);
+        e.set(Field::Created, "2021");
+        expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 25)]));
+        e.set(Field::Created, "2021-02-03");
+        expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 25), (2, 55)]));
+        let mut e = editorial(&old);
+        e.remove(Field::Keywords);
+        expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 55), (2, 60)]));
+    }
+
+    /// Only the envelope's mark says UTF-8, and says it of all.
+    #[gtest]
+    fn the_character_set_is_the_envelopes() {
+        let title = |mark: IptcRecord| {
+            let of = editorial(&[mark, record(2, 5, b"\xC3")]);
+            of.text(Field::Title).unwrap().to_owned()
+        };
+        expect_that!(title(record(1, 90, UTF8)), eq("\u{FFFD}"));
+        for other in [
+            record(1, 90, b"\x1B%/"),
+            record(2, 90, UTF8),
+            record(1, 91, UTF8),
+        ] {
+            expect_that!(title(other), eq("Ã"));
+        }
+        // What is marked is not turned into UTF-8 once more.
+        let old = [record(1, 90, UTF8), record(2, 4, "é".as_bytes())];
+        let mut e = editorial(&old);
+        e.set(Field::Title, "x");
+        let new = read(&updated(&old, &e));
+        expect_that!(new, contains(eq(&record(2, 4, "é".as_bytes()))));
+        expect_that!(new, len(eq(3)));
+    }
+
+    /// Lengths of more bytes than two, and blocks up to one that is cut.
+    #[gtest]
+    fn long_records_and_cut_blocks() {
+        let head = [0x1C, 2, 120, 0x80, 2, 1, 1];
+        let whole = [&head[..], &[b'a'; 257]].concat();
+        expect_that!(
+            read(&whole),
+            elements_are![eq(&record(2, 120, &[b'a'; 257]))]
+        );
+        let one = b"8BIM\x04\x04\0\0\0\0\0\x03abc";
+        expect_that!(in_blocks(one), some(eq(b"abc")));
+        expect_that!(in_blocks(&one[..one.len() - 1]), none());
+        // Filled up, so that a next one is found.
+        let two = with_blocks(&with_blocks(&[], b"abc"), b"");
+        expect_that!(two, is_empty());
+        let odd = with_blocks(b"8BIM\x03\xED\0\0\0\0\0\x01z", b"abc");
+        expect_that!(blocks(&odd), len(eq(2)));
+        expect_that!(odd.len() % 2, eq(0));
+        expect_that!(with_blocks(&[], b"abcd").len(), eq(16));
+    }
+
     proptest! {
         #[test]
         fn any_bytes_are_read(bytes in proptest::collection::vec(prop_oneof![Just(0x1Cu8), Just(2), Just(0), Just(0x80), any::<u8>()], 0..80)) {

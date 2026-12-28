@@ -490,7 +490,8 @@ impl Fields<'_> {
         });
         let date = self.text(gps, 0x1D).and_then(|d| {
             let whole = date(&format!("{d} 00:00:00"))?;
-            whole.get(..10).filter(|d| *d > "1970").map(str::to_owned)
+            // The satellites count from 1980; before that the receiver was never set.
+            whole.get(..10).filter(|d| *d > "1980").map(str::to_owned)
         });
         let found = Gps {
             fix: None,
@@ -514,7 +515,7 @@ impl Fields<'_> {
                         _ => None,
                     },
                 }),
-            // Unset receivers give a time without a date, or midnight on the epoch.
+            // Unset receivers give a time without a date, or one of before there were any.
             time: clock.filter(|_| date.is_some()),
             date,
         };

@@ -155,4 +155,19 @@ pub(crate) mod tests {
             expect_that!(size(&jpeg[..cut]), none());
         }
     }
+
+    /// Lossless coding is of a sensor's samples, and a picture has a size both ways.
+    #[gtest]
+    fn a_frame_tells_a_picture_and_its_size() {
+        let of = |marker, w: u8, h: u8| {
+            let jpeg = file(&[segment(marker, &[8, 0, h, 1, w, 1, 1, 0x11, 0])]);
+            (is_picture(&jpeg), size(&jpeg))
+        };
+        expect_that!(of(0xC0, 2, 3), eq((true, Some((258, 3)))));
+        expect_that!(of(0xC2, 2, 3).0, eq(true));
+        expect_that!(of(0xC3, 2, 3), eq((false, Some((258, 3)))));
+        expect_that!(of(0xC0, 2, 0).1, none());
+        expect_that!(size(&file(&[segment(0xC0, &[8, 0, 3, 0, 0, 1])])), none());
+        expect_that!(is_picture(&file(&[])), eq(false));
+    }
 }

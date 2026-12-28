@@ -882,3 +882,7 @@ fn move_pictures(out: &mut [u8], at: usize, farther: i64, grown: i64) -> Result<
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod tests;

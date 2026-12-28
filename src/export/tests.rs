@@ -440,3 +440,80 @@ fn what_a_codec_cannot_hold_is_refused() {
         }
     }
 }
+
+/// A thumbnail is the mean of the light, in sRGB, whatever the picture's bits and colours.
+#[googletest::test]
+fn a_thumbnail_is_the_light_in_small() {
+    // Left: columns of black and white. Right: one colour above another.
+    let (w, h) = (640, 320);
+    let level = |i: usize| match (i % w, i / w) {
+        (x, _) if x < w / 2 => [x as u16 % 2 * 65535; 3],
+        (_, y) if y < h / 2 => [40000, 30000, 20000],
+        _ => [10000, 20000, 30000],
+    };
+    let sixteen: Vec<u16> = (0..w * h).flat_map(level).collect();
+    let eight: Vec<u8> = sixteen.iter().map(|v| (v >> 8) as u8).collect();
+    let small = |samples, space| {
+        let picture = Picture::of((w, h), samples, space);
+        let (jpeg, w, h) = super::small(&turned(&picture, 3).unwrap(), 160, 98).unwrap();
+        let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&jpeg));
+        (decoder.decode().unwrap(), w, h)
+    };
+    for space in [ColorSpace::Srgb, ColorSpace::LinearDisplayP3] {
+        let back = color::inverse(&space.srgb_to()).unwrap();
+        for samples in [Samples::Sixteen(&sixteen), Samples::Eight(&eight)] {
+            let (pixels, w, h) = small(samples, space);
+            expect_that!((w, h), eq((160, 80)));
+            let at = |x: usize, y: usize| &pixels[(y * w + x) * 3..][..3];
+            let want = |level: [f32; 3]| {
+                let light = color::apply(&back, level.map(|v| space.decode(v / 65535.0)));
+                light.map(|v| color::srgb_encode(v.clamp(0.0, 1.0)) * 255.0)
+            };
+            let half = color::srgb_encode(0.5) * 255.0;
+            for ((x, y), want) in [
+                ((40, 40), [half; 3]),
+                ((120, 20), want([40000.0, 30000.0, 20000.0])),
+                ((120, 60), want([10000.0, 20000.0, 30000.0])),
+            ] {
+                for (got, want) in at(x, y).iter().zip(want) {
+                    expect_that!(f32::from(*got), near(want, 3.0), "{space:?} {x} {y}");
+                }
+            }
+        }
+    }
+    // No side is of no pixels, and a small picture is not made larger.
+    let thin = [255u8; 1000 * 3];
+    let picture = Picture::of((1000, 1), Samples::Eight(&thin), ColorSpace::Srgb);
+    let (_, w, h) = super::small(&turned(&picture, 3).unwrap(), 160, 98).unwrap();
+    expect_that!((w, h), eq((160, 1)));
+    let picture = Picture::of((20, 10), Samples::Eight(&thin[..600]), ColorSpace::Srgb);
+    let (_, w, h) = super::small(&turned(&picture, 3).unwrap(), 160, 98).unwrap();
+    expect_that!((w, h), eq((20, 10)));
+}
+
+/// Rows go in runs of about a megabyte, all of them once.
+#[googletest::test]
+fn rows_go_in_runs() {
+    let runs = |w: usize, h: usize, sixteen: bool| {
+        let n = w * h * 3;
+        let data = match sixteen {
+            true => Data::Sixteen(vec![0; n].into()),
+            false => Data::Eight(vec![0; n].into()),
+        };
+        let space = None;
+        Upright {
+            width: w,
+            height: h,
+            channels: 3,
+            data,
+            space,
+        }
+        .runs()
+    };
+    expect_that!(
+        runs(1024, 700, false),
+        eq(&vec![0..341, 341..682, 682..700])
+    );
+    expect_that!(runs(1024, 200, true), eq(&vec![0..170, 170..200]));
+    expect_that!(runs(400_000, 2, false), eq(&vec![0..1, 1..2]));
+}

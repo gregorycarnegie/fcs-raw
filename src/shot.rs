@@ -603,4 +603,52 @@ mod tests {
     fn seconds_count_from_1970(#[case] seconds: u32, #[case] want: Option<&str>) {
         assert_that!(date_after_1970(seconds).as_deref(), eq(want));
     }
+
+    /// Leaf's way: a file's only word of the shot is a packet.
+    #[gtest]
+    fn a_packet_says_it_too() {
+        use crate::metadata::xmp::Property;
+        let of = |all: &[(&str, &str, &str)]| {
+            let mut xmp = Xmp::default();
+            for (space, name, value) in all {
+                xmp.set(Property::text(space, name, value));
+            }
+            Shot::of_xmp(&xmp)
+        };
+        let whole = of(&[
+            (ns::TIFF, "Make", "Leaf"),
+            (ns::TIFF, "Model", "Aptus"),
+            (ns::AUX, "Lens", "80 mm"),
+            (ns::EXIF, "ISOSpeedRatings", "100"),
+            (ns::EXIF, "ExposureTime", "1/125"),
+            (ns::EXIF, "FNumber", "56/10"),
+            (ns::EXIF, "ShutterSpeedValue", "1"),
+            (ns::EXIF, "ApertureValue", "1"),
+            (ns::EXIF, "DateTimeOriginal", "2008-01-02T03:04:05"),
+        ]);
+        let want = Shot {
+            make: Some("Leaf".into()),
+            model: Some("Aptus".into()),
+            lens: Some("80 mm".into()),
+            iso: Some(100),
+            shutter: Some(1.0 / 125.0),
+            aperture: Some(5.6),
+            taken: Some("2008-01-02T03:04:05".into()),
+        };
+        expect_that!(whole, eq(&want));
+        let stops = |shutter, aperture| {
+            let all = [
+                (ns::EXIF, "ShutterSpeedValue", shutter),
+                (ns::EXIF, "ApertureValue", aperture),
+            ];
+            let of = of(&all);
+            (of.shutter.unwrap(), of.aperture.unwrap())
+        };
+        expect_that!(stops("3/1", "4/1"), eq((0.125, 4.0)));
+        expect_that!(stops("-2/1", "0/1"), eq((4.0, 1.0)));
+        expect_that!(stops("-9999/1", "0/1").0, eq(60f64.exp2()));
+        for unset in ["1970-01-01T00:00:00", "2106-02-07T06:28:15"] {
+            expect_that!(of(&[(ns::EXIF, "DateTimeOriginal", unset)]).taken, none());
+        }
+    }
 }

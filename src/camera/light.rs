@@ -408,4 +408,23 @@ pub(crate) mod tests {
             contains_substring("format 6")
         );
     }
+
+    #[gtest]
+    fn the_clock_is_in_a_message() {
+        let file = lri(8, 4, &[0; 32]);
+        let silent = shot(&file);
+        expect_that!(silent.make.as_deref(), some(eq("Light")));
+        expect_that!(silent.model.as_deref(), some(eq("L16")));
+        expect_that!(silent.taken, none());
+        let clock = [(1, 2017), (2, 12), (3, 31), (4, 23), (6, 5)];
+        let clock: Vec<u8> = clock.iter().flat_map(|&(n, v)| int_field(n, v)).collect();
+        let message = bytes_field(3, &clock);
+        let mut block = MAGIC.to_vec();
+        block.extend((32 + message.len() as u64).to_le_bytes());
+        block.extend(32u64.to_le_bytes());
+        block.extend((message.len() as u32).to_le_bytes());
+        block.resize(32, 0);
+        let taken = shot(&[block, message].concat()).taken;
+        expect_that!(taken.as_deref(), some(eq("2017-12-31T23:00:05")));
+    }
 }

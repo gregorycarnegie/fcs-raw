@@ -16,6 +16,9 @@
 
 #[cfg(feature = "metadata")]
 mod carry;
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod containers;
 #[cfg(feature = "metadata")]
 mod editorial;
 #[cfg(feature = "metadata")]
@@ -23,6 +26,9 @@ mod iptc;
 mod maker;
 #[cfg(feature = "metadata")]
 mod photo;
+#[cfg(test)]
+#[cfg(feature = "metadata")]
+mod photo_tests;
 #[cfg(all(feature = "metadata", feature = "edit"))]
 mod recipe;
 #[cfg(feature = "metadata")]

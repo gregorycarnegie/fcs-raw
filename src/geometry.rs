@@ -94,6 +94,29 @@ mod tests {
         );
     }
 
+    /// Of a crop from (2, 3) to (8, 7), what a trim leaves.
+    #[rstest]
+    #[case::around(0, 0, 9, 9, (2, 3, 6, 4))]
+    #[case::same(3, 2, 7, 8, (2, 3, 6, 4))]
+    #[case::inside(4, 3, 6, 7, (3, 4, 4, 2))]
+    #[case::corner(5, 6, 9, 9, (6, 5, 2, 2))]
+    #[case::right_of_it(3, 8, 7, 9, (8, 3, 1, 4))]
+    #[case::left_of_it(3, 0, 7, 2, (0, 3, 2, 4))]
+    #[case::below_it(7, 2, 9, 8, (2, 7, 6, 2))]
+    #[case::above_it(1, 2, 3, 8, (2, 1, 6, 2))]
+    fn a_trim_holds_the_crop(
+        #[case] top: u32,
+        #[case] left: u32,
+        #[case] bottom: u32,
+        #[case] right: u32,
+        #[case] want: Rect,
+    ) {
+        assert_that!(
+            trimmed_crop((2, 3, 6, 4), top, left, bottom, right),
+            eq(want)
+        );
+    }
+
     #[rstest]
     #[case::exact_fit((3, 2, 7, 6), Some((3, 2, 7, 6)))]
     #[case::one_too_wide((3, 2, 8, 6), None)]

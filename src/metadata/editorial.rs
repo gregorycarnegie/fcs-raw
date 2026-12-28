@@ -784,6 +784,10 @@ pub(super) fn reconciled(sources: &[(Origin, &Editorial)]) -> (Editorial, Vec<Co
 }
 
 #[cfg(test)]
+#[path = "editorial/tests.rs"]
+mod more_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use googletest::prelude::*;

@@ -202,3 +202,71 @@ pub(super) fn encode(picture: &Upright, about: About) -> Result<Vec<u8>> {
     chunk(&mut out, b"IEND", &[])?;
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use googletest::prelude::*;
+
+    #[gtest]
+    fn the_nearest_neighbour_is_guessed() {
+        // The standard's order: left, then up, then the corner.
+        for (left, up, corner, is) in [
+            (5, 9, 5, 9),
+            (9, 5, 5, 9),
+            (7, 7, 7, 7),
+            (10, 20, 15, 15),
+            (10, 14, 12, 12),
+            (10, 13, 12, 10),
+            (13, 10, 12, 10),
+            (0, 255, 128, 128),
+            (4, 4, 0, 4),
+            (3, 8, 7, 3),
+            (8, 3, 7, 3),
+        ] {
+            expect_that!(paeth(left, up, corner), eq(is), "{left} {up} {corner}");
+        }
+    }
+
+    /// Each row goes by the filter that leaves nothing of it but its first pixel.
+    #[gtest]
+    fn a_row_takes_the_filter_that_leaves_least() {
+        let kind = |row: &[u8], above: &[u8]| {
+            let mut out = Vec::new();
+            filter(row, above, 1, &mut out);
+            (out[0], out[1..].to_vec())
+        };
+        expect_that!(kind(&[0, 1, 0, 1], &[90; 4]), eq(&(0, vec![0, 1, 0, 1])));
+        expect_that!(kind(&[9, 9, 9, 9], &[90; 4]), eq(&(1, vec![9, 0, 0, 0])));
+        expect_that!(kind(&[9, 70, 9, 70], &[9, 70, 9, 70]), eq(&(2, vec![0; 4])));
+        // The mean of what is left and above, rounded down.
+        let above = [100, 21, 180, 41];
+        let mut row = [50u8; 4];
+        for i in 1..4 {
+            row[i] = ((u16::from(row[i - 1]) + u16::from(above[i])) / 2) as u8;
+        }
+        expect_that!(kind(&row, &above), eq(&(3, vec![0; 4])));
+    }
+
+    /// Sums of parts, joined, are the sum of the whole, by the formula of RFC 1950.
+    #[gtest]
+    fn sums_join() {
+        expect_that!(adler(b"Wikipedia"), eq(0x11E6_0398));
+        let all: Vec<u8> = (0..200_000u32)
+            .map(|i| (i * 7 % 251) as u8 | 0x80)
+            .collect();
+        let slow = all.iter().fold((1u32, 0u32), |(a, b), &v| {
+            let a = (a + u32::from(v)) % 65521;
+            (a, (a + b) % 65521)
+        });
+        expect_that!(adler(&all), eq(slow.1 << 16 | slow.0));
+        for at in [0, 1, 65_521, 100_000, 134_478, 200_000] {
+            let (one, two) = all.split_at(at);
+            expect_that!(
+                joined(adler(one), adler(two), two.len()),
+                eq(adler(&all)),
+                "{at}"
+            );
+        }
+    }
+}
