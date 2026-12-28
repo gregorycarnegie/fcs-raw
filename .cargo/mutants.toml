@@ -36,7 +36,7 @@ exclude_re = [
     '''^src/codecs/jpeg_strips\.rs:\d+:43: replace - with \+ in in_bands$''',
     '''^src/codecs/jpeg_strips\.rs:\d+:(48|64): replace << with >>$''',
     '''^src/codecs/vc5\.rs:\d+:8: delete ! in decode$''',
-    '''^src/develop/demosaic\.rs:\d+:((49|89): replace \* with \+|23: replace \* with /|52: replace \+ with \*|56: replace < with <=|56: replace < with ==) in Difference<F>::eights$''',
+    '''^src/develop/demosaic\.rs:\d+:(89: replace \* with \+|23: replace \* with /|52: replace \+ with \*|56: replace < with <=|56: replace < with ==) in Difference<F>::eights$''',
     '''^src/develop/demosaic\.rs:\d+:(18: replace \+ with \*|32: replace < with <=|32: replace < with ==|(39|49): replace \|\| with &&) in Difference<F>::mean$''',
     '''^src/develop/fit\.rs:\d+:5: replace preview_options -> DecoderOptions with Default::default\(\)$''',
     '''^src/develop/mod\.rs:\d+:((38|65): replace \* with \+|(38|65): replace \* with /|51: replace > with <|51: replace > with ==|51: replace > with >=) in Raw::render$''',
