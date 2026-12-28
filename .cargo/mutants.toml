@@ -1,3 +1,11 @@
 # The automatic timeout is five times a suite that takes seconds, and mutants run several at
 # a time: on a busy machine that calls slow ones hung.
 minimum_test_timeout = 120
+
+# It stops at the first test that fails, which most mutants give early.
+test_tool = "nextest"
+
+exclude_re = [
+    # Previews are decoded ahead only to save time.
+    'src/camera/mod\.rs.* replace > with .* in decode_within',
+]

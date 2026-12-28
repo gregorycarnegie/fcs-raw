@@ -122,7 +122,7 @@ fn dngs_colour_tags_in_a_camera_file_are_used() {
 
 /// A High Efficiency NEF of a 64x32 raw, orientation 6, whose embedded JPEG is `jpeg`. Its raw
 /// is only the codestream's first markers, then bytes no decoder would take.
-fn high_efficiency_file(jpeg: &[u8]) -> Vec<u8> {
+pub(crate) fn high_efficiency_file(jpeg: &[u8]) -> Vec<u8> {
     let strip = [[0xFF, 0x10, 0xFF, 0x50].as_slice(), &[0; 64]].concat();
     camera_file("NIKON", NIKON, (64, 32, 14), &strip, |at| {
         let entries = vec![
@@ -1345,6 +1345,7 @@ fn ycc_tiles_are_placed_and_cut_at_the_image_edge() {
         bytes: &bytes,
         little: true,
         first_ifd: 0,
+        shift: 0,
     };
     let layout = Layout {
         tile_w: 4,

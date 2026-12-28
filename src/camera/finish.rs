@@ -2,10 +2,10 @@
 //! fitted to the embedded preview.
 
 use super::Image;
-use crate::Shot;
 use crate::develop::{DEFAULT_TONE_CURVE, demosaic::Cfa, fit};
 use crate::geometry::Rect;
-use crate::raw::{Black, Raw};
+use crate::raw::{Black, ColorSource, Raw};
+use crate::{Shot, Source};
 use rayon::prelude::*;
 
 /// A 2x2 filter given at the sensor's corner, as seen from `(x, y)`.
@@ -174,6 +174,7 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
     });
     let black = image.black.unwrap_or([0.0; 4]);
     let mut raw = Raw {
+        lens: None,
         width: image.width,
         height: image.height,
         cpp,
@@ -197,14 +198,25 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         look_table: None,
         tone_curve: Some(DEFAULT_TONE_CURVE.to_vec()),
         exposure: 0.0,
+        floats: None,
         recover_highlights: false,
         warp: None,
+        late: Default::default(),
+        profile: None,
+        color_source: Default::default(),
+        corrected: Default::default(),
+        noise: None,
         orientation: if (1..=8).contains(&orientation) {
             orientation as u16
         } else {
             1
         },
         partial: false,
+        source: if cpp == 3 {
+            Source::LinearRaw
+        } else {
+            Source::Mosaic
+        },
         shot: Shot::default(),
     };
     // A filter read from the samples is a guess: keep whichever reading fits the preview best.
@@ -228,10 +240,12 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         }
         fitted
     });
-    if let Some(f) = fitted
-        .map(|(f, _)| f)
-        .or_else(|| fit::unseen(&raw, previews.prior, previews.as_shot))
-    {
+    let fitted = fitted.map(|(f, _)| (f, ColorSource::Preview));
+    if let Some((f, source)) = fitted.or_else(|| {
+        let unseen = fit::unseen(&raw, previews.prior, previews.as_shot)?;
+        Some((unseen, ColorSource::Maker))
+    }) {
+        raw.color_source = source;
         raw.xyz_to_cam = Some(f.xyz_to_cam);
         raw.neutral = f.neutral;
         raw.exposure = f.exposure;

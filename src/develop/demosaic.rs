@@ -175,6 +175,7 @@ pub struct Difference<F> {
     /// Per row of the pattern: green within one pixel, then red and blue within two, eight
     /// pixels at a time.
     wide: Vec<[Option<Taps>; 3]>,
+    clip: bool,
 }
 
 /// A neighbour's row and column offsets, and its weight.
@@ -292,6 +293,15 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
             cfa,
             taps,
             wide,
+            clip: true,
+        }
+    }
+
+    /// Without holding what comes out to [0, 1].
+    pub fn unclipped(self) -> Self {
+        Self {
+            clip: false,
+            ..self
         }
     }
 
@@ -326,7 +336,7 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
                 sum += w * value(y.wrapping_add_signed(dy), x.wrapping_add_signed(dx));
                 weight += w;
             }
-            return (weight > 0.0).then(|| sum / weight);
+            return (weight > 0.0).then_some(sum / weight);
         }
         for dy in -radius..=radius {
             for dx in -radius..=radius {
@@ -343,7 +353,7 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
                 weight += w;
             }
         }
-        (weight > 0.0).then(|| sum / weight)
+        (weight > 0.0).then_some(sum / weight)
     }
 
     /// The columns of row `y` to work out eight at a time under `taps`.
@@ -437,8 +447,8 @@ impl<F: Fn(usize, &mut [f32])> Difference<F> {
                     };
                 }
             }
-            for v in out {
-                *v = v.clamp(0.0, 1.0);
+            if self.clip {
+                out.iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
             }
         }
     }
@@ -454,6 +464,7 @@ pub struct Directional<F> {
     width: usize,
     height: usize,
     cfa: [u8; 4],
+    clip: bool,
 }
 
 impl<F: Fn(usize, Range<usize>, &mut [f32])> Directional<F> {
@@ -471,6 +482,15 @@ impl<F: Fn(usize, Range<usize>, &mut [f32])> Directional<F> {
             width,
             height,
             cfa,
+            clip: true,
+        }
+    }
+
+    /// Without holding what comes out to [0, 1].
+    pub fn unclipped(self) -> Self {
+        Self {
+            clip: false,
+            ..self
         }
     }
 
@@ -624,7 +644,10 @@ impl<F: Fn(usize, Range<usize>, &mut [f32])> Directional<F> {
                 (other, along_column, g - quarter * diagonal),
             ] {
                 let v = greens.select(at_green, at_own);
-                let v = crate::develop::color::clamp8(v, 0.0, 1.0).to_array();
+                let v = match self.clip {
+                    true => crate::develop::color::clamp8(v, 0.0, 1.0).to_array(),
+                    false => v.to_array(),
+                };
                 match out.as_mut_array::<8>() {
                     Some(out) => *out = v,
                     None => out.copy_from_slice(&v[..out.len()]),

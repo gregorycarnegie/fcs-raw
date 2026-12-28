@@ -3,7 +3,7 @@
 //! balance gains stand for the camera's white.
 
 use crate::camera::{self, Image, Packing};
-use crate::{Cfa, Error, Raw, Result};
+use crate::{Cfa, Error, Raw, Result, Shot, shot};
 
 const MAGIC: &[u8] = b"ARRI\x12\x34\x56\x78";
 const WIDTH: usize = 20;
@@ -15,6 +15,14 @@ const GAINS: usize = 100;
 const BLACK: usize = 120;
 /// The filter's four colours as letters, in a little-endian word (`RGGB` reads as BGGR).
 const PATTERN: usize = 316;
+/// Two binary-coded decimal digits a byte: day, month, year and century, then a frame, second,
+/// minute and hour. The sample file's agree with the date in its reel's name.
+const DATE: usize = 380;
+/// The exposure in microseconds: the sample's is that of its shutter angle and frame rate, which
+/// follow it.
+const EXPOSURE: usize = 396;
+/// The camera's name, `ARRI` first.
+const CAMERA: usize = 760;
 
 pub(crate) fn is_ari(bytes: &[u8]) -> bool {
     bytes.starts_with(MAGIC)
@@ -22,6 +30,29 @@ pub(crate) fn is_ari(bytes: &[u8]) -> bool {
 
 fn le32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// What the header says of the shot. Not the ISO, f-number and lens: the one sample file gives
+/// no way to tell where they are.
+pub(crate) fn shot(bytes: &[u8]) -> Shot {
+    let name = bytes.get(CAMERA..CAMERA + 32).map(crate::metadata::latin);
+    let name = name.filter(|n| n.starts_with("ARRI "));
+    let date = bytes.get(DATE..DATE + 8).and_then(|b| {
+        let [day, month, year, century, _, second, minute, hour] = b else {
+            return None;
+        };
+        shot::date(&format!(
+            "{century:02x}{year:02x}:{month:02x}:{day:02x} {hour:02x}:{minute:02x}:{second:02x}"
+        ))
+    });
+    let microseconds = le32(bytes, EXPOSURE).filter(|&v| v != u32::MAX);
+    Shot {
+        make: Some("ARRI".into()),
+        model: name.map(|n| n["ARRI ".len()..].trim().to_owned()),
+        shutter: microseconds.map(|v| f64::from(v) / 1e6),
+        taken: date,
+        ..Shot::default()
+    }
 }
 
 pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
@@ -125,6 +156,25 @@ pub(crate) mod tests {
         expect_that!(raw.black.levels, eq(&vec![256.0f32; 4]));
         // The camera's white from gains 2, 1, 4.
         expect_that!(raw.neutral, eq([1.0, 2.0, 0.5].map(|n| n / 2.0)));
+    }
+
+    #[gtest]
+    fn the_header_says_when_and_by_what() {
+        let mut ari = file(6, 4, 36);
+        ari[DATE..DATE + 8].copy_from_slice(&[0x22, 0x07, 0x19, 0x20, 0, 0x37, 0x11, 0x16]);
+        ari[EXPOSURE..EXPOSURE + 4].copy_from_slice(&20_000u32.to_le_bytes());
+        ari[CAMERA..CAMERA + 16].copy_from_slice(b"ARRI ALEXA Mini\0");
+        let shot = Shot::of(&ari);
+        expect_that!(shot.make.as_deref(), some(eq("ARRI")));
+        expect_that!(shot.model.as_deref(), some(eq("ALEXA Mini")));
+        expect_that!(shot.shutter, some(eq(0.02)));
+        expect_that!(shot.taken.as_deref(), some(eq("2019-07-22T16:11:37")));
+        // Unset, and cut short.
+        ari[DATE..DATE + 8].fill(0xFF);
+        ari[EXPOSURE..EXPOSURE + 4].fill(0xFF);
+        let shot = Shot::of(&ari);
+        expect_that!((shot.shutter, shot.taken), eq(&(None, None)));
+        expect_that!(Shot::of(&ari[..16]).model, none());
     }
 
     #[gtest]

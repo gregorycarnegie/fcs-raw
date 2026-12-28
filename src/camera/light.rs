@@ -18,7 +18,7 @@
 //! guess's sky supports it but does not establish it.
 
 use crate::camera::{self, Image, Packing};
-use crate::{Error, Raw, Result};
+use crate::{Error, Raw, Result, Shot, shot};
 
 const MAGIC: &[u8] = b"LELR";
 
@@ -27,8 +27,8 @@ pub(crate) fn is_lri(bytes: &[u8]) -> bool {
     bytes.starts_with(MAGIC)
 }
 
-/// The first module's mosaic, refusing more than `max_pixels`.
-pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
+/// The blocks, each with its message.
+fn blocks(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>> {
     let mut blocks = Vec::new();
     let mut at = 0;
     while let Some(header) = bytes.get(at..at + 32).filter(|h| h.starts_with(MAGIC)) {
@@ -48,6 +48,31 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         blocks.push((block, message));
         at += len;
     }
+    Ok(blocks)
+}
+
+/// When it was taken: a message's field 3 has the year, month, day, hour, minute and second.
+/// The camera's own name is not in the file, but no other writes this format.
+pub(crate) fn shot(bytes: &[u8]) -> Shot {
+    let blocks = blocks(bytes).unwrap_or_default();
+    let taken = blocks.iter().find_map(|(_, message)| {
+        let clock = message_of(message, 3)?;
+        // One that is 0 may be left out, as protobuf does.
+        let part = |n| int(clock, n).unwrap_or(0);
+        let [y, mo, d, h, m, s] = [1, 2, 3, 4, 5, 6].map(part);
+        shot::date(&format!("{y}:{mo}:{d} {h}:{m}:{s}"))
+    });
+    Shot {
+        make: Some("Light".into()),
+        model: Some("L16".into()),
+        taken,
+        ..Shot::default()
+    }
+}
+
+/// The first module's mosaic, refusing more than `max_pixels`.
+pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
+    let blocks = blocks(bytes)?;
     let levels = blocks.iter().find_map(|(_, message)| {
         let levels = message_of(message_of(message, 16)?, 2)?;
         Some((float(levels, 1)?, float(levels, 2)?))
@@ -78,6 +103,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         })
     {
         raw.xyz_to_cam = Some(m);
+        raw.color_source = crate::raw::ColorSource::Matrix;
         // The shot's gains (field 15: red, two greens, blue), else daylight's neutral.
         let gains = blocks.iter().find_map(|(_, message)| {
             let g = message_of(message, 15)?;
@@ -381,5 +407,24 @@ pub(crate) mod tests {
             decode_within(&other, 1 << 20).unwrap_err().to_string(),
             contains_substring("format 6")
         );
+    }
+
+    #[gtest]
+    fn the_clock_is_in_a_message() {
+        let file = lri(8, 4, &[0; 32]);
+        let silent = shot(&file);
+        expect_that!(silent.make.as_deref(), some(eq("Light")));
+        expect_that!(silent.model.as_deref(), some(eq("L16")));
+        expect_that!(silent.taken, none());
+        let clock = [(1, 2017), (2, 12), (3, 31), (4, 23), (6, 5)];
+        let clock: Vec<u8> = clock.iter().flat_map(|&(n, v)| int_field(n, v)).collect();
+        let message = bytes_field(3, &clock);
+        let mut block = MAGIC.to_vec();
+        block.extend((32 + message.len() as u64).to_le_bytes());
+        block.extend(32u64.to_le_bytes());
+        block.extend((message.len() as u32).to_le_bytes());
+        block.resize(32, 0);
+        let taken = shot(&[block, message].concat()).taken;
+        expect_that!(taken.as_deref(), some(eq("2017-12-31T23:00:05")));
     }
 }

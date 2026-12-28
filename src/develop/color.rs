@@ -54,13 +54,14 @@ pub fn diag(v: [f32; 3]) -> Matrix {
     std::array::from_fn(|r| std::array::from_fn(|c| if r == c { v[r] } else { 0.0 }))
 }
 
-/// `a * g + b * (1 - g)`, entry by entry.
-pub fn lerp(a: &Matrix, b: &Matrix, g: f32) -> Matrix {
-    std::array::from_fn(|r| std::array::from_fn(|c| a[r][c] * g + b[r][c] * (1.0 - g)))
-}
-
 pub fn apply(m: &Matrix, v: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+}
+
+/// `v` held to `least..=most`, NaN as `least`.
+#[allow(clippy::manual_clamp)]
+pub fn held(v: f32, least: f32, most: f32) -> f32 {
+    v.max(least).min(most)
 }
 
 /// [`apply`] to eight colours at once: lane by lane the same sums, in the same order.
@@ -174,6 +175,37 @@ pub fn p3_from_srgb() -> Matrix {
     mul(&inverse(&XYZ_FROM_P3).unwrap_or(IDENTITY), &XYZ_FROM_SRGB)
 }
 
+/// The white of ACES, near D60, from SMPTE ST 2065-1.
+pub const ACES_XY: [f32; 2] = [0.321_68, 0.337_67];
+
+/// The primaries' chromaticities: sRGB, Display P3, ProPhoto, Adobe RGB (1998), ITU-R BT.2020,
+/// ACES AP1 and AP0.
+pub const SRGB: [[f32; 2]; 3] = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]];
+pub const DISPLAY_P3: [[f32; 2]; 3] = [[0.68, 0.32], [0.265, 0.69], [0.15, 0.06]];
+pub const PROPHOTO: [[f32; 2]; 3] = [
+    [0.734_699, 0.265_301],
+    [0.159_597, 0.840_403],
+    [0.036_598, 0.000_105],
+];
+pub const ADOBE_RGB: [[f32; 2]; 3] = [[0.64, 0.33], [0.21, 0.71], [0.15, 0.06]];
+pub const REC_2020: [[f32; 2]; 3] = [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]];
+pub const AP1: [[f32; 2]; 3] = [[0.713, 0.293], [0.165, 0.830], [0.128, 0.044]];
+pub const AP0: [[f32; 2]; 3] = [[0.7347, 0.2653], [0.0, 1.0], [0.0001, -0.0770]];
+
+/// Linear RGB of these primaries, all of it making `white`, to XYZ.
+pub fn xyz_from_rgb(primaries: [[f32; 2]; 3], white: [f32; 3]) -> Matrix {
+    let p = primaries.map(xy_to_xyz);
+    let columns: Matrix = std::array::from_fn(|r| std::array::from_fn(|c| p[c][r]));
+    let amounts = apply(&inverse(&columns).unwrap_or(IDENTITY), white);
+    mul(&columns, &diag(amounts))
+}
+
+/// Linear sRGB to linear RGB of these primaries and white, the white adapted by Bradford.
+pub fn rgb_from_srgb(primaries: [[f32; 2]; 3], white: [f32; 3]) -> Matrix {
+    let from_xyz = inverse(&xyz_from_rgb(primaries, white)).unwrap_or(IDENTITY);
+    mul(&from_xyz, &mul(&adapt(D65, white), &XYZ_FROM_SRGB))
+}
+
 /// The XYZ-to-camera matrix [`srgb_from_camera`] turns back into `to_srgb`, for a matrix that
 /// takes balanced white to white; `None` for a singular one.
 pub fn xyz_to_cam_for(to_srgb: &Matrix) -> Option<Matrix> {
@@ -210,8 +242,17 @@ pub fn srgb16(curve: &[f32; FINE + 1], v: f32) -> u16 {
     (curve[i] + (curve[i + 1] - curve[i]) * (x - i as f32) + 0.5) as u16
 }
 
+/// [`srgb_encode`] undone.
+pub fn srgb_decode(v: f32) -> f32 {
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// The sRGB transfer function, linear [0, 1] to encoded [0, 1].
-fn srgb_encode(v: f32) -> f32 {
+pub fn srgb_encode(v: f32) -> f32 {
     if v <= 0.003_130_8 {
         12.92 * v
     } else {
@@ -219,8 +260,55 @@ fn srgb_encode(v: f32) -> f32 {
     }
 }
 
+/// CIE L*a*b* of an XYZ colour under `white`.
+pub fn lab(xyz: [f32; 3], white: [f32; 3]) -> [f32; 3] {
+    let f: [f32; 3] = std::array::from_fn(|k| {
+        let t = xyz[k] / white[k];
+        match t > 216.0 / 24389.0 {
+            true => t.cbrt(),
+            false => (24389.0 / 27.0 * t + 16.0) / 116.0,
+        }
+    });
+    [
+        116.0 * f[1] - 16.0,
+        500.0 * (f[0] - f[1]),
+        200.0 * (f[1] - f[2]),
+    ]
+}
+
+/// How different two L*a*b* colours look: CIEDE2000 (CIE 142-2001), as Sharma, Wu and Dalal write
+/// it ("The CIEDE2000 Color-Difference Formula", 2005).
+pub fn delta_e(one: [f32; 3], two: [f32; 3]) -> f32 {
+    let [l1, a1, b1] = one.map(f64::from);
+    let [l2, a2, b2] = two.map(f64::from);
+    let grey = |c: f64| (c.powi(7) / (c.powi(7) + 25f64.powi(7))).sqrt();
+    let stretch = 1.0 + 0.5 * (1.0 - grey((a1.hypot(b1) + a2.hypot(b2)) / 2.0));
+    let polar = |a: f64, b: f64| {
+        let hue = b.atan2(a * stretch).to_degrees();
+        ((a * stretch).hypot(b), hue.rem_euclid(360.0))
+    };
+    let ((c1, h1), (c2, h2)) = (polar(a1, b1), polar(a2, b2));
+    // The short way round between the hues, and the middle of it. Greys have none, and nothing
+    // that uses it counts for them.
+    let turn = (h2 - h1 + 180.0).rem_euclid(360.0) - 180.0;
+    let hue = h1 + turn / 2.0;
+    let (light, chroma) = ((l1 + l2) / 2.0, (c1 + c2) / 2.0);
+    let cos = |degrees: f64| degrees.to_radians().cos();
+    let t = 1.0 - 0.17 * cos(hue - 30.0) + 0.24 * cos(2.0 * hue) + 0.32 * cos(3.0 * hue + 6.0)
+        - 0.20 * cos(4.0 * hue - 63.0);
+    let off = (light - 50.0).powi(2);
+    let dl = (l2 - l1) / (1.0 + 0.015 * off / (20.0 + off).sqrt());
+    let dc = (c2 - c1) / (1.0 + 0.045 * chroma);
+    let dh = 2.0 * (c1 * c2).sqrt() * (turn / 2.0).to_radians().sin() / (1.0 + 0.015 * chroma * t);
+    let blue = 60.0 * (-((hue.rem_euclid(360.0) - 275.0) / 25.0).powi(2)).exp();
+    let bend = -2.0 * grey(chroma) * blue.to_radians().sin();
+    (dl * dl + dc * dc + dh * dh + bend * dc * dh)
+        .max(0.0)
+        .sqrt() as f32
+}
+
 /// Linear ProPhoto (ROMM) RGB to XYZ under D50, from ISO 22028-2's primaries.
-const XYZ_D50_FROM_PROPHOTO: Matrix = [
+pub const XYZ_D50_FROM_PROPHOTO: Matrix = [
     [0.797_674_9, 0.135_191_7, 0.031_353_4],
     [0.288_040_2, 0.711_874_1, 0.000_085_7],
     [0.0, 0.0, 0.825_21],
@@ -240,7 +328,8 @@ pub fn prophoto_from_srgb() -> Matrix {
 pub struct HueSatMap {
     /// Divisions of hue (around the circle), saturation and value: at least 1, 2 and 1.
     pub divisions: [usize; 3],
-    /// Whether value is looked up sRGB-encoded (ProfileHueSatMapEncoding 1), not linear.
+    /// Whether value is looked up and scaled sRGB-encoded (ProfileHueSatMapEncoding 1), not
+    /// linear.
     pub srgb_value: bool,
     /// `[hue shift, saturation scale, value scale]` per division: value outermost, then hue,
     /// then saturation.
@@ -280,7 +369,12 @@ impl HueSatMap {
                 }
             }
         }
-        rgb_of(h + e[0] / 60.0, (s * e[1]).min(1.0), v * e[2])
+        // The scale is of the value as it was looked up.
+        let v = match self.srgb_value && vd > 1 {
+            true => srgb_decode(srgb_encode(v) * e[2]),
+            false => v * e[2],
+        };
+        rgb_of(h + e[0] / 60.0, (s * e[1]).min(1.0), v)
     }
 }
 
@@ -448,7 +542,7 @@ impl Lattice {
 }
 
 /// Hue in [0, 6), saturation and value of non-negative RGB.
-fn hsv([r, g, b]: [f32; 3]) -> (f32, f32, f32) {
+pub(crate) fn hsv([r, g, b]: [f32; 3]) -> (f32, f32, f32) {
     let v = r.max(g).max(b);
     let gap = v - r.min(g).min(b);
     if gap <= 0.0 {
@@ -507,6 +601,45 @@ mod tests {
         assert_that!(white, each(near(1.0, 1e-4)));
     }
 
+    /// Near black the cube root gives way to a line, which meets it.
+    #[gtest]
+    fn lightness_is_a_line_near_black() {
+        let l = |y: f32| lab([0.0, y, 0.0], [1.0; 3]);
+        expect_that!(l(0.0), eq([0.0, -0.0, 0.0]));
+        expect_that!(l(0.005)[0], near(0.005 * 24389.0 / 27.0, 1e-4));
+        expect_that!(
+            l(0.005)[1],
+            near(-500.0 * 0.005 * 24389.0 / 27.0 / 116.0, 1e-3)
+        );
+        let meet = 216.0 / 24389.0;
+        expect_that!(l(meet * 0.999)[0], near(8.0, 0.01));
+        expect_that!(l(meet * 1.001)[0], near(8.0, 0.01));
+        expect_that!(l(0.18)[0], near(49.496, 1e-2));
+    }
+
+    /// From the test data published with the paper.
+    #[rstest]
+    #[case([50.0, 2.6772, -79.7751], [50.0, 0.0, -82.7485], 2.0425)]
+    #[case([50.0, -1.3802, -84.2814], [50.0, 0.0, -82.7485], 1.0)]
+    #[case([50.0, 0.0, 0.0], [50.0, -1.0, 2.0], 2.3669)]
+    #[case([50.0, 2.5, 0.0], [73.0, 25.0, -18.0], 27.1492)]
+    #[case([50.0, 2.5, 0.0], [50.0, 3.1736, 0.5854], 1.0)]
+    #[case([50.0, 2.5, 0.0], [61.0, -5.0, 29.0], 22.8977)]
+    #[case([50.0, 2.5, 0.0], [56.0, -27.0, -3.0], 31.9030)]
+    #[case([50.0, 2.5, 0.0], [58.0, 24.0, 15.0], 19.4535)]
+    #[case([60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644)]
+    #[case([22.7233, 20.0904, -46.694], [23.0331, 14.973, -42.5619], 2.0373)]
+    #[case([90.8027, -2.0831, 1.441], [91.1528, -1.6435, 0.0447], 1.4441)]
+    #[case([2.0776, 0.0795, -1.135], [0.9033, -0.0636, -0.5514], 0.9082)]
+    fn colour_differences_are_as_published(
+        #[case] a: [f32; 3],
+        #[case] b: [f32; 3],
+        #[case] want: f32,
+    ) {
+        assert_that!(delta_e(a, b), near(want, 2e-4));
+        assert_that!(delta_e(b, a), near(want, 2e-4));
+    }
+
     #[test]
     fn a_white_adapted_to_itself_is_unchanged() {
         assert!(close(&adapt(D65, D65), &IDENTITY));
@@ -559,16 +692,6 @@ mod tests {
     #[test]
     fn one_calibration_takes_all_the_weight() {
         assert_that!(weight(4000.0, 6504.0, 6504.0), eq(1.0));
-    }
-
-    #[test]
-    fn lerp_blends_entry_by_entry() {
-        let a = diag([3.0, 7.0, 11.0]);
-        let b = [[1.0; 3]; 3];
-        let got = lerp(&a, &b, 0.25);
-        assert_that!(got[0], eq([1.5, 0.75, 0.75]));
-        assert_that!(got[1][1], eq(2.5));
-        assert_that!(got[2][2], eq(3.5));
     }
 
     #[gtest]
@@ -678,9 +801,10 @@ mod tests {
     }
 
     #[rstest]
-    // Value scales of 1 at value 0 and 0.5 at value 1, linear or sRGB-encoded.
+    // Value scales of 1 at value 0 and 0.5 at value 1, of a linear or sRGB-encoded value:
+    // 0.5 is 0.735_357 encoded, scaled to 0.464_982.
     #[case::linear(false, 0.5, 0.5 * 0.75)]
-    #[case::encoded(true, 0.5, 0.5 * (1.0 - 0.5 * 0.735_357))]
+    #[case::encoded(true, 0.5, 0.183_048)]
     #[case::above_white(false, 2.0, 1.0)]
     #[case::black(false, 0.0, 0.0)]
     fn value_scales_interpolate(#[case] srgb_value: bool, #[case] v: f32, #[case] scaled: f32) {

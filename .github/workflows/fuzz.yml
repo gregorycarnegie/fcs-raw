@@ -15,7 +15,11 @@ permissions:
 
 jobs:
   fuzz:
-    name: Fuzz
+    name: Fuzz (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [raw, metadata, edit]
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'schedule' && 80 || 15 }}
     steps:
@@ -34,9 +38,9 @@ jobs:
       - name: Restore corpus
         uses: actions/cache@v6
         with:
-          path: fuzz/corpus/raw
-          key: fuzz-corpus-${{ github.run_id }}
-          restore-keys: fuzz-corpus-
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
       # The prebuilt cargo-fuzz is a musl binary and defaults to its own target, where
       # ASan cannot link, so name the runner's gnu target explicitly.
       # RSS includes sanitizer/corpus overhead: use libFuzzer's default 2 GiB cap,
@@ -44,18 +48,18 @@ jobs:
       # Inputs get 64 KiB: Kodak's RADC takes 13 KB for a whole sensor at the least.
       - name: Fuzz with AddressSanitizer
         run: |
-          mkdir -p fuzz/corpus/raw
-          cargo fuzz run --target x86_64-unknown-linux-gnu raw fuzz/corpus/raw fuzz/seeds/raw -- -max_total_time=${{ github.event_name == 'schedule' && 3600 || 30 }} -max_len=65536 -timeout=5 -rss_limit_mb=2048 -malloc_limit_mb=512
+          mkdir -p fuzz/corpus/${{ matrix.target }}
+          cargo fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} fuzz/seeds/${{ matrix.target }} -- -max_total_time=${{ github.event_name == 'schedule' && 3600 || 30 }} -max_len=65536 -timeout=5 -rss_limit_mb=2048 -malloc_limit_mb=512
       # An hour grows the corpus far more than 30 s does; keep only inputs that add coverage,
       # so the cache the next run restores stays small.
       - name: Minimise corpus
         if: github.event_name == 'schedule'
-        run: cargo fuzz cmin --target x86_64-unknown-linux-gnu raw fuzz/corpus/raw
+        run: cargo fuzz cmin --target x86_64-unknown-linux-gnu ${{ matrix.target }} fuzz/corpus/${{ matrix.target }}
       - name: Save crash inputs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-crashes
-          path: fuzz/artifacts/raw/
+          name: fuzz-crashes-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
           if-no-files-found: ignore
           retention-days: 7

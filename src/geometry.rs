@@ -32,6 +32,28 @@ pub fn default_crop(width: u32, height: u32, x: u32, y: u32, w: u32, h: u32) -> 
     }
 }
 
+// Not `max` and `min`, which Aeneas does not translate.
+fn larger(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+fn smaller(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+/// `crop`, which ends inside an image, held to the rectangle a TrimBounds opcode leaves of it,
+/// which is not empty; or that rectangle, where they share nothing.
+pub fn trimmed_crop(crop: Rect, top: u32, left: u32, bottom: u32, right: u32) -> Rect {
+    let (x, y, w, h) = crop;
+    let (x0, y0) = (larger(x, left), larger(y, top));
+    let (x1, y1) = (smaller(x + w, right), smaller(y + h, bottom));
+    if x0 < x1 && y0 < y1 {
+        (x0, y0, x1 - x0, y1 - y0)
+    } else {
+        (left, top, right - left, bottom - top)
+    }
+}
+
 /// The bytes of a row of `cols` samples of `bits` bits, rounded up to a whole byte as TIFF
 /// starts every row on one; `None` when the bit count overflows.
 // A plain match and arithmetic, not `?`, `map` or `div_ceil`: Aeneas translates these and
@@ -69,6 +91,29 @@ mod tests {
         assert_that!(
             active_area(width, height, top, left, bottom, right),
             eq(expected)
+        );
+    }
+
+    /// Of a crop from (2, 3) to (8, 7), what a trim leaves.
+    #[rstest]
+    #[case::around(0, 0, 9, 9, (2, 3, 6, 4))]
+    #[case::same(3, 2, 7, 8, (2, 3, 6, 4))]
+    #[case::inside(4, 3, 6, 7, (3, 4, 4, 2))]
+    #[case::corner(5, 6, 9, 9, (6, 5, 2, 2))]
+    #[case::right_of_it(3, 8, 7, 9, (8, 3, 1, 4))]
+    #[case::left_of_it(3, 0, 7, 2, (0, 3, 2, 4))]
+    #[case::below_it(7, 2, 9, 8, (2, 7, 6, 2))]
+    #[case::above_it(1, 2, 3, 8, (2, 1, 6, 2))]
+    fn a_trim_holds_the_crop(
+        #[case] top: u32,
+        #[case] left: u32,
+        #[case] bottom: u32,
+        #[case] right: u32,
+        #[case] want: Rect,
+    ) {
+        assert_that!(
+            trimmed_crop((2, 3, 6, 4), top, left, bottom, right),
+            eq(want)
         );
     }
 

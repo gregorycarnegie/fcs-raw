@@ -4,7 +4,7 @@
 //! no colour matrix, neutral balance and no exposure.
 
 use crate::tiff::Tiff;
-use crate::{Black, Error, Raw, Result, Rgb8, Shot};
+use crate::{Black, Error, Raw, Result, Rgb8, Shot, Source};
 
 /// True for a JPEG: a start-of-image marker and another marker.
 pub(crate) fn is_jpeg(bytes: &[u8]) -> bool {
@@ -20,14 +20,19 @@ pub(crate) fn size(jpeg: &[u8]) -> Option<(usize, usize)> {
 
 /// The picture of a JPEG, refusing more than `max_pixels`.
 pub(crate) fn jpeg(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
+    let rgb = picture(bytes, max_pixels)?;
+    Ok(linear(&rgb, exif_orientation(bytes).unwrap_or(1)))
+}
+
+/// A JPEG's picture as it is stored, not turned.
+pub(crate) fn picture(bytes: &[u8], max_pixels: usize) -> Result<Rgb8> {
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     let (width, height, pixels) = decoded(bytes, ColorSpace::RGB, max_pixels)?;
-    let rgb = Rgb8 {
+    Ok(Rgb8 {
         width,
         height,
         pixels,
-    };
-    Ok(linear(&rgb, exif_orientation(bytes).unwrap_or(1)))
+    })
 }
 
 /// A JPEG's samples in `colours`, with its width and height.
@@ -222,6 +227,7 @@ pub(crate) fn linear(rgb: &Rgb8, orientation: u16) -> Raw {
         .collect();
     let (w, h) = (rgb.width, rgb.height);
     Raw {
+        lens: None,
         width: w,
         height: h,
         cpp: 3,
@@ -242,10 +248,17 @@ pub(crate) fn linear(rgb: &Rgb8, orientation: u16) -> Raw {
         look_table: None,
         tone_curve: None,
         exposure: 0.0,
+        floats: None,
         recover_highlights: false,
         warp: None,
+        late: Default::default(),
+        profile: None,
+        color_source: Default::default(),
+        corrected: Default::default(),
+        noise: None,
         orientation,
         partial: false,
+        source: Source::Rendered,
         shot: Shot::default(),
     }
 }

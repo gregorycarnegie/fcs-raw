@@ -23,7 +23,7 @@ const LAYOUT: u16 = 0x130;
 const XTRANS: u16 = 0x131;
 const BLACK: u16 = 0x4000;
 
-const RAF_DIRECTORY: u16 = 0xF000;
+pub(crate) const RAF_DIRECTORY: u16 = 0xF000;
 const RAF_WIDTH: u16 = 0xF001;
 const RAF_HEIGHT: u16 = 0xF002;
 const RAF_BITS: u16 = 0xF003;
@@ -67,6 +67,12 @@ fn tags(table: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
+/// The file's table.
+pub(crate) fn table(bytes: &[u8]) -> Option<Vec<(u16, &[u8])>> {
+    let (at, len) = (be32(bytes, 92)?, be32(bytes, 96)?);
+    Some(tags(bytes.get(at..at.checked_add(len)?)?))
+}
+
 /// The camera's neutral in an older file's table.
 fn old_balance(tags: &[(u16, &[u8])]) -> Option<[f32; 3]> {
     let (_, v) = tags.iter().find(|(t, _)| *t == OLD_BALANCE)?;
@@ -94,6 +100,12 @@ pub(crate) fn jpeg_orientation(jpeg: &[u8]) -> u32 {
             tiff.uint(&ifd0, ORIENTATION).ok()
         })
         .unwrap_or(1)
+}
+
+/// The preview, a whole JPEG.
+pub(crate) fn preview(bytes: &[u8]) -> Option<&[u8]> {
+    let (off, len) = (be32(bytes, PREVIEW)?, be32(bytes, PREVIEW + 4)?);
+    bytes.get(off..off.checked_add(len)?)
 }
 
 /// The EXIF of the preview.
@@ -291,8 +303,16 @@ fn bare(
 ) -> Result<(Image, Option<Image>)> {
     let (h, w) = pair(table, RAW_SIZE).ok_or("Fujifilm RAF gives no raw size")?;
     let (w, h) = (w as usize, h as usize);
+    let turned = is_turned(table);
     if w == 0 || h == 0 || w.saturating_mul(h) > max_pixels {
-        return Err(Error::size("Fujifilm RAW", w, h, max_pixels));
+        // A refusal names the size it would come out at.
+        return Err(match pair(table, SENSOR_SIZE).filter(|_| turned) {
+            Some((lh, lw)) if w > 0 && h > 0 => {
+                let (w, h) = upright_size(lw as usize / 2, lh as usize);
+                Error::TooLarge(format!("Fujifilm RAW has unsupported size {w}x{h}"))
+            }
+            _ => Error::size("Fujifilm RAW", w, h, max_pixels),
+        });
     }
     let data = untile(
         camera::unpack_choose(raw, w, h, 16, "Fujifilm", false)?,
@@ -310,10 +330,6 @@ fn bare(
         };
         Some([at(0)?, at(1)?, at(2)?, at(3)?])
     });
-    let layout = table.iter().find(|(t, _)| *t == LAYOUT);
-    let turned = layout
-        .and_then(|(_, v)| v.get(1))
-        .is_some_and(|b| b & 8 == 0);
     if !turned {
         let crop = crop_of(table, w, h);
         return Ok((
@@ -453,6 +469,32 @@ fn site(lines: Lines, fw: usize, hh: usize, row: isize, col: isize) -> Option<(u
         .then_some((r as usize, c as usize))
 }
 
+/// The size [`upright`] gives a sensor of `2 * fw` sites by `hh` rows.
+pub(crate) fn upright_size(fw: usize, hh: usize) -> (usize, usize) {
+    let side = |n: usize| (n.saturating_sub(1) as f64 / std::f64::consts::FRAC_1_SQRT_2) as usize;
+    (side(fw), side(hh))
+}
+
+/// Whether the header's table says the samples are a SuperCCD's, turned 45 degrees.
+fn is_turned(table: &[(u16, &[u8])]) -> bool {
+    let layout = table.iter().find(|(t, _)| *t == LAYOUT);
+    layout
+        .and_then(|(_, v)| v.get(1))
+        .is_some_and(|b| b & 8 == 0)
+}
+
+/// Whether decoding gives full colour a pixel: a SuperCCD's samples, which are put upright.
+pub(crate) fn is_linear(bytes: &[u8]) -> bool {
+    let place = |at| Some((be32(bytes, at)?, be32(bytes, at + 4)?));
+    let section = |(at, len): (usize, usize)| bytes.get(at..at.checked_add(len)?);
+    let bare = place(100)
+        .and_then(|(at, _)| bytes.get(at..at.checked_add(2)?))
+        .is_some_and(|b| !matches!(b, b"II" | b"MM"));
+    bare && place(92)
+        .and_then(section)
+        .is_some_and(|table| is_turned(&tags(table)))
+}
+
 /// A SuperCCD's samples, `w` x `h` as stored, put upright. Its sensor, `2 * fw` sites by
 /// `hh` rows, is centred in what is stored. Turned 45 degrees, each site is a cell of a
 /// Bayer grid (GBRG, as LibRaw has it) `fw + hh` wide: for the sensor's row `r` and
@@ -527,10 +569,7 @@ pub(crate) fn upright(
         }))
     };
     let half = std::f64::consts::FRAC_1_SQRT_2;
-    let (wo, ho) = (
-        ((fw - 1) as f64 / half) as usize,
-        ((hh - 1) as f64 / half) as usize,
-    );
+    let (wo, ho) = upright_size(fw, hh);
     let mut out = Vec::with_capacity(wo * ho * 3);
     for v in 0..ho {
         for u in 0..wo {
@@ -710,6 +749,32 @@ pub(crate) mod tests {
         [&file, table, &tiff].concat()
     }
 
+    /// Which RAFs a SuperCCD's samples make: turned by the header's table, in no TIFF.
+    #[gtest]
+    fn a_turned_sensor_is_told_by_its_table() {
+        let entry = |tag: u16, v: &[u8]| {
+            let head = [tag.to_be_bytes(), (v.len() as u16).to_be_bytes()].concat();
+            [&head[..], v].concat()
+        };
+        let of = |entries: &[Vec<u8>]| {
+            [&(entries.len() as u32).to_be_bytes()[..], &entries.concat()].concat()
+        };
+        let other = entry(0x131, &[0, 0]);
+        for (layout, turned) in [(0, true), (7, true), (8, false), (0xFF, false)] {
+            let table = of(&[other.clone(), entry(LAYOUT, &[0, layout])]);
+            expect_that!(is_turned(&tags(&table)), eq(turned), "{layout}");
+            // The raw section here is a TIFF, which has a layout of its own.
+            let file = raf(&table, &[], &[]);
+            expect_that!(is_linear(&file), eq(false));
+            let mut bare = file;
+            let raw_at = 108 + table.len();
+            bare[raw_at..raw_at + 2].copy_from_slice(&[0, 0]);
+            expect_that!(is_linear(&bare), eq(turned));
+        }
+        expect_that!(is_turned(&tags(&of(&[other]))), eq(false));
+        expect_that!(is_turned(&tags(&of(&[entry(LAYOUT, &[0])]))), eq(false));
+    }
+
     /// A RAF holding rafc's two-stripe, 780x18 compressed test stream.
     fn compressed_raf() -> Vec<u8> {
         let size = [(RAF_WIDTH, 780), (RAF_HEIGHT, 18), (RAF_BITS, 14)];
@@ -885,6 +950,42 @@ pub(crate) mod tests {
             } else {
                 // Highlights follow the light past the main clip, to four times it.
                 assert_that!((f32::from(out[i]) - want).abs(), le(k(i)));
+            }
+        }
+    }
+
+    #[gtest]
+    fn a_bare_section_is_sized_by_its_table() {
+        let samples: Vec<u16> = (0..8 * 6).map(|i| 500 + i * 3).collect();
+        let raw = samples.as_slice().iter().flat_map(|v| v.to_le_bytes());
+        let raw: Vec<u8> = raw.collect();
+        let of = |[h, w]: [u16; 2], layout: u8, most| {
+            let size = [h, w].map(u16::to_be_bytes);
+            let table = [
+                (RAW_SIZE, size.as_flattened()),
+                (SENSOR_SIZE, &[0, 100, 0, 80][..]),
+                (LAYOUT, &[0, layout]),
+                (BLACK, &[0, 1, 0, 2, 0, 3, 1, 0]),
+            ];
+            bare(&raw, &[], &table, 1, most)
+        };
+        let (image, wide) = of([6, 8], 8, 48).unwrap();
+        expect_that!((image.width, image.height), eq((8, 6)));
+        expect_that!(image.data, eq(&samples));
+        expect_that!(image.black, some(eq([1.0, 2.0, 3.0, 256.0])));
+        expect_true!(image.cfa.is_some() && wide.is_none());
+        let refused = |size, layout, most| of(size, layout, most).err().unwrap();
+        // A turned one is refused by the size it would come out at, 40 x 100 put upright.
+        let (w, h) = upright_size(40, 100);
+        for (layout, name) in [(8, "8x6".to_owned()), (0, format!("{w}x{h}"))] {
+            let error = refused([6, 8], layout, 47);
+            expect_true!(matches!(error, Error::TooLarge(_)));
+            expect_true!(error.to_string().ends_with(&name), "{error}");
+        }
+        for size in [[0, 8], [6, 0]] {
+            for layout in [0, 8] {
+                let error = refused(size, layout, 48);
+                expect_true!(matches!(error, Error::Damaged(_)), "{error}");
             }
         }
     }

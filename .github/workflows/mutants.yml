@@ -35,6 +35,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-mutants@27.1.0
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.140
       - name: Mutate the changed lines
         run: cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j2
+        env:
+          # Each mutant is a build, which takes a third less time without it.
+          CARGO_PROFILE_DEV_DEBUG: none

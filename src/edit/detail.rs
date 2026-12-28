@@ -1,0 +1,373 @@
+//! Noise, false colours, fringes and sharpness of camera colour, in linear light.
+//!
+//! Noise is taken out of brightness and colour apart, in steps of size (an undecimated wavelet
+//! transform with a B3 spline: Starck and Murtagh, 1994): what is small against the noise of its
+//! step, by the sensor's own noise at that brightness, goes. The light stays linear: averaged in
+//! any other scale, noisy darks would change colour.
+
+use super::params::{DetailParams, Sharpen};
+use super::sensor::Block;
+
+/// The noise of balanced camera colour: the variance of a level `x` is `[0] * x + [1]`.
+pub(crate) type Noise = [[f32; 2]; 3];
+
+/// What is done to a picture's detail.
+#[derive(Clone, Debug)]
+pub(crate) struct Detail {
+    params: DetailParams,
+    defringe: f32,
+    noise: Noise,
+    bin: usize,
+    /// How much of white noise's strength each step of a picture has, by step: brightness's,
+    /// then colour's.
+    steps: [[f32; STEPS]; 2],
+}
+
+/// Steps of size taken apart: from two pixels to 32.
+const STEPS: usize = 5;
+
+/// How strong unit noise is in each step: that of separate pixels, and that of the samples of a
+/// filter array once they are demosaiced, which spreads a sample's noise around it. Measured,
+/// brightness then colour, on flat noise through the default demosaic.
+const SEPARATE: [[f32; STEPS]; 2] = [[0.89, 0.20, 0.086, 0.041, 0.020]; 2];
+const BAYER: [[f32; STEPS]; 2] = [
+    [0.61, 0.24, 0.115, 0.056, 0.028],
+    [0.35, 0.30, 0.175, 0.085, 0.042],
+];
+const X_TRANS: [[f32; STEPS]; 2] = [
+    [0.50, 0.25, 0.115, 0.056, 0.028],
+    [0.28, 0.27, 0.200, 0.110, 0.055],
+];
+
+/// Pixels a fringe is looked for in, from an edge.
+const FRINGE: usize = 6;
+
+/// Brightness's share of each channel, and the colours it leaves.
+const LUMA: [f32; 3] = [0.25, 0.5, 0.25];
+
+fn apart([r, g, b]: [f32; 3]) -> [f32; 3] {
+    [LUMA[0] * r + LUMA[1] * g + LUMA[2] * b, r - g, b - g]
+}
+
+fn together([y, r, b]: [f32; 3]) -> [f32; 3] {
+    let g = y - LUMA[0] * r - LUMA[2] * b;
+    [r + g, g, b + g]
+}
+
+impl Detail {
+    /// `noise` is of single samples; `cfa` the filter's columns, none for full colour.
+    pub fn new(
+        params: &DetailParams,
+        defringe: f32,
+        noise: Noise,
+        cfa: Option<usize>,
+        bin: usize,
+    ) -> Self {
+        // How many of a cell's samples make up each colour.
+        let shares = match cfa {
+            None => [1.0; 3],
+            Some(2) => [0.25, 0.5, 0.25],
+            Some(_) => [2.0 / 9.0, 5.0 / 9.0, 2.0 / 9.0],
+        };
+        let count = |c: usize| match bin {
+            1 => 1.0,
+            _ => ((bin * bin) as f32 * shares[c]).max(1.0),
+        };
+        Self {
+            params: params.clone(),
+            defringe,
+            noise: std::array::from_fn(|c| noise[c].map(|v| v / count(c))),
+            bin,
+            steps: match cfa {
+                Some(2) if bin == 1 => BAYER,
+                Some(_) if bin == 1 => X_TRANS,
+                _ => SEPARATE,
+            },
+        }
+    }
+
+    fn capture(&self) -> Option<Sharpen> {
+        let own = self.params.capture;
+        let radius = own.radius / self.bin as f32;
+        // Smaller than a pixel, it is gone from a preview.
+        (own.amount > 0.0 && radius >= 0.25).then_some(Sharpen { radius, ..own })
+    }
+
+    /// The steps noise is taken out of.
+    fn noisy(&self) -> usize {
+        match self.params {
+            DetailParams { color_noise, .. } if color_noise > 0.0 => STEPS,
+            DetailParams {
+                luminance_noise, ..
+            } if luminance_noise > 0.0 => 3,
+            _ => 0,
+        }
+    }
+
+    /// How far from a pixel those are that it depends on.
+    pub fn reach(&self) -> usize {
+        let noise = 2 * ((1 << self.noisy()) - 1);
+        let filter = if self.params.color_filter && self.bin == 1 {
+            2
+        } else {
+            0
+        };
+        let fringe = if self.defringe > 0.0 { FRINGE * 3 } else { 0 };
+        let sharpen = self.capture().map_or(0, |s| blur_reach(s.radius));
+        noise + filter + fringe + sharpen
+    }
+
+    /// Does it all to `block`, whose outermost [`Detail::reach`] pixels are not to be used after,
+    /// but for those at the picture's own edge.
+    pub fn apply(&self, block: &mut Block) {
+        let (w, h) = (block.w, block.h);
+        if w == 0 || h == 0 {
+            return;
+        }
+        if self.params.color_filter && self.bin == 1 {
+            for _ in 0..2 {
+                smooth_colour(&mut block.data, w, h);
+            }
+        }
+        if self.noisy() > 0 {
+            self.quiet(&mut block.data, w, h);
+        }
+        if self.defringe > 0.0 {
+            unfringe(&mut block.data, w, h, self.defringe);
+        }
+        if let Some(by) = self.capture() {
+            let noise = self.noise.iter().zip(LUMA);
+            let noise = noise.fold([0.0; 2], |s, (n, w)| {
+                [s[0] + w * w * n[0], s[1] + w * w * n[1]]
+            });
+            // Noise that was taken out is not there to be brought back.
+            let left = 1.0 - 0.8 * self.params.luminance_noise;
+            sharpen(&mut block.data, w, h, by, noise.map(|v| v * left * left));
+        }
+    }
+
+    /// Takes the noise out.
+    fn quiet(&self, data: &mut [[f32; 3]], w: usize, h: usize) {
+        let n = &self.noise;
+        let mut planes = [(); 3].map(|_| vec![0.0f32; w * h]);
+        for (i, p) in data.iter().enumerate() {
+            let own = apart(*p);
+            (0..3).for_each(|k| planes[k][i] = own[k]);
+        }
+        let mut kept = [(); 3].map(|_| vec![0.0f32; w * h]);
+        let mut coarse = [(); 3].map(|_| vec![0.0f32; w * h]);
+        let mut spare = vec![0.0f32; w * h];
+        let strength = [
+            3.0 * self.params.luminance_noise,
+            4.0 * self.params.color_noise,
+            4.0 * self.params.color_noise,
+        ];
+        let noisy = self.noisy();
+        for (step, (&light, colour)) in self.steps[0]
+            .iter()
+            .zip(self.steps[1])
+            .enumerate()
+            .take(noisy)
+        {
+            let shares = [light, colour, colour];
+            for k in 0..3 {
+                spread(&planes[k], &mut spare, &mut coarse[k], w, h, 1 << step);
+            }
+            for i in 0..w * h {
+                // The noise each channel has here.
+                let level = coarse[0][i].max(0.0);
+                let of = n.map(|[a, b]| a * level + b);
+                let variance = [
+                    (0..3).map(|c| LUMA[c] * LUMA[c] * of[c]).sum::<f32>(),
+                    of[0] + of[1],
+                    of[2] + of[1],
+                ];
+                for k in 0..3 {
+                    let detail = planes[k][i] - coarse[k][i];
+                    let by = strength[k] * shares[k];
+                    // Brightness keeps its larger steps, which no noise is seen in.
+                    let limit = match k == 0 && step > 2 {
+                        true => 0.0,
+                        false => by * by * variance[k],
+                    };
+                    let square = detail * detail;
+                    if square > limit {
+                        kept[k][i] += detail * (1.0 - limit / square.max(1e-20));
+                    }
+                }
+            }
+            std::mem::swap(&mut planes, &mut coarse);
+        }
+        for (i, p) in data.iter_mut().enumerate() {
+            let own = std::array::from_fn(|k| kept[k][i] + planes[k][i]);
+            *p = together(own);
+        }
+    }
+}
+
+/// `plane` blurred by the B3 spline, its taps `gap` apart, held to the edges.
+fn spread(plane: &[f32], spare: &mut [f32], out: &mut [f32], w: usize, h: usize, gap: usize) {
+    const TAPS: [f32; 5] = [1.0 / 16.0, 0.25, 0.375, 0.25, 1.0 / 16.0];
+    let near = |i: usize, k: usize, n: usize| (i + k * gap).saturating_sub(2 * gap).min(n - 1);
+    for (y, out) in spare.chunks_exact_mut(w).enumerate() {
+        out.fill(0.0);
+        for (k, tap) in TAPS.iter().enumerate() {
+            let from = &plane[near(y, k, h) * w..][..w];
+            out.iter_mut().zip(from).for_each(|(o, v)| *o += tap * v);
+        }
+    }
+    for (row, out) in spare.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+        // Past the edges the row is not looked at the plain way.
+        let inside = (2 * gap).min(w)..w.saturating_sub(2 * gap).max((2 * gap).min(w));
+        for x in inside.clone() {
+            let at = |k: usize| row[x + k * gap - 2 * gap];
+            out[x] = TAPS[0] * (at(0) + at(4)) + TAPS[1] * (at(1) + at(3)) + TAPS[2] * at(2);
+        }
+        for x in (0..inside.start).chain(inside.end..w) {
+            out[x] = (0..5).map(|k| TAPS[k] * row[near(x, k, w)]).sum();
+        }
+    }
+}
+
+/// The colours of `data` each the middle one of the nine around it.
+fn smooth_colour(data: &mut [[f32; 3]], w: usize, h: usize) {
+    let own: Vec<[f32; 3]> = data.iter().map(|&p| apart(p)).collect();
+    for y in 0..h {
+        for x in 0..w {
+            let mut near = [[0.0f32; 9]; 2];
+            for i in 0..9 {
+                let yy = (y + i / 3).saturating_sub(1).min(h - 1);
+                let xx = (x + i % 3).saturating_sub(1).min(w - 1);
+                let p = own[yy * w + xx];
+                (near[0][i], near[1][i]) = (p[1], p[2]);
+            }
+            let [r, b] = near.map(|mut v| *v.select_nth_unstable_by(4, f32::total_cmp).1);
+            // Green stays as it was sampled.
+            let g = data[y * w + x][1];
+            data[y * w + x] = [r + g, g, b + g];
+        }
+    }
+}
+
+/// Gives purple and green pixels beside a bright edge the colour of their surroundings.
+fn unfringe(data: &mut [[f32; 3]], w: usize, h: usize, amount: f32) {
+    let own: Vec<[f32; 3]> = data.iter().map(|&p| apart(p)).collect();
+    // The most and least of the pixels up to FRINGE away.
+    let ends = |pick: fn(f32, f32) -> f32| {
+        let across: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (y, x) = (i / w, i % w);
+                let near = &own[y * w + x.saturating_sub(FRINGE)..y * w + (x + FRINGE + 1).min(w)];
+                near.iter().map(|p| p[0]).fold(own[i][0], pick)
+            })
+            .collect();
+        (0..w * h)
+            .map(|i| {
+                let rows = (i / w).saturating_sub(FRINGE)..(i / w + FRINGE + 1).min(h);
+                rows.map(|y| across[y * w + i % w]).fold(across[i], pick)
+            })
+            .collect::<Vec<f32>>()
+    };
+    let (most, least) = (ends(f32::max), ends(f32::min));
+    // How surely each is a fringe.
+    let fringe: Vec<f32> = (0..w * h)
+        .map(|i| {
+            let [y, r, b] = own[i];
+            let colour = (r.min(b)).max(-r.max(b)) / y.max(0.004);
+            let edge = (most[i] - 0.15) * 4.0;
+            let steep = (most[i] / least[i].max(0.002) - 2.0) / 2.0;
+            let part = |v: f32| v.clamp(0.0, 1.0);
+            part((colour - 0.08) * 8.0) * part(edge) * part(steep)
+        })
+        .collect();
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let by = fringe[i] * amount;
+            if by <= 0.0 {
+                continue;
+            }
+            let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
+            for yy in y.saturating_sub(2 * FRINGE)..(y + 2 * FRINGE + 1).min(h) {
+                for xx in x.saturating_sub(2 * FRINGE)..(x + 2 * FRINGE + 1).min(w) {
+                    let j = yy * w + xx;
+                    let part = 1.0 - fringe[j];
+                    let light = own[j][0].max(0.01);
+                    sum[0] += part * own[j][1] / light;
+                    sum[1] += part * own[j][2] / light;
+                    total += part;
+                }
+            }
+            let [l, r, b] = own[i];
+            let near = sum.map(|v| v / total.max(1e-3) * l);
+            // Only ever less colour.
+            let to = |own: f32, near: f32| if near.abs() < own.abs() { near } else { own };
+            let colour = [
+                l,
+                r + by * (to(r, near[0]) - r),
+                b + by * (to(b, near[1]) - b),
+            ];
+            data[i] = together(colour);
+        }
+    }
+}
+
+/// How far a blur of deviation `radius` looks.
+fn blur_reach(radius: f32) -> usize {
+    (radius * 3.0).ceil() as usize
+}
+
+/// `plane` blurred by a Gaussian of deviation `radius`, held to the edges.
+pub(crate) fn blurred(plane: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    let reach = blur_reach(radius);
+    let weight = |i: usize| (-0.5 * ((i as f32 - reach as f32) / radius).powi(2)).exp();
+    let mut taps: Vec<f32> = (0..=2 * reach).map(weight).collect();
+    let total: f32 = taps.iter().sum();
+    taps.iter_mut().for_each(|t| *t /= total);
+    let near = |i: usize, k: usize, n: usize| (i + k).saturating_sub(reach).min(n - 1);
+    let mut down = vec![0.0f32; w * h];
+    for (y, out) in down.chunks_exact_mut(w).enumerate() {
+        for (k, tap) in taps.iter().enumerate() {
+            let from = &plane[near(y, k, h) * w..][..w];
+            out.iter_mut().zip(from).for_each(|(o, v)| *o += tap * v);
+        }
+    }
+    let across = |i: usize| {
+        let row = &down[i / w * w..][..w];
+        let taps = taps.iter().enumerate();
+        taps.map(|(k, tap)| tap * row[near(i % w, k, w)]).sum()
+    };
+    (0..w * h).map(across).collect()
+}
+
+/// Sharpens the brightness of `data`, in the square root of its light, all but what is as weak
+/// as `noise`; colours keep their proportions.
+fn sharpen(data: &mut [[f32; 3]], w: usize, h: usize, by: Sharpen, noise: [f32; 2]) {
+    let root = |p: &[f32; 3]| apart(*p)[0].max(0.0).sqrt();
+    let own: Vec<f32> = data.iter().map(root).collect();
+    let soft = blurred(&own, w, h, by.radius);
+    for ((p, own), soft) in data.iter_mut().zip(own).zip(soft) {
+        let detail = own - soft;
+        let light = (soft * soft).max(1e-5);
+        // The noise of a square root is that of its light over twice the root.
+        let noise = (noise[0] * light + noise[1]) / (4.0 * light);
+        let sure = detail * detail / (detail * detail + 2.0 * noise + 1e-12);
+        let sharp = (own + by.amount * sure * detail).max(0.0);
+        let times = ((sharp + 1e-4) / (own + 1e-4)).clamp(0.5, 2.0);
+        *p = p.map(|v| v * times * times);
+    }
+}
+
+/// Sharpens a finished picture for display: `data` is linear light of 0 to 1.
+pub(crate) fn sharpen_output(data: &mut [[f32; 3]], w: usize, h: usize, by: Sharpen) {
+    sharpen(data, w, h, by, [0.0, 1e-7]);
+}
+
+/// How far [`sharpen_output`] looks.
+pub(crate) fn output_reach(by: Sharpen) -> usize {
+    if by.amount > 0.0 {
+        blur_reach(by.radius)
+    } else {
+        0
+    }
+}
