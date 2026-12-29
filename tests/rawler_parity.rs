@@ -1,30 +1,14 @@
 //! Opt-in: `FCS_RAW_SAMPLES=<dir>` decodes every DNG under the folder with fcs-raw and with
 //! rawler, and requires the same samples wherever rawler can read the file. rawler is a
-//! dev-dependency only, the oracle here; it is never linked into the library.
+//! dev-dependency only, the oracle here; it is never linked into the library. With
+//! `FCS_RAW_RELEASE` set nothing is skipped.
+
+mod required;
 
 use rayon::prelude::*;
+use required::say;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-
-/// To the terminal itself: the harness hides what a passing test prints.
-fn say(text: &str) {
-    let _ = writeln!(std::io::stderr(), "rawler parity: {text}");
-}
-
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("a readable folder").flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk(&path, out);
-        } else if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("dng"))
-        {
-            out.push(path);
-        }
-    }
-}
 
 /// Renames every entry of an opcode list (tags 51008, 51009 and 51022, of bytes) to a tag nobody
 /// reads: fcs-raw applies those opcodes to the samples, and rawler does not.
@@ -139,13 +123,12 @@ fn has_table(bytes: &[u8]) -> bool {
 
 #[test]
 fn dngs_match_rawler_sample_for_sample() {
-    let Some(dir) = std::env::var_os("FCS_RAW_SAMPLES") else {
-        say("SKIPPED, as FCS_RAW_SAMPLES is not set");
+    if required::folder("FCS_RAW_SAMPLES").is_none() {
         return;
-    };
-    let mut files = Vec::new();
-    walk(Path::new(&dir), &mut files);
-    assert!(!files.is_empty(), "no DNG under {}", dir.display());
+    }
+    let mut files = required::files("FCS_RAW_SAMPLES");
+    files.retain(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng")));
+    assert!(!files.is_empty(), "no DNG in the folder of FCS_RAW_SAMPLES");
     // Few at once, as each is held several times over.
     let pool = rayon::ThreadPoolBuilder::new().num_threads(6).build();
     let found: Vec<_> = pool.unwrap().install(|| {

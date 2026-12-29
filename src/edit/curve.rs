@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 pub struct Curve(pub Vec<[f32; 2]>);
 
 /// Steps of a [`Table`].
-const STEPS: usize = 1024;
+pub(super) const STEPS: usize = 1024;
 
 /// A function of 0..1 looked up between even steps.
 #[derive(Clone, Debug)]
-pub(crate) struct Table(Vec<f32>);
+pub(crate) struct Table(pub(super) Vec<f32>);
 
 impl Table {
     pub(crate) fn of(f: impl Fn(f32) -> f32) -> Self {

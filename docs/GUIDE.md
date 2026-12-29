@@ -109,6 +109,52 @@ raises the second number. Types that are likely to grow are `#[non_exhaustive]`.
   show a picture without them. Leave such a recipe as it is: do not write over it;
 - reads settings that name no version as the current one's, for presets written by hand.
 
-`with_preset` puts part of a recipe over another. For contributors: a new setting whose default changes
+`with_preset` puts part of a recipe over another.
+
+### Recipes on another computer
+
+A recipe names what it needs besides the photo, but does not hold it. Before saving, pass the settings
+through `Editor::recorded`, which adds `made_with`:
+
+| Recorded | What it is |
+|---|---|
+| `profile`, `lens` | Name and fingerprint of the camera and lens profile the editor was given |
+| `file_lens` | The same of the lens data in the photo's own file, when no profile was given |
+| `colors` | The matrix the crate looked up, when there was no camera profile. It is used again as it is, whatever a later release would look up |
+
+No path is recorded. Your program keeps the profiles where it likes, and asks which of those it has is
+the one: `Resource::find_profile` and `Resource::find_lens`. A lens profile must first be read for the
+photo's focal length, aperture and size, as its fingerprint is of the numbers for those. `version` is
+yours to fill in, such as the release of a lens database; neither kind of file says.
+
+`Editor::problems` lists what is in the way, and a render with any of it is `Inconsistent`:
+
+| Problem | What happened |
+|---|---|
+| `Missing` | No such profile was given |
+| `Changed` | One of that name is another, or one was given and the edit was made without |
+| `Ambiguous` | Several have the name, and none the fingerprint |
+| `Incompatible` | It is for another camera |
+
+To render with what there is instead, set `made_with` of a copy to `None`. The recipe itself stays as it
+was until you save it.
+
+**Recipes of version 0.2** have no `made_with`, and render as they did: any camera profile of the name
+they say will do, and nothing is said of a lens. For those `find_named` looks among your profiles, and
+says `Ambiguous` where the name is not enough. Nothing can tell afterwards which lens profile such an
+edit was made with: when one opens, let the user confirm the picture, then save it with
+`Editor::recorded`. Version 0.2 itself refuses recipes that have `made_with` (`Damaged`), rather than show
+them without.
+ 
+The lens data of Olympus, Panasonic and Nikon Z cameras was not read by version 0.2. Its recipes are
+opened with `optics.lens_data` at 1, which leaves that data out, and so keep their look; set it to 2
+to have it. New recipes have 2. In the same way `measured_colors` is 0 in them, and 1 in new ones: the
+calibrated and neutral renderings then use this crate's own profile of the camera, for the models it has.
+
+Likewise, those that take noise out are opened with `detail.coarse_previews`, and look in small
+pictures as they did. New recipes go without: their small pictures are nearer to the full size, and
+come sooner.
+
+For contributors: a new setting whose default changes
 nothing needs no new version. Renaming one, or changing what a value looks like, raises
 `PARAMS_VERSION` and adds a step to `MIGRATIONS` in [`params.rs`](../src/edit/params.rs).

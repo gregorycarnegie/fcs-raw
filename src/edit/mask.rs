@@ -3,6 +3,7 @@
 //! mask is on the same part of the scene at any size and under any crop.
 
 use super::curve::smooth;
+use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Part of a picture, by shapes one after another and then ranges.
@@ -96,7 +97,65 @@ pub enum Kind {
         /// How much of the radius it fades over: 0 to 1.
         feather: f32,
     },
+    /// By an [`Alpha`] given to the editor under this name, such as one that another program
+    /// made of a face or the sky: [`Editor::set_alpha`](super::Editor::set_alpha).
+    Alpha {
+        /// Its name.
+        name: String,
+    },
 }
+
+/// A mask as a picture of its own, laid over the whole upright frame ([`super::FrameParams`])
+/// whatever its size: how much of the edit each place gets, 0 to 1, evenly between its pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Alpha {
+    width: usize,
+    height: usize,
+    data: Vec<f32>,
+}
+
+impl Alpha {
+    /// `data` is row by row. Refuses a size it does not fill, and numbers not in 0 to 1.
+    pub fn new(width: usize, height: usize, data: Vec<f32>) -> Result<Self> {
+        let whole = width > 0 && height > 0 && width.checked_mul(height) == Some(data.len());
+        if !whole || !data.iter().all(|v| (0.0..=1.0).contains(v)) {
+            return Err(Error::Inconsistent(format!(
+                "mask of {} values is not {width} x {height} numbers from 0 to 1",
+                data.len()
+            )));
+        }
+        Ok(Self {
+            width,
+            height,
+            data,
+        })
+    }
+
+    pub(super) fn fingerprint(&self) -> String {
+        let mut hash = super::Fingerprint::default();
+        hash.text(&format!("{} {}", self.width, self.height));
+        hash.floats(&self.data);
+        hash.done()
+    }
+
+    pub(super) fn at(&self, [x, y]: Place) -> f32 {
+        // Its pixels' middles are half a pixel in; past the outermost it is held.
+        let along = |v: f32, n: usize| {
+            let v = (v * n as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+            let i = (v as usize).min(n - 1);
+            (i, (i + 1).min(n - 1), v - i as f32)
+        };
+        let ((x0, x1, fx), (y0, y1, fy)) = (along(x, self.width), along(y, self.height));
+        let row = |y: usize| {
+            let row = &self.data[y * self.width..][..self.width];
+            row[x0] + (row[x1] - row[x0]) * fx
+        };
+        row(y0) + (row(y1) - row(y0)) * fy
+    }
+}
+
+/// The [`Alpha`]s an editor was given, by name.
+pub(crate) type Alphas = Vec<(String, Alpha)>;
 
 /// Pixels of a range of brightness: as sRGB's curve encodes the scene's light, after white
 /// balance and exposure.
@@ -152,6 +211,7 @@ impl Mask {
                     && (1e-5..=1.0).contains(radius)
                     && part(*feather)
             }
+            Kind::Alpha { .. } => true,
         };
         let luminance = self
             .luminance
@@ -172,6 +232,9 @@ impl Mask {
 const MAX_SHAPES: usize = 256;
 const MAX_POINTS: usize = 1 << 16;
 
+/// Numbers of a shape in [`Ready::numbers`].
+pub(crate) const SHAPE: usize = 9;
+
 /// Cells across and down a stroke's index.
 const CELLS: usize = 64;
 
@@ -182,10 +245,16 @@ pub(crate) struct Ready<'a> {
     sides: [f32; 2],
     /// Per shape, for a stroke: the segments (by their first point) that reach each cell.
     index: Vec<Option<Vec<Vec<u32>>>>,
+    alphas: &'a [(String, Alpha)],
 }
 
 impl<'a> Ready<'a> {
-    pub(crate) fn new(mask: &'a Mask, width: f32, height: f32) -> Self {
+    pub(crate) fn new(
+        mask: &'a Mask,
+        width: f32,
+        height: f32,
+        alphas: &'a [(String, Alpha)],
+    ) -> Self {
         let longer = width.max(height);
         let sides = [width / longer, height / longer];
         let index = mask.shapes.iter().map(|s| match &s.kind {
@@ -196,6 +265,7 @@ impl<'a> Ready<'a> {
             mask,
             sides,
             index: index.collect(),
+            alphas,
         }
     }
 
@@ -215,6 +285,42 @@ impl<'a> Ready<'a> {
             }
         }
         cells
+    }
+
+    /// The numbers of each shape for [`super::stage`], or `None` if it has some that a shader does
+    /// not know: strokes, and other programs' masks.
+    pub(crate) fn numbers(&self) -> Option<Vec<[f32; SHAPE]>> {
+        let scaled = |p: &Place| [p[0] * self.sides[0], p[1] * self.sides[1]];
+        let shape = |s: &Shape| {
+            let join = match s.join {
+                Join::Add => 0.0,
+                Join::Subtract => 1.0,
+                Join::Intersect => 2.0,
+            };
+            match &s.kind {
+                Kind::Linear { from, to } => {
+                    let ([a, b], [c, d]) = (scaled(from), scaled(to));
+                    Some([join, 0.0, a, b, c - a, d - b, 0.0, 0.0, 0.0])
+                }
+                Kind::Radial {
+                    centre,
+                    radii,
+                    angle,
+                    feather,
+                } => {
+                    let ([a, b], [c, d]) = (scaled(centre), scaled(radii));
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    Some([join, 1.0, a, b, c, d, sin, cos, *feather])
+                }
+                Kind::Brush { .. } | Kind::Alpha { .. } => None,
+            }
+        };
+        self.mask.shapes.iter().map(shape).collect()
+    }
+
+    /// The frame's sides over its longer one.
+    pub(crate) fn sides(&self) -> [f32; 2] {
+        self.sides
     }
 
     /// How much of the edit the pixel at `at` gets, by its place alone.
@@ -277,6 +383,11 @@ impl<'a> Ready<'a> {
                     });
                     let nearest = segments.fold(f32::INFINITY, f32::min);
                     fade(nearest / radius, *feather)
+                }
+                // The editor refuses to render without it.
+                Kind::Alpha { name } => {
+                    let alpha = self.alphas.iter().find(|(n, _)| n == name);
+                    alpha.map_or(0.0, |(_, alpha)| alpha.at(at))
                 }
             };
             weight = match shape.join {
@@ -350,7 +461,7 @@ mod tests {
     }
 
     fn at(mask: &Mask, place: Place) -> f32 {
-        Ready::new(mask, 300.0, 200.0).place(place)
+        Ready::new(mask, 300.0, 200.0, &[]).place(place)
     }
 
     #[gtest]
@@ -415,7 +526,7 @@ mod tests {
             amount: 0.5,
             ..Mask::default()
         };
-        let ready = Ready::new(&mask, 1.0, 1.0);
+        let ready = Ready::new(&mask, 1.0, 1.0, &[]);
         expect_that!(ready.weight(1.0, 0.8, (5.0, 0.2)), near(0.5, 1e-6));
         expect_that!(ready.weight(1.0, 4.0, (5.0, 0.2)), near(0.5, 1e-6));
         expect_that!(ready.weight(1.0, 0.4, (5.0, 0.2)), near(0.25, 1e-6));
@@ -426,7 +537,7 @@ mod tests {
             invert: true,
             ..mask.clone()
         };
-        let ready = Ready::new(&inverted, 1.0, 1.0);
+        let ready = Ready::new(&inverted, 1.0, 1.0, &[]);
         expect_that!(ready.weight(1.0, 0.8, (30.0, 0.2)), near(0.5, 1e-6));
     }
 

@@ -60,13 +60,15 @@ bayer full {"detail":{"color_noise":0.7}} 0.55271 -1.06376 -0.70036 -1.05743 0.8
 bayer full {"detail":{"color_filter":true}} 0.47391 -0.98085 -0.72460 -1.01850 0.88490 -0.02993 -0.33286 0.31668
 bayer full {"detail":{"capture":{"amount":1.0,"radius":0.7}}} 0.49994 -0.99665 -0.71671 -0.96813 0.88610 -0.07643 -0.37878 0.26338
 bayer full {"detail":{"output":{"amount":1.2,"radius":1.4}}} 0.38527 -1.00418 -0.71668 -1.01664 0.83746 -0.10317 -0.34151 0.25782
-bayer 45 {"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.27773 -1.02043 0.29941 -0.78323 -1.58369 0.75236 0.64961 0.53728
+bayer 45 {"version":1,"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.27773 -1.02043 0.29941 -0.78323 -1.58369 0.75236 0.64961 0.53728
+bayer 45 {"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.27775 -1.02036 0.29948 -0.78303 -1.58387 0.75237 0.64973 0.53678
 lens full {"detail":{"luminance_noise":0.6}} 0.62927 -1.09183 -0.95352 -1.18565 0.70916 -0.00772 -0.27302 0.25361
 lens full {"detail":{"color_noise":0.7}} 0.68028 -1.14380 -0.92341 -1.23098 0.69655 0.02955 -0.26759 0.25492
 lens full {"detail":{"color_filter":true}} 0.62753 -1.13301 -0.90919 -1.17804 0.71500 0.07312 -0.26423 0.26128
 lens full {"detail":{"capture":{"amount":1.0,"radius":0.7}}} 0.60506 -1.15195 -0.93094 -1.15782 0.68847 0.02849 -0.31623 0.21405
 lens full {"detail":{"output":{"amount":1.2,"radius":1.4}}} 0.49999 -1.09162 -0.92800 -1.20436 0.63142 -0.00418 -0.23177 0.21980
-lens 45 {"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.22716 -1.10613 0.40034 -0.95456 -1.46854 0.71368 0.62093 0.43506
+lens 45 {"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.22714 -1.10614 0.40029 -0.95457 -1.46859 0.71378 0.62097 0.43492
+lens 45 {"version":1,"detail":{"luminance_noise":0.4,"color_noise":0.4,"capture":{"amount":0.8,"radius":1.1},"output":{"amount":0.6,"radius":0.8}}} 0.22716 -1.10613 0.40034 -0.95456 -1.46854 0.71368 0.62093 0.43506
 grey full {"detail":{"luminance_noise":0.6}} 0.75661 -1.07590 -0.43363 -0.92341 0.81868 -0.05921 -0.09960 0.17945
 grey full {"detail":{"color_noise":0.7}} 0.76904 -1.08034 -0.43407 -0.93359 0.81267 -0.06297 -0.11165 0.16818
 grey full {"detail":{"color_filter":true}} 0.76904 -1.08034 -0.43407 -0.93359 0.81267 -0.06297 -0.11165 0.16818

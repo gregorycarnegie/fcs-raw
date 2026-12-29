@@ -1,0 +1,23 @@
+[package]
+name = "fcs-raw-gpu"
+description = "Renders fcs-raw's previews on a graphics card, and on the processor where there is none."
+keywords = ["raw", "photo", "gpu", "wgpu"]
+categories = ["multimedia::images", "graphics"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fcs-raw.workspace = true
+bytemuck = "1.25.2"
+pollster = "1.0.3"
+rayon = "1.12.0"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
+
+[dev-dependencies]
+fcs-raw.workspace = true

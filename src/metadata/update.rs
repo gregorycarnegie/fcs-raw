@@ -5,7 +5,7 @@ use super::editorial::{Editorial, Field, FieldValue};
 use super::jpeg_parts::{blanked, is_harmless, tail};
 use super::spans::Patch;
 use super::xmp::{Property, Xmp, XmpValue, ns};
-use super::{iptc, read};
+use super::{extended, iptc, read};
 use crate::inspect::{Format, GPS_IFD, INTEROP_IFD};
 use crate::jpeg_file::{self, APP1, APP2, APP13};
 use crate::tiff::tags::{EXIF_IFD, MAKER_NOTE, SUB_IFDS};
@@ -53,6 +53,8 @@ const STRIPS: [u16; 2] = [0x0111, 0x0117];
 const TILES: [u16; 2] = [0x0144, 0x0145];
 const JPEG_STREAM: [u16; 2] = [0x0201, 0x0202];
 const COMPRESSION: u16 = 0x0103;
+/// Camera profiles beside the main one, each a DCP file inside this one.
+const MORE_PROFILES: u16 = 0xC6F5;
 
 /// Host computer, artist's own XP tags apart: camera owner, image, body and lens IDs of EXIF,
 /// then the camera's serial number, the raw data's ID and the original file and its name of DNG,
@@ -69,8 +71,7 @@ pub(super) const IDENTIFIERS: [u16; 11] = [
 /// where they are in a TIFF. With anything to redact, the maker note goes, as it is not known
 /// where in it a serial number or a place may be; so do a JPEG's comments, the pictures after it
 /// and XMP of namespaces this crate does not know; and the pictures inside a file lose theirs too.
-/// XMP that a JPEG has in several segments goes into one, or if it is too long for that, without
-/// what was in the further ones.
+/// XMP too long for one segment of a JPEG goes on in further ones.
 ///
 /// An error is for what cannot be done safely. The other formats are refused: a
 /// [`Sidecar`](super::Sidecar) has room for the same.
@@ -220,7 +221,13 @@ pub(super) fn redacted(xmp: &mut Xmp, redact: Redact) {
                 || name.contains("Owner")
                 || matches!(
                     name,
-                    "ImageUniqueID" | "ImageNumber" | "RawFileName" | "DocumentAncestors"
+                    "ImageUniqueID"
+                        | "ImageNumber"
+                        | "RawFileName"
+                        | "DocumentAncestors"
+                        | "HostComputer"
+                        | "Identifier"
+                        | "identifier"
                 )
         });
     }
@@ -372,8 +379,26 @@ impl Patch {
                 out.extend(self.values(*e).ok().flatten());
             }
             out.extend(self.picture(table));
+            for at in self.numbers(table, MORE_PROFILES) {
+                out.extend(self.profile(at).unwrap_or_default());
+            }
         }
         Ok(out)
+    }
+
+    /// The parts of the camera profile at `at`, whose places are counted from there.
+    fn profile(&self, at: usize) -> Option<Vec<Range<usize>>> {
+        let tiff = Tiff::like(self.bytes.get(at..)?, self.tiff().ok()?.little)?;
+        let ifd = tiff.ifd(tiff.first_ifd).ok()?;
+        let table = tiff.first_ifd..tiff.first_ifd + 2 + ifd.entries().len() * 12 + 4;
+        let values = ifd.entries().iter().filter_map(|&e| {
+            let size = e.size().filter(|&s| s > 4)?;
+            let start = tiff.start(e, size).ok()?;
+            Some(start..start.saturating_add(size))
+        });
+        let parts = [0..8, table].into_iter().chain(values);
+        let from = parts.map(|p| at + p.start..at.saturating_add(p.end));
+        Some(from.collect())
     }
 
     fn store(&mut self, at: usize, value: usize, width: usize) -> Result<()> {
@@ -639,9 +664,6 @@ fn redact_inside(jpeg: &[u8], redact: Redact) -> Result<Vec<u8>> {
 
 const MPF: &[u8] = b"MPF\0";
 
-/// What a segment holds beside its length and the packet's name.
-const LONGEST_PACKET: usize = 0xFFFF - 2 - jpeg_file::XMP.len();
-
 /// Adds a segment to `head`.
 fn add(head: &mut Vec<u8>, marker: u8, parts: &[&[u8]]) -> Result<()> {
     let body = parts.concat();
@@ -677,21 +699,24 @@ fn jpeg(
         same = long.iter().all(|p| xmp.properties.contains(p));
         Ok(())
     };
-    let (mut xmp, altered) = changed(main.first().copied(), &long, change, redact)?;
-    let shorten = |xmp: &mut Xmp| xmp.properties.retain(|p| !long.contains(p));
-    // Those segments stay as they are, or what they say goes into the one.
-    let stays = same && !redact.any();
-    match stays {
-        true => shorten(&mut xmp),
-        false => _ = xmp.remove(ns::XMP_NOTE, "HasExtendedXMP"),
-    }
+    let (xmp, altered) = changed(main.first().copied(), &long, change, redact)?;
     let mut head = vec![0xFF, 0xD8];
-    let mut packet = xmp.to_packet()?;
-    if redact.any() && same && packet.len() > LONGEST_PACKET {
-        shorten(&mut xmp);
-        packet = xmp.to_packet()?;
-    }
-    let packet = (!main.is_empty() || !xmp.properties.is_empty()).then_some(packet);
+    // Those segments stay as they are, if what is left has room in the first.
+    let mut own = xmp.clone();
+    own.properties.retain(|p| !long.contains(p));
+    let own = [jpeg_file::XMP, own.to_packet()?.as_bytes()].concat();
+    let stays = same && !redact.any() && own.len() <= extended::ROOM;
+    let packets = match stays {
+        _ if main.is_empty() && xmp.properties.is_empty() => Vec::new(),
+        true => vec![own],
+        false => {
+            let more = xmp.get(ns::XMP_NOTE, extended::NAMES_REST).is_some();
+            if more && long.is_empty() && !redact.any() {
+                return Err(unsafe_to("what the JPEG's XMP goes on with does not read"));
+            }
+            extended::segments(xmp, "")?
+        }
+    };
     // After EXIF, which must come first, and any JFIF before it.
     let mut place = segments
         .iter()
@@ -702,10 +727,10 @@ fn jpeg(
         .count();
     let mut directory = None;
     for s in &segments {
-        if place == 0
-            && let Some(packet) = &packet
-        {
-            add(&mut head, APP1, &[jpeg_file::XMP, packet.as_bytes()])?;
+        if place == 0 {
+            for packet in &packets {
+                add(&mut head, APP1, &[packet])?;
+            }
         }
         place = place.wrapping_sub(1);
         if s.start - 4 == scan {

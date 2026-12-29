@@ -275,6 +275,144 @@ fn says(caption: &str) -> impl Fn(&mut Xmp) -> crate::Result<()> {
     }
 }
 
+/// Programs that copy EXIF into XMP put the same in several namespaces.
+#[gtest]
+fn a_redacted_packet_has_no_identifier_in_any_known_namespace() {
+    let names = [
+        (ns::DC, "identifier"),
+        (ns::XMP, "Identifier"),
+        (ns::XMP_MM, "DocumentID"),
+        (ns::TIFF, "HostComputer"),
+        (ns::EXIF, "ImageUniqueID"),
+        (ns::EXIF_EX, "BodySerialNumber"),
+        (ns::AUX, "OwnerName"),
+        (ns::CAMERA_RAW, "RawFileName"),
+    ];
+    let name = |xmp: &mut Xmp| {
+        for (space, name) in names {
+            xmp.set(Property::text(space, name, SERIAL));
+        }
+        Ok(())
+    };
+    let out = updated(&jpeg(), name, Redact::ALL).unwrap();
+    expect_false!(holds(&out, SERIAL));
+    expect_that!(read(&out).unwrap().xmp, none());
+}
+
+/// A change of one field in each kind of file: another's languages, what this crate does not know
+/// and a preview stay, and a field that is there twice is there once.
+#[cfg(feature = "export")]
+#[rstest]
+#[case::jpeg(crate::export::Codec::Jpeg { quality: 90 })]
+#[case::tiff(crate::export::Codec::Tiff { compress: true })]
+#[case::dng(crate::export::Codec::Png)] // which stands for the DNG here
+#[gtest]
+fn a_change_leaves_the_rest_in_every_kind_of_file(#[case] codec: crate::export::Codec) {
+    use crate::export::{Codec, Export, Picture};
+    const PACKET: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
+        xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description
+        xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+        xmlns:own="http://example.com/own/" own:Plain="a &lt; b" xmp:Label="Red">
+        <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Straße</rdf:li>
+        <rdf:li xml:lang="ja">道</rdf:li><rdf:li xml:lang="ar">طريق</rdf:li></rdf:Alt></dc:title>
+        <own:Parts><rdf:Seq><rdf:li rdf:parseType="Resource"><own:x>1</own:x></rdf:li>
+        </rdf:Seq></own:Parts></rdf:Description><rdf:Description
+        xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Label="Blue"/></rdf:RDF></x:xmpmeta>"#;
+    let image = crate::Rgb8 {
+        width: 8,
+        height: 8,
+        pixels: (0..192).collect(),
+    };
+    let packet = Entry(0x02BC, 1, PACKET.bytes().map(u32::from).collect());
+    let picture = Picture::rgb8(&image, crate::ColorSpace::Srgb);
+    let old = Xmp::parse(PACKET.as_bytes()).unwrap();
+    let file = match codec {
+        Codec::Png => dng(&[packet]).0,
+        // `updated` itself puts the packet in, as `Export` would not take what is unknown.
+        codec => {
+            let file = Export::new(codec).encode(&picture).unwrap();
+            let all = old.clone();
+            let put = |xmp: &mut Xmp| {
+                *xmp = all;
+                Ok(())
+            };
+            updated(&file, put, Redact::default()).unwrap()
+        }
+    };
+    let label = |xmp: &mut Xmp| {
+        let mut said = Editorial::from_xmp(xmp);
+        said.set(Field::Label, "Green");
+        said.write_to(xmp)
+    };
+    let out = updated(&file, label, Redact::default()).unwrap();
+    let xmp = read(&out).unwrap().xmp.unwrap();
+    let labels = xmp.properties.iter().filter(|p| p.name == "Label");
+    let labels: Vec<_> = labels.map(|p| p.as_text()).collect();
+    expect_that!(labels, eq(&[Some("Green")]));
+    for (space, name) in [
+        (ns::DC, "title"),
+        ("http://example.com/own/", "Plain"),
+        ("http://example.com/own/", "Parts"),
+    ] {
+        expect_that!(xmp.get(space, name), eq(old.get(space, name)));
+    }
+    let decoded = |file: &[u8]| crate::decode(file).map(|raw| raw.data);
+    expect_that!(decoded(&out), eq(&decoded(&file)));
+}
+
+/// Nokia's and Microsoft's phones have several, for the kinds of light.
+#[gtest]
+fn a_redacted_dng_keeps_its_other_camera_profiles() {
+    let matrix = [9, 10, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1];
+    let table = directory(
+        8,
+        &[text(0xC6F8, "Halogen"), Entry(0xC621, 10, matrix.to_vec())],
+    );
+    let profile = [b"IIRC\x08\0\0\0", &table[..]].concat();
+    let at = dng(&[Entry(0xC6F5, 4, vec![0])]).0.len();
+    let mut file = dng(&[Entry(0xC6F5, 4, vec![at as u32])]).0;
+    file.extend(&profile);
+    let out = updated(&file, says("A longer caption"), Redact::ALL).unwrap();
+    let place = read(&out)
+        .unwrap()
+        .tags
+        .into_iter()
+        .find(|t| t.id == 0xC6F5);
+    expect_that!(place.unwrap().value, eq(&Value::Long(vec![at as u32])));
+    expect_that!(out[at..at + profile.len()], eq(&profile[..]));
+}
+
+/// All of its table stays, and nothing after it that is not its own.
+#[gtest]
+fn a_redacted_dng_keeps_no_more_than_a_profile() {
+    let mut table = directory(8, &[Entry(0xC65A, 3, vec![17]), Entry(0xC65B, 3, vec![21])]);
+    let end = table.len();
+    table[end - 4..].fill(7);
+    let profile = [b"IIRC\x08\0\0\0", &table[..]].concat();
+    let at = dng(&[Entry(0xC6F5, 4, vec![0])]).0.len();
+    let mut file = dng(&[Entry(0xC6F5, 4, vec![at as u32])]).0;
+    file.extend(&profile);
+    file.extend([9; 64]);
+    let out = updated(&file, |_| Ok(()), Redact::ALL).unwrap();
+    let (own, more) = out[at..].split_at(profile.len());
+    expect_that!(own, eq(&profile[..]));
+    expect_that!(more[..64], each(eq(&0)));
+}
+
+/// Blackmagic's DNGs name no maker, and have no XMP until they are given some.
+#[gtest]
+fn xmp_only_adds_to_what_the_directories_say_of_the_shot() {
+    let mut xmp = Xmp::default();
+    xmp.set(Property::text(ns::TIFF, "Make", "Maker"));
+    xmp.set(Property::text(ns::TIFF, "Model", "Two"));
+    let packet = xmp.to_packet().unwrap().bytes().map(u32::from).collect();
+    let fields = [text(MODEL, "One"), Entry(0x02BC, 1, packet)];
+    let file = [b"II*\0\x08\0\0\0", &directory(8, &fields)[..]].concat();
+    let shot = crate::Shot::of(&file);
+    expect_that!(shot.make, some(eq("Maker")));
+    expect_that!(shot.model, some(eq("One")));
+}
+
 #[rstest]
 #[case::longer("A longer caption: Ünï 道")]
 #[case::shorter("C")]
@@ -455,11 +593,13 @@ pub(super) fn with_segment(jpeg: &[u8], marker: u8, parts: &[&[u8]]) -> Vec<u8> 
     [&jpeg[..2], &segment, &jpeg[2..]].concat()
 }
 
+/// The name of the further segments in [`split`].
+const SPLIT: &str = "0123456789ABCDEF0123456789ABCDEF";
+
 /// A JPEG whose XMP is `main`, and goes on in further segments with `more`.
 fn split(main: Vec<Property>, more: Vec<Property>) -> Vec<u8> {
-    const NAME: &str = "0123456789ABCDEF0123456789ABCDEF";
     let mut main = Xmp { properties: main };
-    main.set(Property::text(ns::XMP_NOTE, "HasExtendedXMP", NAME));
+    main.set(Property::text(ns::XMP_NOTE, "HasExtendedXMP", SPLIT));
     let more = Xmp { properties: more }.to_sidecar().unwrap();
     let parts: Vec<&[u8]> = more.as_bytes().chunks(60_000).collect();
     // Without its directory of pictures, which would have to be moved.
@@ -468,7 +608,7 @@ fn split(main: Vec<Property>, more: Vec<Property>) -> Vec<u8> {
     for part in parts.iter().rev() {
         at -= part.len();
         let numbers = [more.len() as u32, at as u32].map(u32::to_be_bytes);
-        let head = [NAME.as_bytes(), numbers.as_flattened()].concat();
+        let head = [SPLIT.as_bytes(), numbers.as_flattened()].concat();
         let body: [&[u8]; 3] = [jpeg_file::EXTENDED_XMP, &head, part];
         file = with_segment(&file, jpeg_file::APP1, &body);
     }
@@ -507,7 +647,7 @@ fn xmp_that_goes_on_in_further_segments_is_changed_too() {
     expect_that!(texts(&out), eq((Some(6), Some(90_000), Some(5))));
     expect_that!(extended(&out), eq(&extended(&large)));
 
-    // What it takes out is gone, and the rest is kept, or the change refused.
+    // What it takes out is gone, and the rest is kept, in one segment if it has room.
     let leave = |xmp: &mut Xmp| {
         expect_true!(xmp.remove(ns::PHOTOSHOP, "City"));
         Ok(())
@@ -517,14 +657,49 @@ fn xmp_that_goes_on_in_further_segments_is_changed_too() {
     expect_that!(extended(&out), is_empty());
     expect_false!(holds(&out, "Paris"));
     expect_false!(holds(&out, "HasExtendedXMP"));
-    expect_true!(updated(&large, leave, Redact::default()).is_err());
+    let out = updated(&large, leave, Redact::default()).unwrap();
+    expect_that!(texts(&out), eq((Some(3), Some(90_000), None)));
+    expect_false!(holds(&out, "Paris"));
+    expect_false!(holds(&out, SPLIT));
 
-    // A redacted copy keeps the rest where it has room.
+    // What makes the first too long goes on too, beside what did.
+    let longer = |xmp: &mut Xmp| {
+        xmp.set(Property::text(ns::DC, "source", &"y".repeat(70_000)));
+        Ok(())
+    };
+    for (file, settings) in [(&jpeg(), None), (&large, Some(90_000))] {
+        let out = updated(file, longer, Redact::default()).unwrap();
+        let after = read(&out).unwrap();
+        let xmp = after.xmp.unwrap();
+        expect_that!(xmp.text(ns::DC, "source").map(str::len), some(eq(70_000)));
+        expect_that!(xmp.get(ns::XMP_NOTE, "HasExtendedXMP"), none());
+        expect_false!(holds(&out, SPLIT));
+        expect_that!(texts(&out).1, eq(settings));
+        let picture = b"\x01\x02\xFF\0\x03";
+        expect_true!(out.windows(5).any(|w| w == picture));
+    }
+    expect_that!(
+        second(&updated(&jpeg(), longer, Redact::default()).unwrap()),
+        eq(b"\xFF\xD8second")
+    );
+
+    // One whose further segments are not all there keeps what there is, or is refused.
+    let at = large
+        .windows(32)
+        .rposition(|w| w == SPLIT.as_bytes())
+        .unwrap();
+    let mut torn = large.clone();
+    torn[at + 39] ^= 1;
+    let out = updated(&torn, relabel, Redact::default()).unwrap();
+    expect_that!(extended(&out), eq(&extended(&torn)));
+    expect_true!(updated(&torn, longer, Redact::default()).is_err());
+
+    // A redacted copy keeps the rest too.
     let place = Redact {
         location: true,
         ..Default::default()
     };
-    for (file, kept) in [(&small, Some(9)), (&large, None)] {
+    for (file, kept) in [(&small, Some(9)), (&large, Some(90_000))] {
         let out = updated(file, |_| Ok(()), place).unwrap();
         expect_that!(texts(&out), eq((Some(3), kept, None)));
         expect_false!(holds(&out, "Paris"));
@@ -653,16 +828,21 @@ pub(crate) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
     #[cfg(feature = "edit")]
     xmp.set_recipe(&Default::default());
     let note = [text(0x95, "EF50mm f/1.8"), Entry(1, 3, vec![2, 1])];
-    vec![
+    let label = |name| Property::text(ns::XMP, name, "Red");
+    let own = [
+        (
+            "extended.jpg",
+            split(vec![label("Label")], vec![label("More")]),
+        ),
         ("photo.dng", dng(&[]).0),
         ("photo.jpg", jpeg()),
         ("photo.tif", camera("Canon", "Canon EOS R5", b"", &note)),
         ("photo.xmp", xmp.to_sidecar().unwrap().into_bytes()),
-    ]
+    ];
+    [own.to_vec(), super::maker::tests::fuzz_seeds()].concat()
 }
 
-/// A redacted packet goes in one segment up to the last byte there is, and what was in others
-/// is left out for one more. If a change is lost by that, it is refused.
+/// A packet goes in one segment up to the last byte there is, and in two for one more.
 #[gtest]
 fn a_packet_of_the_longest_segment_is_whole() {
     let place = Redact {
@@ -675,18 +855,12 @@ fn a_packet_of_the_longest_segment_is_whole() {
         let out = updated(&file, |_| Ok(()), place).unwrap();
         let packet = jpeg_file::named(&out, jpeg_file::APP1, jpeg_file::XMP)[0].len();
         let xmp = read(&out).unwrap().xmp.unwrap();
-        (packet, xmp.text(ns::DC, "source").map(str::len))
+        expect_that!(xmp.text(ns::DC, "source").map(str::len), some(eq(n)));
+        let more = jpeg_file::named(&out, jpeg_file::APP1, jpeg_file::EXTENDED_XMP);
+        (packet, more.len())
     };
     let (packet, _) = made(1);
     let most = 1 + 0xFFFF - 2 - jpeg_file::XMP.len() - packet;
-    expect_that!(made(most).1, some(eq(most)));
-    expect_that!(made(most + 1).1, none());
-    let long = Property::text(ns::DC, "source", &"x".repeat(90_000));
-    let city = Property::text(ns::PHOTOSHOP, "City", "Paris");
-    let file = split(vec![], vec![long, city]);
-    let leave = |xmp: &mut Xmp| {
-        xmp.remove(ns::PHOTOSHOP, "City");
-        Ok(())
-    };
-    expect_that!(updated(&file, leave, place).is_err(), eq(true));
+    expect_that!(made(most).1, eq(0));
+    expect_that!(made(most + 1).1, eq(1));
 }

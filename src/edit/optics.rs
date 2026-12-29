@@ -23,6 +23,11 @@ pub struct Shooting {
     pub crop_factor: f32,
 }
 
+/// How long `at` is. `f64::hypot` is a slow call, for numbers far larger than a picture's.
+fn far([x, y]: [f64; 2]) -> f64 {
+    (x * x + y * y).sqrt()
+}
+
 /// `values` at `at` steps, held to their ends.
 fn between(values: &[f32], at: f64) -> f64 {
     let last = values.len() - 1;
@@ -426,7 +431,7 @@ impl Lens {
             return at;
         }
         let away = [0, 1].map(|k| (at[k] - self.centre[k]) / self.zoom);
-        let r = away[0].hypot(away[1]) / self.half;
+        let r = far(away) / self.half;
         // Barrel distortion draws the edges in: they are looked for nearer the centre.
         let mut scale = 1.0 - self.barrel * r * r;
         scale *= match c {
@@ -451,11 +456,14 @@ impl Lens {
         if self.light.is_none() && self.corners == 0.0 {
             return 1.0;
         }
-        let r = (at[0] - self.centre[0]).hypot(at[1] - self.centre[1]) / self.half;
+        let r = far([0, 1].map(|k| at[k] - self.centre[k])) / self.half;
         let left = match &self.light {
             Some(table) => between(table, r * (table.len() - 1) as f64),
             None => 1.0,
         };
+        if self.corners == 0.0 {
+            return (1.0 / left) as f32;
+        }
         let r2 = (r * r).min(2.0);
         ((self.corners * r2).exp2() / left) as f32
     }

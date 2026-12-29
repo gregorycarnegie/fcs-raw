@@ -1,0 +1,24 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "fcs-raw"
+description = "Camera RAW decoding, editing, metadata and export, in Rust."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT OR Apache-2.0"
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Graphics",
+]
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/gregorycarnegie/fcs-raw"
+
+[tool.maturin]
+module-name = "fcs_raw"
+features = ["pyo3/extension-module"]
+include = ["fcs_raw.pyi", "py.typed"]

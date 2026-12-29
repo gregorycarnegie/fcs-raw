@@ -4,7 +4,8 @@
 
 use super::curve::{Table, smooth};
 use super::guide::{self, Around, Guide};
-use super::mask::Ready;
+use super::made_with::Colors;
+use super::mask::{Alpha, Ready};
 use super::mix::{self, Mixer};
 use super::params::{DevelopParams, Display, Highlights, LocalEdit, Rendering, ToneParams};
 use super::tone::{GREY, Mapping, Tone};
@@ -15,6 +16,7 @@ use crate::dng::opcodes::RowOp;
 use crate::raw::ColorSource;
 use crate::{ColorProfile, ColorSpace, Error, GainTableMap, Raw, Result};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Whose colours a picture was rendered with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +33,8 @@ pub struct ProfileUsed {
 /// How a picture's colour is made, before anything creative.
 struct Colours<'a> {
     used: ProfileUsed,
+    /// The matrix that was looked up, without a profile.
+    matrix: Option<Matrix>,
     white: Balance,
     look: Option<&'a HueSatMap>,
     tone: Option<Cow<'a, [[f32; 2]]>>,
@@ -63,18 +67,33 @@ impl<'a> Colours<'a> {
             (Some(given), None) => Some(Cow::Borrowed(given)),
             (None, own) => own.map(Cow::Borrowed),
         };
+        let bundled = || {
+            let name = |v: &'a Option<String>| v.as_deref().unwrap_or_default();
+            ColorProfile::measured(name(&raw.shot.make), name(&raw.shot.model))
+        };
         let maker = || {
             let make = raw.shot.make.as_deref().unwrap_or_default();
             color::xyz_to_cam_for(fit::prior_of(make))
         };
         // Colour fitted to the preview has the camera's style in it.
         let typical = measured && profile.is_none() && raw.color_source == ColorSource::Preview;
-        let matrix = match typical && raw.cpp == 1 {
-            true => maker(),
-            false => raw.xyz_to_cam,
+        let kept = params.made_with.as_ref().and_then(|m| m.colors);
+        let kept = kept.filter(|k| profile.is_none() && k.rendering == params.rendering);
+        let bundled = match typical && raw.cpp == 1 && kept.is_none() && params.measured_colors > 0
+        {
+            true => bundled().map(Cow::Owned),
+            false => None,
+        };
+        let is_bundled = bundled.is_some();
+        let profile = profile.or(bundled);
+        let matrix = match kept {
+            // What was looked up when the edit was made, whatever would be now.
+            Some(kept) => Some(kept.xyz_to_cam),
+            None if typical && raw.cpp == 1 => maker(),
+            None => raw.xyz_to_cam,
         };
         let mut white = white::balance(raw, profile.as_deref(), matrix, params.white_balance)?;
-        if given.is_none() && params.white_balance == super::WhiteBalance::AsShot {
+        if given.is_none() && !is_bundled && params.white_balance == super::WhiteBalance::AsShot {
             // The file's as decoded, which may have been changed since.
             white.xyz_to_cam = matrix;
             white.hue_sat_map = raw.hue_sat_map.clone();
@@ -99,14 +118,17 @@ impl<'a> Colours<'a> {
         let exposure = raw.exposure + given.map_or(0.0, |p| offset(p) - own.map_or(0.0, offset));
         Ok(Self {
             used: ProfileUsed {
-                source: match (&profile, typical) {
-                    (Some(_), _) => ColorSource::Profile,
-                    (None, true) => ColorSource::Maker,
+                source: match (&profile, kept, typical) {
+                    (Some(_), ..) if is_bundled => ColorSource::Measured,
+                    (Some(_), ..) => ColorSource::Profile,
+                    (None, Some(kept), _) => kept.source,
+                    (None, None, true) => ColorSource::Maker,
                     _ => raw.color_source,
                 },
                 name: profile.as_ref().and_then(|p| p.name().map(str::to_owned)),
                 given: given.is_some(),
             },
+            matrix: matrix.filter(|_| profile.is_none()),
             white,
             look,
             tone: tone.map(Cow::Borrowed),
@@ -125,13 +147,27 @@ pub(crate) fn profile_used(
     Ok(Colours::new(raw, given, params)?.used)
 }
 
+/// The matrix looked up for `params`, when no profile is used.
+pub(crate) fn looked_up(
+    raw: &Raw,
+    given: Option<&ColorProfile>,
+    params: &DevelopParams,
+) -> Result<Option<Colors>> {
+    let colours = Colours::new(raw, given, params)?;
+    Ok(colours.matrix.map(|xyz_to_cam| Colors {
+        rendering: params.rendering,
+        source: colours.used.source,
+        xyz_to_cam,
+    }))
+}
+
 /// A local edit made ready.
-struct Local<'a> {
-    edit: &'a LocalEdit,
-    mask: Ready<'a>,
-    tone: Tone,
+pub(super) struct Local<'a> {
+    pub edit: &'a LocalEdit,
+    pub mask: Ready<'a>,
+    pub tone: Tone,
     /// What its warmth and tint multiply each channel by.
-    colour: [f32; 3],
+    pub colour: [f32; 3],
 }
 
 /// Where a pixel is.
@@ -148,41 +184,41 @@ pub(crate) struct Place {
 
 /// All that is done to a pixel.
 pub(crate) struct Look<'a> {
-    raw: &'a Raw,
-    guide: Option<&'a Guide>,
+    pub(super) raw: &'a Raw,
+    pub(super) guide: Option<Arc<Guide>>,
     /// The new white balance over the camera's, and where each channel then clips.
-    ratio: [f32; 3],
-    clips: [f32; 3],
-    highlights: Highlights,
+    pub(super) ratio: [f32; 3],
+    pub(super) clips: [f32; 3],
+    pub(super) highlights: Highlights,
     /// Whether the samples stop at white.
-    stops: bool,
-    baseline: f32,
-    lift: f32,
-    luma: [f32; 3],
-    to_prophoto: Matrix,
-    out: Matrix,
-    map: Option<HueSatMap>,
-    look: Option<&'a HueSatMap>,
-    tone_curve: Option<Vec<f32>>,
+    pub(super) stops: bool,
+    pub(super) baseline: f32,
+    pub(super) lift: f32,
+    pub(super) luma: [f32; 3],
+    pub(super) to_prophoto: Matrix,
+    pub(super) out: Matrix,
+    pub(super) map: Option<HueSatMap>,
+    pub(super) look: Option<&'a HueSatMap>,
+    pub(super) tone_curve: Option<Vec<f32>>,
     /// How much brighter the rendering's own tone curve shows middle grey: what the tones are
     /// counted from, and what the other mappings start with, to come out as bright.
-    middle: f32,
+    pub(super) middle: f32,
     /// The EV of the exposure and the baseline together, and of [`Look::middle`].
-    raise: [f32; 2],
-    gains: Option<&'a GainTableMap>,
+    pub(super) raise: [f32; 2],
+    pub(super) gains: Option<&'a GainTableMap>,
     /// Only the scene's light is wanted.
-    scene: bool,
-    params: &'a DevelopParams,
-    tone: Tone,
-    local: Vec<Local<'a>>,
-    mapping: Option<Mapping>,
-    curves: Vec<Table>,
-    channels: [Option<Table>; 3],
-    mixer: Mixer,
-    to_srgb: Matrix,
-    from_srgb: Matrix,
+    pub(super) scene: bool,
+    pub(super) params: &'a DevelopParams,
+    pub(super) tone: Tone,
+    pub(super) local: Vec<Local<'a>>,
+    pub(super) mapping: Option<Mapping>,
+    pub(super) curves: Vec<Table>,
+    pub(super) channels: [Option<Table>; 3],
+    pub(super) mixer: Mixer,
+    pub(super) to_srgb: Matrix,
+    pub(super) from_srgb: Matrix,
     /// What the file has done after its lens correction.
-    late: Vec<RowOp<'a, f32>>,
+    pub(super) late: Vec<RowOp<'a, f32>>,
 }
 
 /// Whether `t` asks for anything the [`Guide`] knows.
@@ -201,7 +237,8 @@ impl<'a> Look<'a> {
         raw: &'a Raw,
         given: Option<&'a ColorProfile>,
         params: &'a DevelopParams,
-        guide: Option<&'a Guide>,
+        guide: Option<Arc<Guide>>,
+        alphas: &'a [(String, Alpha)],
         space: ColorSpace,
         scene: bool,
     ) -> Result<Self> {
@@ -221,7 +258,7 @@ impl<'a> Look<'a> {
             let third = |v: f32| (v / 3.0).exp2();
             Local {
                 edit,
-                mask: Ready::new(&edit.mask, w as f32, h as f32),
+                mask: Ready::new(&edit.mask, w as f32, h as f32, alphas),
                 tone: Tone::new(&edit.tone),
                 colour: [
                     third(edit.warmth / 2.0 + edit.tint / 3.0),
@@ -280,12 +317,25 @@ impl<'a> Look<'a> {
         })
     }
 
+    /// Whether the file has gains or corrections of its own for each place.
+    pub(super) fn has_tables(&self) -> bool {
+        self.gains.is_some() || !self.late.is_empty()
+    }
+
     /// Whether [`Look::pixel`] looks at its place.
     pub fn is_placed(&self) -> bool {
         self.guide.is_some()
             || !self.local.is_empty()
             || self.gains.is_some()
             || !self.late.is_empty()
+    }
+
+    /// The brightest there can be.
+    pub(super) fn most(&self) -> f32 {
+        match self.highlights == Highlights::Clip {
+            true => 1.0,
+            false => self.clips.iter().copied().fold(1.0, f32::max),
+        }
     }
 
     /// Balanced colour with what clipped cut or made up.
@@ -333,7 +383,7 @@ impl<'a> Look<'a> {
     /// Camera colour `p`, balanced as shot, as the picture's, linear light of its space; `at` is
     /// where it is, for a [`Look`] that is placed.
     pub fn pixel(&self, p: [f32; 3], at: Option<&Place>) -> [f32; 3] {
-        let around = match (self.guide, at) {
+        let around = match (&self.guide, at) {
             (Some(guide), Some(at)) => guide.at(at.source),
             _ => Around::default(),
         };
@@ -401,7 +451,7 @@ impl<'a> Look<'a> {
             }
         }
         if dehaze != 0.0
-            && let Some(guide) = self.guide
+            && let Some(guide) = &self.guide
         {
             let air: [f32; 3] = std::array::from_fn(|c| guide.air[c] * self.ratio[c]);
             let [slope, height] = around.clear;
@@ -453,10 +503,7 @@ impl<'a> Look<'a> {
             _ => {
                 // The brightest there can be rolls off to white, channel by channel as
                 // `Raw::develop` does it.
-                let most = match self.highlights == Highlights::Clip {
-                    true => 1.0,
-                    false => self.clips.iter().copied().fold(1.0, f32::max),
-                };
+                let most = self.most();
                 let top = most * lift;
                 let rolled = q.map(|v| exposed(v * creative / most, top));
                 let mut c = self.profiled(rolled);

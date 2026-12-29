@@ -1,4 +1,5 @@
-//! What lens a maker's number is of: the names cameras wrote beside each, in the sample files.
+//! What lens a maker's number is of: the names cameras wrote beside each in the sample files, and a few
+//! that are published.
 
 use super::LensSystem::{self, *};
 
@@ -161,4 +162,116 @@ pub(super) const NAMES: [(LensSystem, &[u32], &[&str]); 124] = [
     (SonyE, &[50480], &["30mm F1.4 DC DN | Contemporary 016"]),
     (SonyE, &[50517], &["24-70mm F2.8 DG DN | Art 019"]),
     (SonyE, &[50545], &["24-70mm F2.8 DG DN II | Art 024"]),
+];
+
+/// Numbers beside which no camera wrote a name, and the one lens that ExifTool's published list has
+/// for each: only those a sample file has, zoomed to where that lens can be.
+pub(super) const LISTED: [(LensSystem, &[u32], &[&str]); 39] = [
+    (
+        FourThirds,
+        &[0, 1, 1],
+        &["Olympus Zuiko Digital 40-150mm F3.5-4.5"],
+    ),
+    (
+        FourThirds,
+        &[0, 24, 0],
+        &["Olympus Zuiko Digital 14-45mm F3.5-5.6"],
+    ),
+    (
+        FourThirds,
+        &[0, 32, 0],
+        &["Olympus Zuiko Digital 35mm F3.5 Macro"],
+    ),
+    (FourThirds, &[1, 5, 16], &["Sigma 60mm F2.8 DN"]),
+    (
+        FourThirds,
+        &[2, 21, 16],
+        &["Lumix G X Vario 12-35mm F2.8 Asph. Power OIS"],
+    ),
+    (
+        FourThirds,
+        &[2, 25, 16],
+        &["Lumix G Vario 14-140mm F3.5-5.6 Asph. Power OIS"],
+    ),
+    (FourThirds, &[2, 38, 16], &["Lumix G 25mm F1.7 Asph."]),
+    (
+        FourThirds,
+        &[2, 40, 16],
+        &["Lumix G Vario 12-60mm F3.5-5.6 Asph. Power OIS"],
+    ),
+    (
+        FourThirds,
+        &[2, 48, 16],
+        &["Leica DG Vario-Elmarit 12-60mm F2.8-4 Asph. Power OIS"],
+    ),
+    (
+        FourThirds,
+        &[2, 52, 16],
+        &["Lumix G Vario 35-100mm F2.8 II"],
+    ),
+    (
+        Pentax,
+        &[13, 18],
+        &["smc PENTAX-D FA 645 55mm F2.8 AL [IF] SDM AW"],
+    ),
+    (Pentax, &[31, 1], &["18.3mm F2.8"]),
+    (Pentax, &[31, 4], &["26.1mm F2.8"]),
+    (Pentax, &[4, 19], &["Tamron SP AF 90mm F2.8 (172E)"]),
+    (
+        Pentax,
+        &[4, 246],
+        &["Samsung/Schneider D-XENON 18-55mm F3.5-5.6"],
+    ),
+    (
+        Pentax,
+        &[4, 249],
+        &["Tamron XR DiII 18-200mm F3.5-6.3 (A14)"],
+    ),
+    (Pentax, &[4, 252], &["smc PENTAX-DA 18-55mm F3.5-5.6 AL"]),
+    (Pentax, &[4, 28], &["smc PENTAX-FA 35mm F2 AL"]),
+    (
+        Pentax,
+        &[7, 202],
+        &["smc PENTAX-DA L 18-55mm F3.5-5.6 AL WR"],
+    ),
+    (Pentax, &[7, 214], &["smc PENTAX-DA 35mm F2.4 AL"]),
+    (Pentax, &[7, 222], &["smc PENTAX-DA L 18-55mm F3.5-5.6"]),
+    (
+        Pentax,
+        &[7, 223],
+        &["Samsung/Schneider D-XENON 18-55mm F3.5-5.6 II"],
+    ),
+    (
+        Pentax,
+        &[7, 230],
+        &["Tamron AF 17-50mm F2.8 XR Di-II LD (Model A16)"],
+    ),
+    (Pentax, &[7, 243], &["smc PENTAX-DA 70mm F2.4 Limited"]),
+    (Pentax, &[7, 244], &["smc PENTAX-DA 21mm F3.2 AL Limited"]),
+    (
+        Pentax,
+        &[8, 200],
+        &["HD PENTAX-DA 16-85mm F3.5-5.6 ED DC WR"],
+    ),
+    (
+        Pentax,
+        &[8, 215],
+        &["smc PENTAX-DA 18-135mm F3.5-5.6 ED AL [IF] DC WR"],
+    ),
+    (Pentax, &[8, 226], &["smc PENTAX-DA* 55mm F1.4 SDM"]),
+    (
+        Pentax,
+        &[8, 241],
+        &["smc PENTAX-DA* 50-135mm F2.8 ED [IF] SDM"],
+    ),
+    (Pentax, &[8, 28], &["Sigma 18-250mm F3.5-6.3 DC Macro HSM"]),
+    (Pentax, &[8, 29], &["Sigma 35mm F1.4 DG HSM"]),
+    (Pentax, &[8, 62], &["HD PENTAX-D FA 24-70mm F2.8 ED SDM WR"]),
+    (Pentax, &[8, 7], &["Sigma 24-70mm F2.8 IF EX DG HSM"]),
+    (Sigma, &[4099], &["Sigma 19mm F2.8"]),
+    (Sigma, &[4100], &["Sigma 30mm F2.8"]),
+    (Sigma, &[4101], &["Sigma 50mm F2.8 Macro"]),
+    (SonyA, &[39], &["Minolta AF 28-75mm F2.8 (D)"]),
+    (SonyA, &[40], &["Minolta/Sony AF DT 18-70mm F3.5-5.6 (D)"]),
+    (SonyA, &[56], &["Sony DT 55-200mm F4-5.6 SAM"]),
 ];

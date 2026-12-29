@@ -108,12 +108,18 @@ jobs:
       - name: Translate the geometry and check its proofs
         run: bash verification/check.sh
 
+  # On photographs, for releases alone: it needs a computer that has them.
+  photos:
+    name: Photos
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/photos.yml
+
   # crates.io trusts this workflow by name (the crate's Trusted Publishing settings), so no
   # token is stored. It cannot create a crate: 0.1.0 was published by hand.
   publish:
     name: Publish to crates.io
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, verus, lean]
+    needs: [test, verus, lean, photos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: crates-io

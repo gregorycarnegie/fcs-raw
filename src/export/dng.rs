@@ -1,19 +1,24 @@
 //! DNG files of a sensor's samples, or of linear light, with what their developing needs.
 
-use super::{Data, Upright, small};
+use super::{Data, Upright, ljpeg, small};
 use crate::develop::color;
 use crate::dng::colour::{AS_SHOT_NEUTRAL, COLOR_MATRIX};
 use crate::dng::gain_table::PROFILE_GAIN_TABLE_MAP;
-use crate::dng::layout::{LOSSY_JPEG, ROWS_PER_STRIP};
+use crate::dng::layout::{DEFLATE, LOSSY_JPEG, ROWS_PER_STRIP, TILE_LENGTH};
 use crate::dng::{self, OPCODE_LISTS};
 use crate::metadata::{Keep, Metadata, Redact, Rendered, Value};
 use crate::tiff::tags as tag;
 use crate::tiff::write::{self, Directory, Held, signed, unsigned};
 use crate::{ColorSpace, Error, Raw, Result};
+use miniz_oxide::deflate::compress_to_vec_zlib;
+use rayon::prelude::*;
 use std::borrow::Cow;
 
 const PREVIEW_COLOR_SPACE: u16 = 50970;
 const SRGB: usize = 2;
+/// The longest side of a compressed tile: a multiple of 16, as TIFF wants, and of every number of
+/// components in a tile's lossless JPEG.
+const TILE: usize = 480;
 /// The longest side of the preview in a DNG.
 const PREVIEW: usize = 1024;
 
@@ -30,12 +35,14 @@ const PREVIEW: usize = 1024;
 /// opcodes that came before the demosaic are in the samples already. A lens profile from another
 /// camera's maker note ([`Raw::lens`]) is not taken along: DNG has no tag for its kind.
 ///
-/// Samples are not compressed: a file is about twice the size of a camera's own.
+/// Samples are not compressed unless [`compressed`](Self::compressed) says so: a file is about twice
+/// the size of a camera's own.
 #[derive(Clone, Debug, Default)]
 pub struct Dng<'a> {
     metadata: Option<&'a Metadata>,
     keep: Keep,
     redact: Redact,
+    compressed: bool,
 }
 
 impl<'a> Dng<'a> {
@@ -60,6 +67,13 @@ impl<'a> Dng<'a> {
     /// As [`Export::redact`](super::Export::redact).
     pub fn redact(mut self, redact: Redact) -> Self {
         self.redact = redact;
+        self
+    }
+
+    /// Whether to compress the samples, which loses nothing: whole samples in tiles of lossless
+    /// JPEG (DNG 1.0), and floats in tiles of deflate (DNG 1.4).
+    pub fn compressed(mut self, compressed: bool) -> Self {
+        self.compressed = compressed;
         self
     }
 
@@ -142,8 +156,12 @@ impl<'a> Dng<'a> {
         };
         main.text(dng::UNIQUE_CAMERA_MODEL, &name);
         let mut version = colours(raw, &mut main)?;
-        let bytes = samples(raw);
-        let mut sensor = sensor(raw, &bytes, &mut version)?;
+        let parts = if self.compressed {
+            tiles(raw)
+        } else {
+            strips(raw)
+        };
+        let mut sensor = sensor(raw, &parts, &mut version)?;
         // The first version's place is with the samples.
         if let Some(gains) = main.0.remove(&PROFILE_GAIN_TABLE_MAP) {
             sensor.0.insert(PROFILE_GAIN_TABLE_MAP, gains);
@@ -187,23 +205,123 @@ fn is_same(raw: &Raw, again: &Raw) -> bool {
     same && placed
 }
 
-/// The samples as the file has them.
-fn samples(raw: &Raw) -> Vec<u8> {
+/// The samples as they are, in strips and how they are stored.
+fn strips(raw: &Raw) -> Stored {
     let count = raw.width * raw.height * raw.cpp;
-    match &raw.floats {
+    let row = raw.width * raw.cpp;
+    let bytes = if raw.floats.is_some() { 4 } else { 2 };
+    let rows = ((1 << 20) / (row * bytes)).clamp(1, raw.height);
+    let parts = match &raw.floats {
         Some(floats) => floats[..count]
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
+            .chunks(rows * row)
+            .map(|s| s.iter().flat_map(|v| v.to_le_bytes()).collect())
             .collect(),
         None => raw.data[..count]
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
+            .chunks(rows * row)
+            .map(|s| s.iter().flat_map(|v| v.to_le_bytes()).collect())
             .collect(),
+    };
+    Stored {
+        parts,
+        tile: None,
+        rows,
     }
 }
 
-/// The directory of the samples, `bytes`.
-fn sensor<'a>(raw: &Raw, bytes: &'a [u8], version: &mut u8) -> Result<Directory<'a>> {
+/// The samples in compressed tiles.
+fn tiles(raw: &Raw) -> Stored {
+    // TIFF's tiles are whole at the edges too, in steps of 16; 48 divides by 3 as well.
+    let side = |n: usize| n.next_multiple_of(48).min(TILE);
+    let (wide, high) = (side(raw.width), side(raw.height));
+    let (across, down) = (raw.width.div_ceil(wide), raw.height.div_ceil(high));
+    let parts = (0..across * down).into_par_iter().map(|t| {
+        let at = (t % across * wide, t / across * high);
+        match &raw.floats {
+            Some(floats) => {
+                let tile = tile(floats, raw, at, (wide, high));
+                compress_to_vec_zlib(&planes(&tile, wide * raw.cpp, float_step(raw)), 6)
+            }
+            None => {
+                let tile = tile(&raw.data, raw, at, (wide, high));
+                ljpeg::encode(&tile, wide * raw.cpp, step(raw))
+            }
+        }
+    });
+    Stored {
+        parts: parts.collect(),
+        tile: Some(wide),
+        rows: high,
+    }
+}
+
+/// How many samples back in a row is the one that a sample is told from, by what most readers know:
+/// the nearest of its own colour in a mosaic, or in X-Trans, which has none so near, the best of what
+/// a JPEG's four components allow.
+fn step(raw: &Raw) -> usize {
+    match raw.cfa.map(|cfa| cfa.size().0) {
+        Some(6) => 3,
+        Some(cols @ 1..=4) => cols,
+        _ => raw.cpp,
+    }
+}
+
+/// The samples of the tile that starts at `at`. Past the image's edges goes what costs the least:
+/// samples like the ones they are told from.
+fn tile<T: Copy>(
+    all: &[T],
+    raw: &Raw,
+    (left, top): (usize, usize),
+    (wide, high): (usize, usize),
+) -> Vec<T> {
+    let row = raw.width * raw.cpp;
+    let wide = wide * raw.cpp;
+    let step = step(raw);
+    let mut out = Vec::with_capacity(wide * high);
+    for y in top..top + high {
+        let line = &all[y.min(raw.height - 1) * row..][..row][left * raw.cpp..];
+        let line = match y < raw.height {
+            true => &line[..line.len().min(wide)],
+            false => &line[..line.len().min(step)],
+        };
+        out.extend_from_slice(line);
+        let last = &line[line.len().saturating_sub(step)..];
+        out.extend(last.iter().cycle().take(wide - line.len()));
+    }
+    out
+}
+
+/// [`step`] for floats, whose predictors look one pixel back, or two.
+fn float_step(raw: &Raw) -> usize {
+    if step(raw) == 2 { 2 } else { raw.cpp }
+}
+
+/// Floats in rows of `width` as TIFF's predictor for them has it: the bytes of each row in planes,
+/// the highest first, and each less the one `step` before.
+fn planes(tile: &[f32], width: usize, step: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(tile.len() * 4);
+    for row in tile.chunks(width) {
+        let start = out.len();
+        for shift in [24, 16, 8, 0] {
+            out.extend(row.iter().map(|v| (v.to_bits() >> shift) as u8));
+        }
+        for i in (start + step..out.len()).rev() {
+            out[i] = out[i].wrapping_sub(out[i - step]);
+        }
+    }
+    out
+}
+
+/// The image's samples, cut up.
+struct Stored {
+    parts: Vec<Vec<u8>>,
+    /// How wide the tiles are; `None` for strips as they are.
+    tile: Option<usize>,
+    /// How many rows a part has.
+    rows: usize,
+}
+
+/// The directory of the samples, `stored`.
+fn sensor<'a>(raw: &Raw, stored: &'a Stored, version: &mut u8) -> Result<Directory<'a>> {
     let mut out = Directory::default();
     let whole = |(x, y, w, h): crate::Rect| [x, y, w, h].map(|v| v as usize);
     out.long(dng::NEW_SUBFILE_TYPE, &[0])?;
@@ -214,8 +332,16 @@ fn sensor<'a>(raw: &Raw, bytes: &'a [u8], version: &mut u8) -> Result<Directory<
     if raw.floats.is_some() {
         out.short(dng::SAMPLE_FORMAT, &vec![3; raw.cpp]);
     }
-    // shortcut: samples are not compressed; add a lossless JPEG encoder if size matters.
-    out.short(tag::COMPRESSION, &[1]);
+    let compression = match (stored.tile, &raw.floats) {
+        (None, _) => tag::UNCOMPRESSED,
+        (_, None) => tag::LOSSLESS_JPEG,
+        (_, Some(_)) => {
+            let predictor = tag::FLOAT_PREDICTORS[usize::from(float_step(raw) > raw.cpp)];
+            out.short(dng::PREDICTOR, &[predictor as u16]);
+            DEFLATE
+        }
+    };
+    out.short(tag::COMPRESSION, &[compression as u16]);
     out.short(tag::SAMPLES_PER_PIXEL, &[raw.cpp as u16]);
     out.short(dng::PLANAR_CONFIGURATION, &[1]);
     match raw.cfa {
@@ -228,11 +354,18 @@ fn sensor<'a>(raw: &Raw, bytes: &'a [u8], version: &mut u8) -> Result<Directory<
         }
         None => out.short(tag::PHOTOMETRIC, &[LOSSY_JPEG as u16]),
     }
-    let row = raw.width * raw.cpp * usize::from(bits / 8);
-    let rows = ((1 << 20) / row).clamp(1, raw.height);
-    out.long(ROWS_PER_STRIP, &[rows])?;
-    let strips = bytes.chunks(rows * row).collect();
-    out.data(tag::STRIP_OFFSETS, tag::STRIP_BYTE_COUNTS, strips)?;
+    let parts = stored.parts.iter().map(Vec::as_slice).collect();
+    match stored.tile {
+        Some(wide) => {
+            out.long(tag::TILE_WIDTH, &[wide])?;
+            out.long(TILE_LENGTH, &[stored.rows])?;
+            out.data(tag::TILE_OFFSETS, tag::TILE_BYTE_COUNTS, parts)?;
+        }
+        None => {
+            out.long(ROWS_PER_STRIP, &[stored.rows])?;
+            out.data(tag::STRIP_OFFSETS, tag::STRIP_BYTE_COUNTS, parts)?;
+        }
+    }
 
     let [left, top, width, height] = whole(raw.active_area);
     out.long(dng::ACTIVE_AREA, &[top, left, top + height, left + width])?;
@@ -484,6 +617,64 @@ mod tests {
         }
     }
 
+    /// Every kind of samples, of more than one tile, and with an edge a pixel into the last.
+    #[rstest]
+    #[case::bayer(Some((2, 2)), 1, 7)]
+    #[case::x_trans(Some((6, 6)), 1, 7)]
+    #[case::four_wide(Some((4, 1)), 1, 7)]
+    #[case::five_wide(Some((5, 1)), 1, 7)]
+    #[case::grey(None, 1, 7)]
+    #[case::linear(None, 3, 7)]
+    #[case::bayer_floats(Some((2, 2)), 1, 8)]
+    #[case::x_trans_floats(Some((6, 6)), 1, 8)]
+    #[case::linear_floats(None, 3, 8)]
+    #[googletest::test]
+    fn compressed_samples_come_back(
+        #[case] filter: Option<(usize, usize)>,
+        #[case] cpp: usize,
+        #[case] compression: u16,
+        #[values((481, 490), (6, 4), (960, 48))] (width, height): (usize, usize),
+    ) {
+        let mut raw = mosaic();
+        raw.cfa = filter.map(|(cols, rows)| {
+            let colours: Vec<u8> = (0..cols * rows)
+                .map(|i| ((i / cols + i % cols) % 3) as u8)
+                .collect();
+            Cfa::new(cols, rows, &colours).unwrap()
+        });
+        raw.cpp = cpp;
+        raw.source = match (filter, cpp) {
+            (Some(_), _) => raw.source,
+            (_, 1) => Source::Monochrome,
+            _ => Source::LinearRaw,
+        };
+        if filter.is_none() {
+            (raw.xyz_to_cam, raw.hue_sat_map, raw.profile) = (None, None, None);
+            (raw.look_table, raw.tone_curve) = (None, None);
+        }
+        raw.black = Black::default();
+        (raw.width, raw.height) = (width, height);
+        let whole = (0, 0, width as u32, height as u32);
+        (raw.active_area, raw.crop) = (whole, whole);
+        let noise = crate::codecs::jpeg::tests::pseudo_random(width * height * cpp, 300);
+        let ramp = noise.iter().zip(0u32..);
+        raw.data = ramp.map(|(&v, i)| 900 + v + (i % 977) as u16).collect();
+        if compression == 8 {
+            raw.floats = Some(raw.data.iter().map(|&v| f32::from(v) / 7.0).collect());
+        }
+        let plain = Dng::new().encode(&raw).unwrap();
+        let file = Dng::new().compressed(true).encode(&raw).unwrap();
+        if width > 6 {
+            expect_that!(file.len(), lt(plain.len()));
+        }
+        let tiff = crate::tiff::Tiff::new(&file).unwrap();
+        let ifd0 = tiff.ifd(tiff.first_ifd).unwrap();
+        let at = tiff.get(&ifd0, tag::SUB_IFDS).unwrap().unwrap()[0] as usize;
+        let sensor = tiff.ifd(at).unwrap();
+        let told = tiff.get(&sensor, tag::COMPRESSION).unwrap().unwrap()[0];
+        expect_that!(told, eq(f64::from(compression)));
+    }
+
     #[test]
     fn floats_reopen_bit_for_bit() {
         let mut raw = mosaic();
@@ -662,5 +853,31 @@ mod tests {
         expect_true!(is_same(&old, &new));
         new.floats = Some(vec![-0.0; 24]);
         expect_false!(is_same(&old, &new));
+    }
+
+    /// Losslessness does not show either, but size does.
+    #[googletest::test]
+    fn a_sample_is_told_from_the_nearest_of_its_colour() {
+        let mut raw = mosaic();
+        let mut of = |cfa| {
+            raw.cfa = cfa;
+            step(&raw)
+        };
+        expect_that!(of(Some(Cfa::bayer([0, 1, 1, 2]))), eq(2));
+        expect_that!(of(Cfa::new(6, 6, &[1; 36])), eq(3));
+        expect_that!(of(None), eq(1));
+    }
+
+    #[googletest::test]
+    fn tiles_are_no_more_than_the_photo_needs() {
+        let mut raw = mosaic();
+        expect_that!(tiles(&raw).parts.len(), eq(1));
+        // Below the photo go the first of its last row, over and over.
+        raw.cfa = Some(Cfa::bayer([0, 1, 1, 2]));
+        let (wide, high) = (48, 48);
+        let last = (raw.height - 1) * raw.width;
+        raw.data[last..][..4].copy_from_slice(&[7, 8, 9, 10]);
+        let made = tile(&raw.data, &raw, (0, 0), (wide, high));
+        expect_that!(made[raw.height * wide..][..4], eq(&[7, 8, 7, 8]));
     }
 }

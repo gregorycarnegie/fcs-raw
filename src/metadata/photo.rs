@@ -6,8 +6,8 @@ use super::maker::{self, CameraNotes};
 use super::tags::{self, Directory, Role, Tag, Value};
 use super::xmp::{Xmp, ns};
 use super::{Fields, ratio, words};
-use crate::camera::canon::cr3;
-use crate::camera::{fuji, phaseone, sigma};
+use crate::camera::canon::{cr3, crw};
+use crate::camera::{fuji, headerless, phaseone, sigma};
 use crate::codecs::bzip2;
 use crate::inspect::{self, Format};
 use crate::jpeg_file;
@@ -246,6 +246,10 @@ pub fn read(bytes: &[u8]) -> Result<Metadata> {
         return read(&crate::unzipped(bytes, MAX_PIXELS)?);
     }
     let format = Format::of(bytes);
+    if format == Format::Headerless {
+        // Its samples alone tell such a photo from any other file.
+        headerless::decode_within(bytes, MAX_PIXELS)?;
+    }
     let directories = tags::directories(bytes, format);
     let fields = Fields(&directories);
     let mut out = Metadata {
@@ -255,6 +259,7 @@ pub fn read(bytes: &[u8]) -> Result<Metadata> {
         ..fields.metadata()
     };
     match format {
+        Format::Crw => out.focal_length = crw::focal_length(bytes),
         Format::Iiq => out.phase_one(bytes),
         Format::X3f => out.x3f(bytes),
         _ => {}

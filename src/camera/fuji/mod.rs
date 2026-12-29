@@ -964,7 +964,7 @@ pub(crate) mod tests {
     #[gtest]
     fn a_bare_section_is_sized_by_its_table() {
         let samples: Vec<u16> = (0..8 * 6).map(|i| 500 + i * 3).collect();
-        let raw = samples.as_slice().iter().flat_map(|v| v.to_le_bytes());
+        let raw = samples.iter().flat_map(|v| v.to_le_bytes());
         let raw: Vec<u8> = raw.collect();
         let of = |[h, w]: [u16; 2], layout: u8, most| {
             let size = [h, w].map(u16::to_be_bytes);

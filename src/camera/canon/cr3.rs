@@ -7,6 +7,7 @@
 
 use crate::camera::canon::cr3_lines::{Lines, qp_values};
 use crate::camera::canon::cr3_wavelet::{Level, RUN, Rows, Spare};
+use crate::camera::canon::timed_records::record;
 use crate::camera::{self, Image, balance};
 use crate::develop::fit;
 use crate::tiff::Tiff;
@@ -115,11 +116,12 @@ pub(crate) fn jpegs(file: &[u8]) -> Vec<&[u8]> {
         .collect()
 }
 
-/// Where each track's sample is: its offset and length.
-pub(crate) fn sample_places(file: &[u8]) -> Vec<(usize, usize)> {
+/// Where each track's sample is: its offset and length, and whether it is a picture.
+pub(crate) fn sample_places(file: &[u8]) -> Vec<(usize, usize, bool)> {
     let start = file.as_ptr() as usize;
-    let place = |s: &[u8]| (s.as_ptr() as usize - start, s.len());
-    tracks(file).iter().map(|(_, s)| place(s)).collect()
+    let tracks = tracks(file).into_iter();
+    let places = tracks.map(|(craw, s)| (s.as_ptr() as usize - start, s.len(), craw.is_some()));
+    places.collect()
 }
 
 /// CMP1, the image header.
@@ -867,21 +869,35 @@ pub(crate) fn metadata<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<Tiff<'a>> 
     Tiff::new(child(&meta[16..], kind)?)
 }
 
-/// The camera's neutral from the timed metadata's sample: records of a length, a kind and six
-/// bytes more, of which kind 8 holds more records, of a length, a tag and two bytes more, of
-/// which the maker note's is a TIFF.
-fn timed_balance(sample: &[u8]) -> Option<[f32; 3]> {
-    fn records(mut rest: &[u8], head: usize) -> impl Iterator<Item = (u16, &[u8])> {
+/// The maker notes in the timed metadata's sample: records of a length, a kind and six bytes more,
+/// of which kinds 7 to 9 hold more records, of a length, a tag and two bytes more, of which the
+/// maker note's is a TIFF.
+fn timed(sample: &[u8]) -> impl Iterator<Item = (u16, Tiff<'_>)> {
+    fn records(bytes: &[u8], head: usize) -> impl Iterator<Item = (u16, &[u8])> {
+        let mut at = 0;
         std::iter::from_fn(move || {
-            let len = u32::from_le_bytes(*rest.first_chunk()?) as usize;
-            let record = rest.get(..len).filter(|r| r.len() >= head)?;
-            rest = &rest[len..];
-            Some((u16::from_le_bytes([record[4], record[5]]), &record[head..]))
+            let found = record(bytes, at, head)?;
+            at = found.end;
+            Some((found.kind, &bytes[found.start..found.end]))
         })
     }
-    let (_, notes) = records(sample, 12).find(|&(kind, _)| kind == 8)?;
-    let (_, note) = records(notes, 8).find(|&(tag, _)| tag == crate::tiff::tags::MAKER_NOTE)?;
-    let note = Tiff::new(note)?;
+    let held = records(sample, 12).filter(|(kind, _)| (7..=9).contains(kind));
+    held.flat_map(|(kind, notes)| {
+        let notes = records(notes, 8).filter(|&(tag, _)| tag == crate::tiff::tags::MAKER_NOTE);
+        notes.filter_map(move |(_, note)| Some((kind, Tiff::new(note)?)))
+    })
+}
+
+/// The maker notes that are beside the image and not in `CMT3`.
+pub(crate) fn timed_notes(file: &[u8]) -> Vec<Tiff<'_>> {
+    let tracks = tracks(file).into_iter();
+    let notes = tracks.flat_map(|(_, sample)| timed(sample));
+    notes.map(|(_, note)| note).collect()
+}
+
+/// The camera's neutral from the timed metadata's sample.
+fn timed_balance(sample: &[u8]) -> Option<[f32; 3]> {
+    let (_, note) = timed(sample).find(|&(kind, _)| kind == 8)?;
     balance::canon(&note, &note.ifd(note.first_ifd).ok()?)
 }
 
@@ -1941,6 +1957,57 @@ pub(crate) mod tests {
         );
     }
 
+    /// Each model counts its photos at its own place in the state, which is in the second of the
+    /// notes beside the image here.
+    #[cfg(feature = "metadata")]
+    #[rstest]
+    #[case("EOS R3", 4009)]
+    #[case("EOS R5", 2801)]
+    #[case("EOS R6", 2801)]
+    #[case("EOS R6m2", 3369)]
+    #[case("EOS R8", 3369)]
+    #[case("EOS R50", 3369)]
+    #[case("EOS R7", 3219)]
+    #[case("EOS R10", 3219)]
+    #[case("EOS R100", 2767)]
+    #[case("EOS RP", 2400)]
+    #[case("PowerShot G5 X Mark II", 2709)]
+    fn the_timed_state_has_the_count(#[case] model: &str, #[case] at: usize) {
+        // A TIFF of one entry of bytes after it.
+        let tiff = |tag: u16, kind: u16, bytes: &[u8]| {
+            let mut out = b"II*\0\x08\0\0\0\x01\0".to_vec();
+            out.extend([tag, kind].map(u16::to_le_bytes).as_flattened());
+            let numbers = [bytes.len() as u32, 26, 0];
+            out.extend(numbers.map(u32::to_le_bytes).as_flattened());
+            out.extend(bytes);
+            out
+        };
+        let record = |kind: u16, head: usize, body: &[u8]| {
+            let mut out = ((head + body.len()) as u32).to_le_bytes().to_vec();
+            out.extend(kind.to_le_bytes());
+            out.resize(head, 0);
+            out.extend(body);
+            out
+        };
+        let mut state = vec![0; 5000];
+        state[at..at + 4].copy_from_slice(&12_345u32.to_le_bytes());
+        let notes = [
+            record(0x927c, 8, &tiff(0x4001, 1, &[0; 8])),
+            record(0x927c, 8, &tiff(0x000D, 7, &state)),
+        ];
+        let model = tiff(0x0110, 2, format!("Canon {model}\0").as_bytes());
+        let kept = [
+            &CANON_UUID[..],
+            &boxed(b"CMT1", &model),
+            &boxed(b"CMT3", &tiff(0x0095, 2, b"Lens\0")),
+        ]
+        .concat();
+        let sample = record(8, 12, &notes.concat());
+        let file = in_boxes(&[0; 36], &sample, &boxed(b"uuid", &kept));
+        let count = crate::metadata::read(&file).unwrap().camera.shutter_count;
+        assert_that!(count, some(eq(12_345)));
+    }
+
     #[gtest]
     fn the_metadata_boxes_say_how_it_was_taken() {
         // Each a TIFF of one entry: the maker, and the ISO.
@@ -2039,8 +2106,9 @@ pub(crate) mod tests {
         for (name, file) in fuzz_seeds() {
             let places = sample_places(&file);
             expect_that!(places, not(is_empty()), "{name}");
-            for ((at, len), (_, sample)) in places.into_iter().zip(tracks(&file)) {
+            for ((at, len, picture), (_, sample)) in places.into_iter().zip(tracks(&file)) {
                 expect_that!(&file[at..at + len], eq(sample), "{name}");
+                expect_that!(picture, eq(true), "{name}");
             }
         }
     }

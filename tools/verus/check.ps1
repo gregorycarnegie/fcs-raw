@@ -36,6 +36,7 @@ $files = [ordered]@{
     cr3_lines = 'src/camera/canon/cr3_lines.rs'
     cr3_wavelet = 'src/camera/canon/cr3_wavelet.rs'
     crw_lines = 'src/camera/canon/crw_lines.rs'
+    timed_records = 'src/camera/canon/timed_records.rs'
     raf_lines = 'src/camera/fuji/raf_lines.rs'
     kodak_lines = 'src/camera/kodak/lines.rs'
     nikon_lines = 'src/camera/nikon/lines.rs'
@@ -148,6 +149,9 @@ try {
         @('bwt', 'sum += count[b];', 'sum += count[b] / 2;', 'counting sort whose byte values overlap'),
         @('bwt', '        p = next[p] as usize;', '        p = next[origin] as usize;', 'walk that restarts at every step'),
         @('bwt', 'if origin >= last.len() ||', 'if origin > last.len() ||', 'transform that starts on a row past the column'),
+        @('timed_records', 'if len < head as u64 ||', 'if', 'timed record that ends before its data start'),
+        @('timed_records', '|| len > (bytes.len() - at) as u64 {', '{', 'timed record that runs past the file'),
+        @('timed_records', 'end: at + len as usize', 'end: at + head', 'timed record without its data'),
         @('cr3_lines', 'if self.at < self.data.len() + SLACK {', 'if true {', 'bit reader whose position grows without bound'),
         @('cr3_lines', '        } else if next < 15 {', '        } else if true {', 'high-pass Rice parameter left unclamped'),
         @('cr3_lines', '        cur[from + i] = v;', '        cur[from + i + 1] = v;', 'run fill that writes one past the run'),

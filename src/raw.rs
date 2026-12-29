@@ -94,6 +94,8 @@ pub struct Raw {
 
 /// Where a picture's colours come from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "edit", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "edit", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ColorSource {
     /// Nowhere: the samples are taken as linear sRGB, or have no colour.
@@ -107,6 +109,9 @@ pub enum ColorSource {
     Preview,
     /// The typical camera of the maker, or of all of them.
     Maker,
+    /// A profile this crate has for the camera's model, made of its measured spectral
+    /// sensitivities.
+    Measured,
 }
 
 /// What a decoder did to the samples because the file asked for it.

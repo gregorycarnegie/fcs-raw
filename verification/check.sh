@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Translate src/geometry.rs to Lean (Charon, Aeneas), check GeometryProofs.lean
-# against it, then check a deliberately broken copy is rejected. The pinned tools come
-# from setup.sh.
+# against it, then check a deliberately broken copy is rejected. FrameProofs.lean has formulas of
+# its own, and is checked the same way. The pinned tools come from setup.sh.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +27,9 @@ build="$cache/fcs-raw"
 translate "$here" "$build"
 LEAN_PATH="$build" lake -d "$backend" env lean -DwarningAsError=true "$here/GeometryProofs.lean"
 echo 'Lean proved fcs-raw geometry'
+frame() { lake -d "$backend" env lean -DwarningAsError=true "$1"; }
+frame "$here/FrameProofs.lean"
+echo 'Lean proved the way back through a frame'
 
 # Change the source with the sed script $2: the proof of $3 must fail for that copy, called $1.
 reject() {
@@ -55,3 +58,16 @@ reject() {
 # One that lets the crop run one pixel past the area, and one that turns right by the wrong side.
 reject crop 's/w <= width - x/w <= width - x + 1/' default_crop_spec
 reject turn 's/6 => (y, height - 1 - x)/6 => (y, width - 1 - x)/' upright_source_spec
+
+# A way back that leans as the way there does.
+broken="$cache/FrameProofs.lean"
+sed 's/^  1 - (f.leanX/  1 + (f.leanX/' "$here/FrameProofs.lean" > "$broken"
+if cmp -s "$here/FrameProofs.lean" "$broken"; then
+    echo 'Mutation did not change the formulas' >&2
+    exit 1
+fi
+if frame "$broken" > "$cache/frame.log" 2>&1 || ! grep -q 'error: ' "$cache/frame.log"; then
+    cat "$cache/frame.log" >&2
+    exit 1
+fi
+echo 'Lean rejected the deliberately broken frame'

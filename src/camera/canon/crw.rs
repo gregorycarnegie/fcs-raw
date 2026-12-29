@@ -19,6 +19,8 @@ const MAKE_AND_MODEL: u16 = 0x080a;
 const CAPTURED: u16 = 0x180e;
 const SHOT_INFO: u16 = 0x102a;
 const EXPOSURE: u16 = 0x1818;
+const FOCAL_LENGTH: u16 = 0x1029;
+const SETTINGS: u16 = 0x102d;
 /// Where the coded samples start, after the low bits if the file keeps them.
 const CODED_START: usize = 540;
 const LOW_BITS_START: usize = 26;
@@ -109,6 +111,18 @@ pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
         shot.aperture = shot.aperture.or(stops(8).map(|v| (v / 2.0).exp2()));
     }
     Some(shot)
+}
+
+/// The focal length in millimetres. The settings say how many units make one; the Pro70 has
+/// no settings, and its unit is unknown.
+#[cfg(feature = "metadata")]
+pub(crate) fn focal_length(bytes: &[u8]) -> Option<f64> {
+    let records = heap(bytes)?;
+    let word = |tag, k: usize| {
+        let (_, data) = records.iter().find(|(t, _)| *t == tag)?;
+        le16(data, 2 * k).filter(|v| *v > 0).map(|v| v as f64)
+    };
+    Some(word(FOCAL_LENGTH, 1)? / word(SETTINGS, 25)?)
 }
 
 /// The EXIF orientation that is the angle the records give.
@@ -450,6 +464,24 @@ pub(crate) mod tests {
         heap.extend(dir);
         heap.extend(at.to_le_bytes());
         heap
+    }
+
+    #[cfg(feature = "metadata")]
+    #[gtest]
+    fn a_focal_length_is_in_the_settings_units() {
+        let words = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        let settings = |unit| {
+            let mut all = [0; 27];
+            all[25] = unit;
+            (SETTINGS, words(&all))
+        };
+        let length = |v| (FOCAL_LENGTH, words(&[2, v, 286, 215]));
+        let of = |records: &[_]| crate::metadata::read(&crw(records)).unwrap().focal_length;
+        expect_that!(of(&[length(240), settings(32)]), some(eq(7.5)));
+        expect_that!(of(&[length(70), settings(1)]), some(eq(70.0)));
+        expect_that!(of(&[length(0), settings(1)]), none());
+        expect_that!(of(&[length(70), settings(0)]), none());
+        expect_that!(of(&[length(473)]), none());
     }
 
     /// A CRW of coded samples, `w` a multiple of 8, with low bits before them or none.

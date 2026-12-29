@@ -38,12 +38,20 @@ impl Block {
 
     /// The part of it at `xs` and `ys`, all of which it holds.
     pub fn part(&self, xs: Range<usize>, ys: Range<usize>) -> Self {
-        let mut part = Self::new(xs, ys);
-        for (row, out) in part.data.chunks_exact_mut(part.w.max(1)).enumerate() {
-            let from = (part.y - self.y + row) * self.w + part.x - self.x;
-            out.copy_from_slice(&self.data[from..from + out.len()]);
-        }
+        let mut part = Self::default();
+        self.copy(xs, ys, &mut part);
         part
+    }
+
+    /// [`Block::part`] in the room `part` has.
+    pub fn copy(&self, xs: Range<usize>, ys: Range<usize>, part: &mut Self) {
+        (part.x, part.y, part.w, part.h) = (xs.start, ys.start, xs.len(), ys.len());
+        part.data.clear();
+        for y in ys {
+            let from = (y - self.y) * self.w + xs.start - self.x;
+            part.data
+                .extend_from_slice(&self.data[from..from + xs.len()]);
+        }
     }
 
     pub fn bytes(&self) -> usize {

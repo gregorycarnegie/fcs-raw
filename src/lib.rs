@@ -94,7 +94,8 @@ pub fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     let raw = decode_image(bytes, format, max_pixels)?;
     Ok(Raw {
         shot: Shot::of(bytes),
-        lens: metadata::lens(bytes, format),
+        // The camera has corrected its own pictures.
+        lens: metadata::lens(bytes, format).filter(|_| raw.source.is_sensor()),
         ..raw
     })
 }

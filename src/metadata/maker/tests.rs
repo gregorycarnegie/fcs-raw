@@ -106,6 +106,19 @@ fn canon_focus_and_styles() {
     expect_that!((odd.name, odd.number), eq(&(None, Some(0x77))));
 }
 
+#[gtest]
+fn the_first_canons_count_where_others_number_the_file() {
+    let count =
+        |model, numbers: [u32; 3]| canon(model, &[Entry(0x93, 3, numbers.to_vec())]).shutter_count;
+    for model in ["Canon EOS-1D", "Canon EOS-1Ds Mark II"] {
+        expect_that!(count(model, [28, 1, 4464]), some(eq(70_000)), "{model}");
+    }
+    expect_that!(count("Canon EOS 5D", [28, 1, 4464]), none());
+    for none_of in [[28, 0, 0], [28, 0, 0xFFFF], [28, 0xFFFF, 0xFFFF]] {
+        expect_that!(count("Canon EOS-1D", none_of), none());
+    }
+}
+
 /// The older list has one size for all its areas, and PowerShots count down.
 #[gtest]
 fn canon_areas_of_both_kinds() {
@@ -449,6 +462,38 @@ fn sony_lenses_and_counts_are_read_where_they_are_hidden() {
     expect_that!(ends(0x35).shutter_count, none());
 }
 
+/// DSLRs count at one place, those after them in a part of what they were set to.
+#[gtest]
+fn older_sonys_count_in_their_settings() {
+    let count = |model, settings: &[u8]| sony(model, &[bytes(0x20, settings)]).shutter_count;
+    let at = |len: usize, places: &[(usize, u32)]| {
+        let mut settings = vec![0; len];
+        for (at, n) in places {
+            settings[*at..at + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        settings
+    };
+    let dslr = at(19154, &[(2118, 70_001)]);
+    expect_that!(count("DSLR-A230", &dslr), some(eq(70_001)));
+    expect_that!(count("DSLR-A200", &dslr), none());
+    expect_that!(count("DSLR-A850", &at(19148, &[(2118, 7)])), some(eq(7)));
+    expect_that!(count("DSLR-A850", &at(19148, &[])), none());
+    let a900 = at(19148, &[(2118, 0x7300_8049)]);
+    expect_that!(count("DSLR-A900", &a900), some(eq(32_841)));
+
+    // Two parts: 1 at 12, and 0x0201 at 1000.
+    let parts = [(0, 2), (4, 12 << 16 | 1), (8, 1000 << 16 | 0x0201)];
+    let own = [&parts[..], &[(1293, 80_002), (1330, 90_003)]].concat();
+    let own = at(20480, &own);
+    expect_that!(count("NEX-3", &own), some(eq(80_002)));
+    expect_that!(count("DSLR-A500", &own), some(eq(90_003)));
+    expect_that!(count("NEX-3", &at(20480, &parts[..2])), none());
+    expect_that!(count("NEX-3", &at(20479, &parts)), none());
+    // Its part may be said to be past the end.
+    let past = [(0, 1), (4, 0xFFFF << 16 | 0x0201)];
+    expect_that!(count("NEX-3", &at(20480, &past)), none());
+}
+
 fn fuji(note: &[Entry]) -> CameraNotes {
     let size = vec![Entry(0xA002, 4, vec![6000]), Entry(0xA003, 4, vec![4000])];
     let head = (&b"FUJIFILM\x0C\0\0\0"[..], From::Note);
@@ -762,6 +807,30 @@ fn a_lens_number_is_shown_as_its_maker_writes_it() {
     expect_that!(shown(LensSystem::Pentax, &[8, 30]), eq("8 30"));
 }
 
+/// By what cameras wrote, or else by the published list.
+#[gtest]
+fn a_lens_number_has_its_names() {
+    let names = |system, numbers: &[u32]| {
+        let numbers = numbers.to_vec();
+        LensId { system, numbers }.names()
+    };
+    expect_that!(names(LensSystem::Canon, &[29]), eq(["EF50mm f/1.8 II"]));
+    expect_that!(
+        names(LensSystem::FourThirds, &[2, 38, 16]),
+        eq(["Lumix G 25mm F1.7 Asph."])
+    );
+    expect_that!(names(LensSystem::Pentax, &[2, 38, 16]), is_empty());
+    let mut known: Vec<_> = lenses::NAMES
+        .iter()
+        .chain(&lenses::LISTED)
+        .map(|n| (format!("{:?}", n.0), n.1))
+        .collect();
+    known.sort();
+    let all = known.len();
+    known.dedup();
+    expect_that!(known.len(), eq(all));
+}
+
 /// Sony's tables start with how many values follow; Fujifilm's with a scale, then the places.
 #[gtest]
 fn stored_corrections_are_read() {
@@ -829,6 +898,167 @@ fn stored_corrections_are_read() {
     for places in [&[1.0, 0.5, 0.5, 1.0, 1.0][..], &[1.0, 0.5, 9.0]] {
         expect_that!(of(0, vec![floats(0xF00B, places)]).is_empty(), eq(true));
     }
+}
+
+/// A table's values at its middle, halfway and at its corner.
+fn thirds(table: &[(f64, f64)]) -> [f64; 3] {
+    [0, 32, 64].map(|i| table[i].1)
+}
+
+/// The lens data of real files, which the fuzzer starts from too.
+const OLYMPUS_LENS: ([f32; 4], [f32; 6]) = (
+    [-0.0828, 0.0093, -0.001, 1.0225],
+    [6e-4, -5e-4, 2e-4, -2e-4, 1e-3, -6e-4],
+);
+const PANASONIC_LENS: [i32; 4] = [6406, 4817, -4749, 0];
+const NIKON_LENS: [i32; 4] = [16945, -9825, 41438, 64914];
+
+pub(in crate::metadata) fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
+    let (bent, sides) = OLYMPUS_LENS;
+    let nikon = nikon_lens(b"0100", NIKON_LENS, &NIKON_WHOLE);
+    vec![
+        ("lens.orf", olympus_lens(&bent, &sides)),
+        ("lens.rw2", panasonic_lens(1, [3648, 5472], PANASONIC_LENS)),
+        ("lens.nef", nikon),
+    ]
+}
+
+fn olympus_lens(bent: &[f32], sides: &[f32]) -> Vec<u8> {
+    let floats = |tag, v: &[f32]| Entry(tag, 11, v.iter().map(|v| v.to_bits()).collect());
+    let head = b"OM SYSTEM\0\0\0II\x04\0";
+    let main = vec![text(MAKE, "OLYMPUS"), text(MODEL, "E-P7")];
+    camera_with(main, vec![], |_| {
+        let first = |at| directory(head.len(), &[Entry(0x2040, 4, vec![at])]);
+        let at = head.len() + first(0).len();
+        let own = [floats(0x150A, bent), floats(0x150C, sides)];
+        [head, &first(at as u32)[..], &directory(at, &own)].concat()
+    })
+}
+
+fn panasonic_lens(on: i32, [high, wide]: [u32; 2], [a, b, c, scale]: [i32; 4]) -> Vec<u8> {
+    let v = [0, 0, 0, 0, b, scale, 0, on, a, 0, 0, c, 3288, 0, 0, 0];
+    let data = v.iter().flat_map(|&v: &i32| (v as i16).to_le_bytes());
+    let main = vec![
+        text(MAKE, "Panasonic"),
+        short(4, 8),
+        short(5, 16),
+        short(6, 8 + high),
+        short(7, 16 + wide),
+        Entry(0x0119, 7, data.map(u32::from).collect()),
+    ];
+    camera_with(main, vec![], |_| Vec::new())
+}
+
+/// A crop's kind, the sensor's size and the part of it used, and where that starts.
+const NIKON_WHOLE: [u32; 7] = [11, 8288, 5520, 8288, 5520, 0, 0];
+
+fn nikon_lens(version: &[u8], numbers: [i32; 4], crop: &[u32]) -> Vec<u8> {
+    let mut block = [version, &[0; 12], &[4, 0, 0, 0]].concat();
+    block.resize(84, 0);
+    for (at, v) in [20, 28, 36, 64].into_iter().zip(numbers) {
+        block[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        block[at + 4..at + 8].copy_from_slice(&0x10_0000i32.to_le_bytes());
+    }
+    let block = Entry(5, 7, block.into_iter().map(u32::from).collect());
+    let head = b"Nikon\0\x01\x01\0\0II*\0\x08\0\0\0";
+    let info = [&head[..], &directory(8, &[block])].concat();
+    let main = vec![text(MAKE, "NIKON CORPORATION"), text(MODEL, "NIKON Z 7")];
+    let crop = Entry(0x1B, 3, crop.to_vec());
+    let mut file = camera_with(main, vec![], |at| {
+        directory(at, std::slice::from_ref(&crop))
+    });
+    let next = file.len() as u32;
+    let entries = usize::from(u16::from_le_bytes([file[8], file[9]]));
+    file.splice(10 + entries * 12..14 + entries * 12, next.to_le_bytes());
+    let info = Entry(0xC7D5, 7, info.into_iter().map(u32::from).collect());
+    file.extend(directory(file.len(), &[info]));
+    file
+}
+
+/// What comes of the numbers was measured in those files' JPEGs.
+#[gtest]
+fn olympus_corrections_are_read() {
+    let of = |bent: &[f32], sides: &[f32]| {
+        let file = olympus_lens(bent, sides);
+        read(&file).unwrap().camera.correction
+    };
+    let nothing = [0.0; 6];
+    let got = of(&OLYMPUS_LENS.0, &OLYMPUS_LENS.1);
+    expect_that!(
+        thirds(&got.distortion),
+        elements_are![near(1.0225, 1e-5), near(1.00191, 1e-5), near(0.94632, 1e-5)]
+    );
+    expect_that!(
+        thirds(&got.red),
+        elements_are![near(1.0006, 1e-5), near(1.00049, 1e-5), near(1.0003, 1e-5)]
+    );
+    expect_that!(
+        thirds(&got.blue),
+        elements_are![near(0.9998, 1e-5), near(1.00001, 1e-5), near(1.0002, 1e-5)]
+    );
+    expect_that!(of(&[0.0, 0.0, 0.0, 1.0], &nothing).is_empty(), eq(true));
+    expect_that!(of(&[0.1, 0.0, 0.0], &[0.1; 4]).is_empty(), eq(true));
+}
+
+/// Panasonic's radius is of its whole sensor, and its numbers go the other way about.
+#[gtest]
+fn panasonic_corrections_are_read() {
+    let of = |on: i32, size: [u32; 2], numbers: [i32; 4]| {
+        let file = panasonic_lens(on, size, numbers);
+        read(&file).unwrap().camera.correction.distortion
+    };
+    let whole = [3648, 5472];
+    let real = PANASONIC_LENS;
+    // The file's JPEG had moved its detail by 0.953 at half way.
+    let got = thirds(&of(1, whole, real));
+    expect_that!(
+        got,
+        elements_are![near(1.0, 1e-5), near(0.95221, 1e-5), near(0.85783, 1e-5)]
+    );
+    // A square of it reaches less far out.
+    let square = thirds(&of(1, [3648, 3648], real));
+    expect_that!(square[2], gt(got[2] + 0.02));
+    expect_that!(of(1, whole, [0, 0, 0, 328])[64].1, near(1.01001, 1e-5));
+    for (on, size, numbers) in [
+        (0, whole, real),
+        (1, [0, 5472], real),
+        (1, [3648, 0], real),
+        (1, whole, [0; 4]),
+    ] {
+        expect_that!(of(on, size, numbers), is_empty());
+    }
+    // A radius of nothing.
+    let mut file = panasonic_lens(1, whole, real);
+    let radius = 3288u16.to_le_bytes();
+    let at = file.windows(2).position(|w| w == radius).unwrap();
+    file[at..at + 2].fill(0);
+    let none = read(&file).unwrap().camera.correction.distortion;
+    expect_that!(none, is_empty());
+}
+
+/// Nikon's are in a small TIFF of their own, and are of the whole sensor.
+#[gtest]
+fn nikon_corrections_are_read() {
+    let of = |version: &[u8], numbers: [i32; 4], crop: &[u32]| {
+        let file = nikon_lens(version, numbers, crop);
+        read(&file).unwrap().camera.correction.distortion
+    };
+    let (real, whole) = (NIKON_LENS, &NIKON_WHOLE);
+    let got = of(b"0100", real, whole);
+    expect_that!(
+        thirds(&got),
+        elements_are![
+            near(0.93809, 1e-5),
+            near(0.94811, 1e-5),
+            near(0.98154, 1e-5)
+        ]
+    );
+    expect_that!(of(b"0100", real, &whole[..5]), eq(&got));
+    for crop in [&whole[..4], &[], &[11, 8288, 5520, 5408, 3600, 0, 0]] {
+        expect_that!(of(b"0100", real, crop), is_empty());
+    }
+    expect_that!(of(b"0200", real, whole), is_empty());
+    expect_that!(of(b"0100", [0; 4], whole), is_empty());
 }
 
 /// A profile takes the tables' values between their places, and keeps the ends' past them.

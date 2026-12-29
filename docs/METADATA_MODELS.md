@@ -81,18 +81,18 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | Canon EOS M6 | 1.00 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS M6 Mark II | 1.0.1 | 8 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS R | 1.8.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R10 | 1.0.1, 1.3.0 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R100 | 1.0.0 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R3 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R5 | 1.3.1 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R50 | 1.0.0 | 2 |  | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R10 | 1.0.1, 1.3.0 | 2 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R100 | 1.0.0 | 2 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R3 | 1.0.1 | 1 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R5 | 1.3.1 | 2 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R50 | 1.0.0 | 2 | yes | yes | yes | yes |  | yes | yes |  |
 | Canon EOS R50 V | 1.1.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS R5m2 | 1.0.0 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R6 | 1.3.1 | 1 |  | yes | yes |  |  | yes | yes |  |
+| Canon EOS R6 | 1.3.1 | 1 | yes | yes | yes |  |  | yes | yes |  |
 | Canon EOS R6 Mark III | 1.0.2 | 2 |  | yes | yes |  |  | yes | yes |  |
-| Canon EOS R6m2 | 1.1.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R7 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS R8 | 1.0.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R6m2 | 1.1.1 | 1 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R7 | 1.0.1 | 1 | yes | yes | yes | yes |  | yes | yes |  |
+| Canon EOS R8 | 1.0.0 | 1 | yes | yes | yes | yes |  | yes | yes |  |
 | Canon EOS REBEL SL1 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS REBEL T1i | 1.1.1 | 1 |  | yes | yes | yes |  | yes |  |  |
 | Canon EOS REBEL T2i | 1.0.9 | 1 |  | yes | yes | yes |  | yes | yes |  |
@@ -101,7 +101,7 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | Canon EOS REBEL T4i | 1.0.4 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS REBEL T5 | 1.0.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS REBEL T5i | 1.1.3 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS RP | 1.6.0 | 1 |  | yes | yes |  |  | yes | yes |  |
+| Canon EOS RP | 1.6.0 | 1 | yes | yes | yes |  |  | yes | yes |  |
 | Canon EOS Rebel SL2 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS Rebel SL3 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS Rebel T100 | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
@@ -110,16 +110,16 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | Canon EOS Rebel T6s | 1.0.0 | 1 |  | yes | yes |  |  | yes | yes |  |
 | Canon EOS Rebel T7 | 1.0.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS Rebel T7i | 1.0.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS-1D | 1.4.0 | 1 |  | yes | yes |  |  | yes |  |  |
-| Canon EOS-1D Mark II | 1.2.2 | 1 |  |  | yes | yes |  | yes |  |  |
-| Canon EOS-1D Mark II N | 1.1.2 | 1 |  |  | yes |  |  | yes |  |  |
+| Canon EOS-1D | 1.4.0 | 1 | yes | yes | yes |  |  | yes |  |  |
+| Canon EOS-1D Mark II | 1.2.2 | 1 | yes |  | yes | yes |  | yes |  |  |
+| Canon EOS-1D Mark II N | 1.1.2 | 1 | yes |  | yes |  |  | yes |  |  |
 | Canon EOS-1D Mark III | 1.3.0 | 1 |  | yes | yes | yes |  | yes |  |  |
 | Canon EOS-1D Mark IV | 1.1.0 | 3 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS-1D X | 1.0.2 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | Canon EOS-1D X Mark II | 1.1.2 | 3 |  | yes | yes |  |  | yes | yes |  |
 | Canon EOS-1D X Mark III | 1.1.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| Canon EOS-1DS | 1.0.2 | 1 |  | yes | yes |  |  | yes |  |  |
-| Canon EOS-1Ds Mark II | 1.0.2 | 1 |  |  | yes | yes |  | yes |  |  |
+| Canon EOS-1DS | 1.0.2 | 1 | yes | yes | yes |  |  | yes |  |  |
+| Canon EOS-1Ds Mark II | 1.0.2 | 1 | yes |  | yes | yes |  | yes |  |  |
 | Canon EOS-1Ds Mark III | 2.1.2 | 1 |  | yes | yes | yes |  | yes |  |  |
 | Canon PowerShot G1 X | 1.01 | 1 |  |  | yes | yes |  |  |  |  |
 | Canon PowerShot G1 X Mark II | 1.01 | 1 |  |  | yes | yes |  |  |  |  |
@@ -131,7 +131,7 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | Canon PowerShot G16 | 1.01 | 1 |  |  | yes | yes |  |  |  |  |
 | Canon PowerShot G3 X | 1.00 | 1 |  |  | yes | yes |  |  |  |  |
 | Canon PowerShot G5 X | 1.01 | 1 |  |  | yes |  |  |  |  |  |
-| Canon PowerShot G5 X Mark II | 1.0.1 | 8 |  |  | yes |  |  | yes | yes |  |
+| Canon PowerShot G5 X Mark II | 1.0.1 | 8 | yes |  | yes |  |  | yes | yes |  |
 | Canon PowerShot G7 X | 1.00 | 1 |  |  | yes |  |  |  |  |  |
 | Canon PowerShot G7 X Mark II | 1.01 | 1 |  |  | yes | yes |  | yes | yes |  |
 | Canon PowerShot G7 X Mark III | 1.3.2 | 1 |  |  | yes |  |  | yes | yes |  |
@@ -351,7 +351,7 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | NIKON D7200 |  | 4 | yes | yes | yes |  | yes | yes | yes |  |
 | NIKON D750 |  | 4 | yes | yes | yes |  | yes | yes | yes |  |
 | NIKON D7500 |  | 4 | yes | yes | yes |  | yes | yes | yes |  |
-| NIKON D780 |  | 4 | yes | yes | yes |  | yes | yes | yes |  |
+| NIKON D780 |  | 4 | yes | yes | yes |  | yes | yes | yes | yes |
 | NIKON D80 |  | 2 | yes | yes | yes |  | yes |  |  |  |
 | NIKON D800 |  | 6 | yes | yes | yes |  |  | yes | yes |  |
 | NIKON D800E |  | 2 | yes | yes | yes |  | yes | yes | yes |  |
@@ -359,18 +359,18 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | NIKON D850 |  | 6 | yes | yes | yes |  | yes | yes | yes |  |
 | NIKON D90 |  | 1 | yes | yes | yes |  |  | yes | yes |  |
 | NIKON Df |  | 6 | yes |  | yes |  |  | yes | yes |  |
-| NIKON Z 30 |  | 2 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 5 |  | 4 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 50 |  | 2 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 6 |  | 6 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 6_2 |  | 6 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 7 |  | 1 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 7_2 |  | 6 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z 8 |  | 1 | yes | yes | yes |  |  | yes | yes |  |
-| NIKON Z 9 |  | 1 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z f |  | 2 | yes | yes | yes | yes |  | yes | yes |  |
-| NIKON Z fc |  | 6 | yes | yes | yes | yes | yes | yes | yes |  |
-| NIKON Z50_2 |  | 3 | yes | yes | yes | yes |  | yes | yes |  |
+| NIKON Z 30 |  | 2 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 5 |  | 4 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 50 |  | 2 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 6 |  | 6 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 6_2 |  | 6 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 7 |  | 1 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 7_2 |  | 6 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z 8 |  | 1 | yes | yes | yes |  |  | yes | yes | yes |
+| NIKON Z 9 |  | 1 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z f |  | 2 | yes | yes | yes | yes |  | yes | yes | yes |
+| NIKON Z fc |  | 6 | yes | yes | yes | yes | yes | yes | yes | yes |
+| NIKON Z50_2 |  | 3 | yes | yes | yes | yes |  | yes | yes | yes |
 | NIKON Z5_2 |  | 3 | yes | yes | yes |  |  | yes | yes |  |
 | NIKON Z6_3 |  | 3 | yes | yes | yes | yes |  | yes | yes |  |
 | Nikon COOLSCAN IV ED |  | 1 |  |  |  |  |  |  |  |  |
@@ -401,58 +401,58 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | E-520 | 1.101 | 1 |  | yes | yes |  |  | yes | yes |  |
 | E-600 | 1.003 | 1 |  | yes | yes | yes |  | yes | yes |  |
 | E-620 | 1.003 | 1 |  | yes | yes |  |  | yes | yes |  |
-| E-M1 | 4.100 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M10 | 1.303 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M10 Mark III | 1.001 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M10MarkII | 1.300 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M10MarkIIIS | 1.000 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M10MarkIV | 1.001 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M1MarkII | 1.301 | 2 |  | yes | yes |  |  | yes | yes |  |
-| E-M1MarkIII | 1.000 | 2 |  | yes | yes |  |  | yes | yes |  |
-| E-M1X | 1.011 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M5 | 2.000 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-M5MarkII | 4.001 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| E-M5MarkIII | 1.001 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-P1 | 1.402 | 1 |  | yes | yes |  |  | yes | yes |  |
-| E-P2 | 1.102 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-P3 | 1.201 | 1 |  | yes | yes | yes |  | yes | yes |  |
+| E-M1 | 4.100 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M10 | 1.303 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M10 Mark III | 1.001 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M10MarkII | 1.300 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M10MarkIIIS | 1.000 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M10MarkIV | 1.001 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M1MarkII | 1.301 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| E-M1MarkIII | 1.000 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| E-M1X | 1.011 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M5 | 2.000 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M5MarkII | 4.001 | 2 |  | yes | yes | yes |  | yes | yes | yes |
+| E-M5MarkIII | 1.001 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-P1 | 1.402 | 1 |  | yes | yes |  |  | yes | yes | yes |
+| E-P2 | 1.102 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-P3 | 1.201 | 1 |  | yes | yes | yes |  | yes | yes | yes |
 | E-P5 | 1.500 | 1 |  |  | yes |  |  | yes | yes |  |
-| E-P7 | 1.000 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL1 | 1.302 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL10 | 1.001 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL2 | 1.001 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL3 | 1.402 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL5 | 1.203 | 1 |  | yes | yes | yes |  | yes | yes |  |
+| E-P7 | 1.000 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL1 | 1.302 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL10 | 1.001 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL2 | 1.001 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL3 | 1.402 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL5 | 1.203 | 1 |  | yes | yes | yes |  | yes | yes | yes |
 | E-PL6 | 1.301 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL7 | 1.000 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL8 | 1.002 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PL9 | 1.002 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PM1 | 1.301 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| E-PM2 | 1.004 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| OM-1 | 1.002 | 2 |  | yes | yes |  |  | yes | yes |  |
-| OM-1MarkII | 1.001 | 2 |  | yes | yes |  |  | yes | yes |  |
-| OM-3 | 1.003 | 2 |  | yes | yes |  |  | yes | yes |  |
-| OM-5 | 1.100 | 2 |  | yes | yes |  |  | yes | yes |  |
-| OM-5MarkII | 1.002 | 2 |  | yes | yes | yes |  | yes | yes |  |
-| PEN-F | 3.000 | 1 |  | yes | yes | yes |  | yes | yes |  |
+| E-PL7 | 1.000 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL8 | 1.002 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PL9 | 1.002 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PM1 | 1.301 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| E-PM2 | 1.004 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| OM-1 | 1.002 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| OM-1MarkII | 1.001 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| OM-3 | 1.003 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| OM-5 | 1.100 | 2 |  | yes | yes |  |  | yes | yes | yes |
+| OM-5MarkII | 1.002 | 2 |  | yes | yes | yes |  | yes | yes | yes |
+| PEN-F | 3.000 | 1 |  | yes | yes | yes |  | yes | yes | yes |
 | R-D1 |  | 1 |  |  |  |  |  |  |  |  |
 | R-D1s |  | 1 |  |  |  |  |  |  |  |  |
 | R-D1x |  | 1 |  |  |  |  |  |  |  |  |
-| SH-2 | 1.005 | 1 |  |  | yes |  |  | yes | yes |  |
+| SH-2 | 1.005 | 1 |  |  | yes |  |  | yes | yes | yes |
 | SP350 |  | 1 |  |  |  |  |  |  |  |  |
 | SP500UZ |  | 1 |  |  |  |  |  |  |  |  |
 | SP510UZ |  | 1 |  |  |  |  |  |  |  |  |
 | SP550UZ |  | 1 |  |  |  |  |  |  |  |  |
 | SP565UZ |  | 1 |  |  |  |  |  |  |  |  |
 | SP570UZ |  | 1 |  |  |  |  |  |  |  |  |
-| STYLUS1 | 1.008 | 1 |  |  | yes |  |  | yes | yes |  |
-| STYLUS1,1s | 2.004 | 1 |  |  | yes |  |  | yes | yes |  |
-| TG-4 | 1.002 | 1 |  |  | yes |  |  | yes | yes |  |
-| TG-5 | 1.004 | 1 |  |  | yes |  |  | yes | yes |  |
-| TG-6 | 1.001 | 1 |  |  | yes |  |  | yes | yes |  |
-| TG-7 | 1.001 | 1 |  |  | yes |  |  | yes | yes |  |
-| XZ-1 | 1.401 | 1 |  |  |  |  |  | yes | yes |  |
-| XZ-10 | 1.101 | 1 |  |  | yes |  |  | yes | yes |  |
+| STYLUS1 | 1.008 | 1 |  |  | yes |  |  | yes | yes | yes |
+| STYLUS1,1s | 2.004 | 1 |  |  | yes |  |  | yes | yes | yes |
+| TG-4 | 1.002 | 1 |  |  | yes |  |  | yes | yes | yes |
+| TG-5 | 1.004 | 1 |  |  | yes |  |  | yes | yes | yes |
+| TG-6 | 1.001 | 1 |  |  | yes |  |  | yes | yes | yes |
+| TG-7 | 1.001 | 1 |  |  | yes |  |  | yes | yes | yes |
+| XZ-1 | 1.401 | 1 |  |  |  |  |  | yes | yes | yes |
+| XZ-10 | 1.101 | 1 |  |  | yes |  |  | yes | yes | yes |
 | XZ-2 | 0.079 | 1 |  |  | yes |  |  | yes | yes |  |
 
 ## Other
@@ -493,128 +493,128 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | Model | Firmware | Files | Shutter count | Lens number | Focus mode | Focus areas | Focus point | Style | Tone | Lens correction |
 |---|---|---|---|---|---|---|---|---|---|---|
 | C (Typ 112) | 1.0 | 2 |  |  | yes | yes |  |  |  |  |
-| D-LUX (Typ 109) | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| D-LUX 4 | 1.0 | 1 |  |  | yes | yes |  | yes |  |  |
-| D-LUX 5 | 2.0 | 4 |  |  | yes | yes |  | yes |  |  |
-| D-LUX 6 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-FZ10002 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| D-LUX (Typ 109) | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| D-LUX 4 | 1.0 | 1 |  |  | yes | yes |  | yes |  | yes |
+| D-LUX 5 | 2.0 | 4 |  |  | yes | yes |  | yes |  | yes |
+| D-LUX 6 | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-FZ10002 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DC-FZ45 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-FZ80 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-FZ82 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-FZ83 | 1.1 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-G100 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G100D | 1.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G110 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G9 | 1.0, 1.2 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G90 | 1.1 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G91 | 1.0 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G95 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G95D | 1.2 | 1 |  | yes | yes | yes |  | yes | yes |  |
-| DC-G97 | 1.0 | 1 |  | yes | yes |  |  | yes | yes |  |
-| DC-G9M2 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GF10 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GH5 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GH5M2 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GH5S | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GH6 | 1.1, 2.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GH7 | 1.3 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GX7MK3 | 1.5 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GX800 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GX850 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GX880 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-GX9 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DC-LX100M2 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-S1 | 0.7 | 1 |  |  | yes | yes |  | yes | yes |  |
+| DC-FZ80 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-FZ82 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-FZ83 | 1.1 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-G100 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G100D | 1.1 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G110 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G9 | 1.0, 1.2 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G90 | 1.1 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G91 | 1.0 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G95 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G95D | 1.2 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-G97 | 1.0 | 1 |  | yes | yes |  |  | yes | yes | yes |
+| DC-G9M2 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GF10 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GH5 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GH5M2 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GH5S | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GH6 | 1.1, 2.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GH7 | 1.3 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GX7MK3 | 1.5 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GX800 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GX850 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GX880 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-GX9 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DC-LX100M2 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-S1 | 0.7 | 1 |  |  | yes | yes |  | yes | yes | yes |
 | DC-S1H | 1.1 | 1 |  |  | yes |  |  | yes | yes |  |
-| DC-S1M2 | 1.2 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-S1M2ES | 1.0 | 1 |  |  | yes |  |  | yes | yes |  |
-| DC-S1R | 1.3 | 1 |  |  | yes |  |  | yes | yes |  |
-| DC-S1RM2 | 1.0 | 6 |  |  | yes | yes |  | yes | yes |  |
-| DC-S5 | 1.0 | 1 |  |  | yes |  |  | yes | yes |  |
-| DC-S5M2 | 3.2 | 2 |  |  | yes | yes |  | yes | yes |  |
-| DC-S5M2X | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-S9 | 1.3 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ200D | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ202 | 1.0 | 7 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ90 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ91 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ95 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ95D | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DC-TZ96 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DC-ZS200D | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DC-S1M2 | 1.2 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-S1M2ES | 1.0 | 1 |  |  | yes |  |  | yes | yes | yes |
+| DC-S1R | 1.3 | 1 |  |  | yes |  |  | yes | yes | yes |
+| DC-S1RM2 | 1.0 | 6 |  |  | yes | yes |  | yes | yes | yes |
+| DC-S5 | 1.0 | 1 |  |  | yes |  |  | yes | yes | yes |
+| DC-S5M2 | 3.2 | 2 |  |  | yes | yes |  | yes | yes | yes |
+| DC-S5M2X | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-S9 | 1.3 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ200D | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ202 | 1.0 | 7 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ90 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ91 | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ95 | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ95D | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DC-TZ96 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DC-ZS200D | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DIGILUX 2 | 0100 | 1 |  |  | yes |  |  |  |  |  |
-| DMC-CM1 | 0.6 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-FX150 | 1.0 | 3 |  |  | yes | yes |  |  |  |  |
+| DMC-CM1 | 0.6 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-FX150 | 1.0 | 3 |  |  | yes | yes |  |  |  | yes |
 | DMC-FZ100 | 1.2 | 4 |  |  | yes | yes |  |  |  |  |
-| DMC-FZ1000 | 2.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-FZ150 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-FZ1000 | 2.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-FZ150 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-FZ18 | 1.0.8 | 1 |  |  | yes |  |  |  |  |  |
-| DMC-FZ200 | 1.0 | 4 |  |  | yes |  |  | yes | yes |  |
-| DMC-FZ2000 | 1.0 | 4 |  |  | yes |  |  | yes | yes |  |
-| DMC-FZ2500 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-FZ200 | 1.0 | 4 |  |  | yes |  |  | yes | yes | yes |
+| DMC-FZ2000 | 1.0 | 4 |  |  | yes |  |  | yes | yes | yes |
+| DMC-FZ2500 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-FZ28 | 1.0 | 3 |  |  | yes | yes |  |  |  |  |
-| DMC-FZ300 | 2.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-FZ330 | 2.2 | 3 |  |  | yes | yes |  | yes | yes |  |
-| DMC-FZ35 | 1.0 | 3 |  |  | yes | yes |  |  |  |  |
-| DMC-FZ38 | 1.0 | 3 |  |  | yes | yes |  |  |  |  |
-| DMC-FZ45 | 1.0 | 4 |  |  | yes | yes |  |  |  |  |
-| DMC-FZ70 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DMC-FZ72 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-G1 | 1.0 | 1 |  |  | yes | yes |  | yes |  |  |
-| DMC-G10 | 1.0 | 4 |  |  | yes |  |  | yes |  |  |
-| DMC-G2 | 1.0 | 4 |  |  | yes | yes |  | yes |  |  |
-| DMC-G3 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-FZ300 | 2.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-FZ330 | 2.2 | 3 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-FZ35 | 1.0 | 3 |  |  | yes | yes |  |  |  | yes |
+| DMC-FZ38 | 1.0 | 3 |  |  | yes | yes |  |  |  | yes |
+| DMC-FZ45 | 1.0 | 4 |  |  | yes | yes |  |  |  | yes |
+| DMC-FZ70 | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-FZ72 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-G1 | 1.0 | 1 |  |  | yes | yes |  | yes |  | yes |
+| DMC-G10 | 1.0 | 4 |  |  | yes |  |  | yes |  | yes |
+| DMC-G2 | 1.0 | 4 |  |  | yes | yes |  | yes |  | yes |
+| DMC-G3 | 1.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-G5 | 1.1 | 1 |  |  | yes |  |  | yes | yes |  |
 | DMC-G6 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-G7 | 2.2 | 4 |  |  | yes |  |  | yes | yes |  |
-| DMC-G70 | 2.2 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-G7 | 2.2 | 4 |  |  | yes |  |  | yes | yes | yes |
+| DMC-G70 | 2.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-G80 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DMC-G81 | 1.2 | 4 |  | yes | yes |  |  | yes | yes |  |
-| DMC-G85 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes |  |
+| DMC-G81 | 1.2 | 4 |  | yes | yes |  |  | yes | yes | yes |
+| DMC-G85 | 1.0 | 4 |  | yes | yes | yes |  | yes | yes | yes |
 | DMC-GF1 | 1.2 | 4 |  |  | yes |  |  | yes |  |  |
-| DMC-GF2 | 1.1 | 4 |  |  | yes | yes |  |  | yes |  |
-| DMC-GF3 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GF5 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GF6 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GF7 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GF8 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-GF2 | 1.1 | 4 |  |  | yes | yes |  |  | yes | yes |
+| DMC-GF3 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GF5 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GF6 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GF7 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GF8 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-GH1 | 1.3 | 4 |  |  | yes | yes |  | yes |  |  |
 | DMC-GH2 | 1.1 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GH3 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GH4 | 2.4 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GM1 | 1.1 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GM1S | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GM5 | 1.1 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-GH3 | 1.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GH4 | 2.4 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GM1 | 1.1 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GM1S | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-GM5 | 1.1 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-GX1 | 1.1 | 1 |  |  | yes | yes |  | yes | yes |  |
 | DMC-GX7 | 1.3 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-GX7MK2 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DMC-GX8 | 2.2 | 4 |  |  | yes |  |  | yes | yes |  |
-| DMC-GX80 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes |  |
-| DMC-GX85 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes |  |
+| DMC-GX7MK2 | 1.1 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DMC-GX8 | 2.2 | 4 |  |  | yes |  |  | yes | yes | yes |
+| DMC-GX80 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| DMC-GX85 | 1.2 | 4 |  | yes | yes | yes |  | yes | yes | yes |
 | DMC-L10 | 1.2 | 1 |  |  | yes |  |  | yes |  |  |
-| DMC-LF1 | 1.1, 1.2 | 2 |  |  | yes | yes |  |  |  |  |
-| DMC-LX10 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-LX100 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-LX15 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-LX3 | 1.0, 2.2 | 4 |  |  | yes | yes |  | yes |  |  |
-| DMC-LX5 | 2.0 | 4 |  |  | yes | yes |  | yes |  |  |
-| DMC-LX7 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-TX1 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-TZ100 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-LF1 | 1.1, 1.2 | 2 |  |  | yes | yes |  |  |  | yes |
+| DMC-LX10 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-LX100 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-LX15 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-LX3 | 1.0, 2.2 | 4 |  |  | yes | yes |  | yes |  | yes |
+| DMC-LX5 | 2.0 | 4 |  |  | yes | yes |  | yes |  | yes |
+| DMC-LX7 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-TX1 | 1.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-TZ100 | 1.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-TZ101 | 1.2 | 1 |  |  | yes | yes |  | yes | yes |  |
-| DMC-TZ110 | 1.2 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-TZ60 | 1.0 | 2 |  |  | yes | yes |  |  |  |  |
+| DMC-TZ110 | 1.2 | 4 |  |  | yes | yes |  | yes | yes | yes |
+| DMC-TZ60 | 1.0 | 2 |  |  | yes | yes |  |  |  | yes |
 | DMC-TZ61 | 1.0 | 4 |  |  | yes | yes |  |  |  |  |
-| DMC-TZ70 | 1.0 | 4 |  |  | yes | yes |  |  |  |  |
-| DMC-TZ71 | 1.0 | 4 |  |  | yes | yes |  |  |  |  |
-| DMC-TZ80 | 1.0 | 4 |  |  | yes | yes |  | yes | yes |  |
+| DMC-TZ70 | 1.0 | 4 |  |  | yes | yes |  |  |  | yes |
+| DMC-TZ71 | 1.0 | 4 |  |  | yes | yes |  |  |  | yes |
+| DMC-TZ80 | 1.0 | 4 |  |  | yes | yes |  | yes | yes | yes |
 | DMC-TZ81 | 1.1 | 4 |  |  | yes | yes |  | yes | yes |  |
-| DMC-ZS100 | 1.1 | 4 |  |  | yes |  |  | yes | yes |  |
+| DMC-ZS100 | 1.1 | 4 |  |  | yes |  |  | yes | yes | yes |
 | DMC-ZS40 | 1.0 | 1 |  |  | yes | yes |  |  |  |  |
 | DMC-ZS60 | 1.1 | 1 |  |  | yes |  |  | yes | yes |  |
 | M8 Digital Camera |  | 1 |  |  |  |  |  |  |  |  |
-| V-LUX (Typ 114) | 1.0 | 4 |  |  | yes |  |  | yes | yes |  |
-| V-LUX 4 | 1.0 | 1 |  |  | yes | yes |  | yes | yes |  |
+| V-LUX (Typ 114) | 1.0 | 4 |  |  | yes |  |  | yes | yes | yes |
+| V-LUX 4 | 1.0 | 1 |  |  | yes | yes |  | yes | yes | yes |
 
 ## Pentax
 
@@ -749,20 +749,20 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | DSC-RX1RM3 | 1.00 | 5 |  |  | yes | yes |  | yes | yes | yes |
 | DSLR-A100 | 1.04 | 1 |  | yes |  |  |  |  | yes |  |
 | DSLR-A200 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A230 | 1.10 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A290 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
+| DSLR-A230 | 1.10 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A290 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
 | DSLR-A300 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A330 | 1.10 | 1 |  | yes |  |  |  | yes | yes |  |
+| DSLR-A330 | 1.10 | 1 | yes | yes |  |  |  | yes | yes |  |
 | DSLR-A350 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A380 | 1.10 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A390 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A450 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A500 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A550 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A560 | 1.11 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A580 | 1.11 | 1 |  | yes |  |  |  | yes | yes |  |
+| DSLR-A380 | 1.10 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A390 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A450 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A500 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A550 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A560 | 1.11 | 1 | yes | yes |  |  |  | yes | yes |  |
+| DSLR-A580 | 1.11 | 1 | yes | yes |  |  |  | yes | yes |  |
 | DSLR-A700 | 04 | 1 |  | yes |  |  |  | yes | yes |  |
-| DSLR-A850 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
+| DSLR-A850 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
 | DSLR-A900 | 2.00 | 1 |  | yes |  |  |  | yes | yes |  |
 | ILCA-68 | 1.00 | 1 | yes | yes | yes |  |  | yes | yes |  |
 | ILCA-77M2 | 2.00 | 1 | yes | yes | yes |  |  | yes | yes | yes |
@@ -774,11 +774,11 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | ILCE-5000 | 1.10 | 1 | yes | yes | yes |  |  | yes | yes | yes |
 | ILCE-5100 | 3.10 | 1 | yes | yes | yes |  |  | yes | yes | yes |
 | ILCE-6000 | 3.20 | 1 | yes | yes | yes |  |  | yes | yes | yes |
-| ILCE-6001 | 3.21 | 1 |  | yes | yes |  |  | yes | yes | yes |
+| ILCE-6001 | 3.21 | 1 | yes | yes | yes |  |  | yes | yes | yes |
 | ILCE-6100 | 1.00 | 1 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-6300 | 1.00 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-6400 | 1.00, 2.00 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
-| ILCE-6400A | 1.00 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| ILCE-6400A | 1.00 | 1 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-6500 | 1.04 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-6600 | 1.00 | 1 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-6700 | 1.00 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
@@ -796,7 +796,7 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | ILCE-7RM3A | 1.00 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-7RM4 | 1.00 | 4 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-7RM4A | 1.00 | 4 | yes | yes | yes | yes |  | yes | yes | yes |
-| ILCE-7RM5 | 1.00 | 4 |  | yes | yes | yes |  | yes | yes | yes |
+| ILCE-7RM5 | 1.00 | 4 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILCE-7S | 3.20 | 1 | yes |  | yes |  |  | yes | yes |  |
 | ILCE-7SM2 | 2.10 | 1 | yes | yes | yes | yes |  | yes | yes |  |
 | ILCE-7SM3 | 2.01 | 2 | yes | yes | yes | yes |  | yes | yes | yes |
@@ -807,28 +807,28 @@ Written by `tests/corpus.rs` from its sample files; [METADATA.md](METADATA.md) s
 | ILME-FX2 | 1.00 | 4 | yes | yes | yes | yes |  | yes | yes | yes |
 | ILME-FX3 | 4.00 | 1 | yes | yes | yes | yes |  |  | yes | yes |
 | ILME-FX30 | 1.00 | 1 |  | yes | yes | yes |  |  | yes | yes |
-| NEX-3 |  | 1 |  |  |  |  |  | yes | yes |  |
-| NEX-3N | 1.00 | 1 |  |  | yes |  |  | yes | yes |  |
-| NEX-5 |  | 1 |  |  |  |  |  | yes | yes |  |
-| NEX-5N | 1.01 | 1 |  | yes |  |  |  | yes | yes |  |
-| NEX-5R | 1.00 | 1 |  | yes | yes |  |  | yes | yes |  |
-| NEX-5T | 1.01 | 1 |  | yes | yes |  |  | yes | yes | yes |
-| NEX-6 | 1.03 | 1 |  |  | yes |  |  | yes | yes | yes |
-| NEX-7 | 1.01 | 1 |  | yes |  |  |  | yes | yes |  |
-| NEX-C3 |  | 1 |  |  |  |  |  | yes | yes |  |
-| NEX-F3 | 1.01 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A33 | 1.10 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A35 | 1.00 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A37 | 1.04 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A55V | 1.10 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A57 | 1.04 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A58 | 1.00 | 1 |  | yes | yes |  |  | yes | yes |  |
-| SLT-A65V | 1.07 | 1 |  | yes |  |  |  | yes | yes |  |
-| SLT-A77V | 1.07 | 1 |  | yes |  |  |  | yes | yes |  |
+| NEX-3 |  | 1 | yes |  |  |  |  | yes | yes |  |
+| NEX-3N | 1.00 | 1 | yes |  | yes |  |  | yes | yes |  |
+| NEX-5 |  | 1 | yes |  |  |  |  | yes | yes |  |
+| NEX-5N | 1.01 | 1 | yes | yes |  |  |  | yes | yes |  |
+| NEX-5R | 1.00 | 1 | yes | yes | yes |  |  | yes | yes |  |
+| NEX-5T | 1.01 | 1 | yes | yes | yes |  |  | yes | yes | yes |
+| NEX-6 | 1.03 | 1 | yes |  | yes |  |  | yes | yes | yes |
+| NEX-7 | 1.01 | 1 | yes | yes |  |  |  | yes | yes |  |
+| NEX-C3 |  | 1 | yes |  |  |  |  | yes | yes |  |
+| NEX-F3 | 1.01 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A33 | 1.10 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A35 | 1.00 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A37 | 1.04 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A55V | 1.10 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A57 | 1.04 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A58 | 1.00 | 1 | yes | yes | yes |  |  | yes | yes |  |
+| SLT-A65V | 1.07 | 1 | yes | yes |  |  |  | yes | yes |  |
+| SLT-A77V | 1.07 | 1 | yes | yes |  |  |  | yes | yes |  |
 | SLT-A99V | 1.02 | 1 | yes | yes | yes |  |  | yes | yes | yes |
 | UMC-R10C | 2.00 | 1 |  | yes | yes |  |  | yes | yes | yes |
 | ZV-1 | 1.00 | 1 |  |  | yes | yes |  | yes | yes | yes |
 | ZV-1M2 | 2.01 | 1 |  |  | yes | yes |  | yes | yes | yes |
 | ZV-E1 | 1.00 | 1 |  | yes | yes | yes |  | yes | yes | yes |
-| ZV-E10 | 1.00 | 1 |  | yes | yes | yes |  | yes | yes | yes |
+| ZV-E10 | 1.00 | 1 | yes | yes | yes | yes |  | yes | yes | yes |
 | ZV-E10M2 | 1.00 | 2 |  | yes | yes | yes |  | yes | yes | yes |

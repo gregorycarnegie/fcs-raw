@@ -1,7 +1,8 @@
 //! PNG, its rows filtered and deflated in runs side by side.
 
-use super::{About, Upright};
-use crate::{Error, Result};
+use super::{About, Data, Upright};
+use crate::develop::hdr;
+use crate::{ColorSpace, Error, Result};
 use miniz_oxide::DataFormat;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output};
@@ -137,6 +138,27 @@ fn deflated(data: &[u8], last: bool) -> Result<Vec<u8>> {
         .ok_or_else(|| "PNG could not be deflated".into())
 }
 
+/// The brightest pixel of a PQ picture and the mean of all, by the brightest of a pixel's three
+/// parts, in cd/m²: CTA-861.3's MaxCLL and MaxFALL.
+fn brightness(picture: &Upright) -> Option<(f64, f64)> {
+    let (Some(ColorSpace::Rec2100Pq), Data::Sixteen(all)) = (picture.space, &picture.data) else {
+        return None;
+    };
+    let light = |v: u16| f64::from(hdr::from_pq(f32::from(v) / 65535.0) * hdr::WHITE);
+    let most = |p: &[u16; 3]| p[0].max(p[1]).max(p[2]);
+    let pixels = all.as_chunks::<3>().0;
+    let mut counts = vec![0u64; 1 << 16];
+    pixels
+        .iter()
+        .for_each(|p| counts[usize::from(most(p))] += 1);
+    let top = counts.iter().rposition(|&n| n > 0)?;
+    let sum: f64 = (0..=u16::MAX)
+        .zip(&counts)
+        .map(|(v, &n)| light(v) * n as f64)
+        .sum();
+    Some((light(top as u16), sum / pixels.len() as f64))
+}
+
 pub(super) fn encode(picture: &Upright, about: About) -> Result<Vec<u8>> {
     let kind = match picture.channels {
         1 => 0,
@@ -155,6 +177,21 @@ pub(super) fn encode(picture: &Upright, about: About) -> Result<Vec<u8>> {
         &[picture.bits(), kind, 0, 0, 0],
     ];
     chunk(&mut out, b"IHDR", &head)?;
+    let curve = match picture.space {
+        Some(ColorSpace::Rec2100Pq) => Some(16),
+        Some(ColorSpace::Rec2100Hlg) => Some(18),
+        _ => None,
+    };
+    if let Some(curve) = curve {
+        // BT.2020's primaries, the curve, RGB, and all of the range: before the profile, which it
+        // counts more than.
+        chunk(&mut out, b"cICP", &[&[9, curve, 0, 1]])?;
+    }
+    if let Some((most, mean)) = brightness(picture) {
+        // In ten thousandths of a cd/m².
+        let [most, mean] = [most, mean].map(|v| ((v * 1e4) as u32).to_be_bytes());
+        chunk(&mut out, b"cLLI", &[&most, &mean])?;
+    }
     if let Some(icc) = about.icc {
         let packed = compress_to_vec_zlib(icc, 9);
         chunk(&mut out, b"iCCP", &[b"ICC profile\0\0", &packed])?;
@@ -268,6 +305,24 @@ mod tests {
                 "{at}"
             );
         }
+    }
+
+    /// The mean is of pixels, however many of them are alike.
+    #[gtest]
+    fn a_pictures_light_is_its_brightest_and_the_mean() {
+        let level = |light: f32| (hdr::pq(light / hdr::WHITE) * 65535.0).round() as u16;
+        let (low, high) = (level(100.0), level(1000.0));
+        let pixels = [[low; 3], [low, 0, 0], [0, low, 0], [0, 0, high]].concat();
+        let picture = Upright {
+            width: 4,
+            height: 1,
+            channels: 3,
+            data: Data::Sixteen(pixels.into()),
+            space: Some(ColorSpace::Rec2100Pq),
+        };
+        let (most, mean) = brightness(&picture).unwrap();
+        expect_that!(most, near(1000.0, 1.0));
+        expect_that!(mean, near(325.0, 1.0));
     }
 
     /// The standard's sides have 31 bits.

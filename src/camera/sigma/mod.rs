@@ -161,7 +161,8 @@ pub(crate) fn shot(bytes: &[u8]) -> Option<Shot> {
         model: property(list, "CAMMODEL"),
         lens: None, // only a number
         iso: number("ISO").map(|v| v as u32),
-        shutter: number("EXPTIME").map(|v| v / 1e6),
+        // The SD10's EXPTIME is of the sensor's reading too, 15 ms longer.
+        shutter: number("SHUTTER").or_else(|| number("EXPTIME").map(|v| v / 1e6)),
         aperture: number("APERTURE"),
         taken: number("TIME").and_then(|v| date_after_1970(v as u32)),
     })

@@ -6,9 +6,60 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Added
+
+- `Editor::recorded` puts in an edit what it was made with besides the photo: fingerprints of the
+  camera and lens profiles, and the colours that were looked up. Such an edit gives the same picture
+  on another computer, or an error that `Editor::problems` explains.
+- `Resource::find_profile`, `Resource::find_lens` and `find_named` say which of a program's profiles
+  an edit needs.
+- The lens data in Olympus, OM System, Panasonic and Nikon Z files is read and applied: distortion, and
+  Olympus's lateral colour. `OpticsParams::lens_data` says which cameras' to go by, and edits saved by
+  version 0.2 keep to what that version could read.
+- `CameraNotes::shutter_count` for 14 Canon and 28 more Sony models, and `LensId::names` for 39 more lenses.
+- `ColorSource::Measured`: `Rendering::Calibrated` and `Rendering::Neutral` have two-light profiles of their
+  own for 52 cameras and 11 more with the same sensors, where neither the file nor the editor has one.
+  On photos of test charts their median error is 1.9, for 2.5 with the maker's typical colours.
+  `DevelopParams::measured_colors` turns them off, as it is in edits saved by version 0.2.
+- `DevelopParams::spots`: dust and blemishes healed or cloned over.
+- `Kind::Alpha` and `Editor::set_alpha`: local edits by a mask that another program made.
+- `Editor::render_scopes`: histogram, brightness, RGB parade and masks of what the display and the
+  sensor clipped, with the picture.
+- `Editor::render_proof`: the picture through an `IccTransform`, with a mask of what is out of gamut.
+- `ColorSpace::Rec2100Pq` and `Rec2100Hlg`, for HDR displays, in 16-bit PNG, TIFF and JPEG XL.
+- `Picture::hdr`: a JPEG with a gain map (ISO 21496-1 and Ultra HDR), HDR where it can be shown.
+- `Editor::stage` and `edit::stage`: what a graphics card needs to finish a picture, with a shader for
+  it. `Ticket` turns into a number and back, for other languages, and `Editor::check` says whether a
+  picture that is finished outside the editor is still wanted.
+- `Dng::compressed`: samples in tiles of lossless JPEG, and floats in deflate. Half the size at the median.
+
+### Changed
+
+- **Breaking**: `ToneParams`, `Sharpen` and `WhiteBalance` are `#[non_exhaustive]`, as the other settings
+  that may grow are. Set their fields one by one, and give a `match` a `_` arm.
+- Photos of those cameras come out straight from an `Editor` where they had their lens's distortion.
+- Noise reduction is three to five times as fast on small previews, and up to five times on larger ones.
+  In small pictures it is also nearer to what it does at full size: edits saved by version 0.2 keep
+  their look by `DetailParams::coarse_previews`. Pictures of full size do not change.
+- `PARAMS_VERSION` is 2. Version 0.2 does not open edits saved from now on.
+- XMP too long for one segment of a JPEG goes on in further ones, in `metadata::updated` and in exports.
+  It was an error, or left out of a redacted copy.
+
 ### Fixed
 
+- Rendering tiles of one `Editor` from rayon's own threads could wait for itself forever.
+- Of many renders with tickets, begun faster than they were done, one that was overtaken could take seconds
+  to stop. They go one after the other now, and it takes milliseconds.
+- `metadata::read` and `read_from` refuse a file that is no photo with `Unrecognized`, as documented. They
+  gave metadata with nothing in it.
+- A redacted DNG keeps its other camera profiles, and `Redact::identifiers` also takes out XMP's
+  `Identifier` and `HostComputer`.
+- `Raw::shot` of a DNG without a maker, such as Blackmagic's, no longer goes blank when it is given XMP.
+- The focal length of Canon CRW files, and the shutter speed of the Sigma SD10, which was 15 ms too long.
 - `Dng::encode` no longer panics on a picture whose crop is empty.
+- The `cicp` tag of the Display P3 profile named BT.709's matrix and limited range, for a picture that is
+  RGB in full range.
+- A TIFF saved without metadata has the resolution that TIFF asks for.
 
 ## [0.2.0] - 2026-12-28
 

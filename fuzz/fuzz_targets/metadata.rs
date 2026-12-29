@@ -63,7 +63,18 @@ fn photo(data: &[u8]) {
     ][data.len() % 4];
     let redact = [Redact::default(), Redact::ALL][data.len() / 4 % 2];
     let export = Export::new(codec).metadata(&about).redact(redact);
-    if let Ok(file) = export.encode(&Picture::rgb8(&image, ColorSpace::Srgb))
+    // An HDR version beside it now and then: a second picture, and a directory of both.
+    let brighter = RgbF32 {
+        width: 2,
+        height: 3,
+        pixels: (0..18).map(|v| v as f32 / 4.0).collect(),
+        space: ColorSpace::LinearRec2020,
+    };
+    let mut picture = Picture::rgb8(&image, ColorSpace::Srgb);
+    if matches!(codec, Codec::Jpeg { .. }) && data.len() / 8 % 2 == 1 {
+        picture = picture.hdr(&brighter);
+    }
+    if let Ok(file) = export.encode(&picture)
         && matches!(codec, Codec::Jpeg { .. } | Codec::Tiff { .. })
     {
         let said = read(&file).expect("an export reads back");

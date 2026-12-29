@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Which light white is balanced for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum WhiteBalance {
     /// The camera's own, as the file has it.
     #[default]

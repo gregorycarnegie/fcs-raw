@@ -12,6 +12,9 @@ pub(crate) const GREY: f32 = 0.18;
 const SPAN: f32 = 16.0;
 const STEPS: f32 = 16.0;
 
+/// Numbers in each of a [`Tone`]'s tables.
+pub(super) const COUNT: usize = (2.0 * SPAN * STEPS) as usize + 1;
+
 /// How many EV each brightness is raised by, by its own and by its surroundings'.
 #[derive(Clone, Debug)]
 pub(crate) struct Tone {
@@ -36,11 +39,10 @@ impl Tone {
         fn fade(x: f32) -> f32 {
             1.0 - 0.7 * smooth((-x - 5.0) / 5.0)
         }
-        let count = (2.0 * SPAN * STEPS) as usize + 1;
         let at = |i: usize| i as f32 / STEPS - SPAN;
-        let around: Vec<f32> = (0..count).map(|i| around(at(i))).collect();
+        let around: Vec<f32> = (0..COUNT).map(|i| around(at(i))).collect();
         let mut last = f32::NEG_INFINITY;
-        let own = (0..count).map(|i| {
+        let own = (0..COUNT).map(|i| {
             // Brighter light stays brighter whatever is asked for, where all is even.
             let to = (at(i) + own(at(i)) + around[i]).max(last + 0.05 / STEPS);
             last = to;
@@ -51,6 +53,11 @@ impl Tone {
             around: around.clone(),
             any: [p.contrast, p.highlights, p.shadows, p.whites, p.blacks] != [0.0; 5],
         }
+    }
+
+    /// Both its tables.
+    pub fn numbers(&self) -> impl Iterator<Item = f32> {
+        self.own.iter().chain(&self.around).copied()
     }
 
     /// The EV to raise light of `own` EV under white by, whose surroundings are `around`.
@@ -216,6 +223,44 @@ impl Mapping {
             }
         }
     }
+}
+
+/// The numbers of a display by name, for [`super::stage`].
+pub(super) fn display_numbers(
+    mapping: &Option<Mapping>,
+    display: Display,
+    mut put: impl FnMut(&str, &[f32]),
+) {
+    let curve = |c: &Sigmoid, put: &mut dyn FnMut(&str, &[f32])| {
+        let [[a, b], [d, e]] = c.ends;
+        let own = [c.black, c.span, c.grey[0], c.grey[1], c.slope, a, b, d, e];
+        put("SIGMOID", &own);
+    };
+    let kind = match mapping {
+        None if display == Display::Linear => 1.0,
+        None => 0.0,
+        Some(Mapping::Film {
+            curve: c,
+            white,
+            desaturation,
+        }) => {
+            curve(c, &mut put);
+            put("FILM", &[*white, *desaturation]);
+            2.0
+        }
+        Some(Mapping::Agx { curve: c, to, back }) => {
+            curve(c, &mut put);
+            put("DISPLAY_TO", to.as_flattened());
+            put("DISPLAY_BACK", back.as_flattened());
+            3.0
+        }
+        Some(Mapping::Aces { to, back }) => {
+            put("DISPLAY_TO", to.as_flattened());
+            put("DISPLAY_BACK", back.as_flattened());
+            4.0
+        }
+    };
+    put("DISPLAY", &[kind]);
 }
 
 /// The luminance of linear ProPhoto: its second row of XYZ.
