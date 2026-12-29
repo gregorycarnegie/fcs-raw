@@ -413,7 +413,7 @@ and [fuzzers](https://github.com/gregorycarnegie/fcs-raw/actions/runs/5260761202
 38fee8b, [as 0.1.1](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52627050605). On the photos again no sample or picture differs;
 decoding takes 100% of the time and developing 103%, with 740 MB at the peak.
 
-**Before the next release** — Record a baseline from 0.3.0 with `release.ps1 -Record`: the one in use is of 0.2.0.
+The next release is compared with 0.3.0: what `release.ps1` wrote for 5e1030d is the runner's baseline now.
 
 - [x] Keep `#![forbid(unsafe_code)]` and the MIT OR Apache-2.0 licensing policy for `fcs-raw`.
   [Document provenance](docs/PROVENANCE.md), compatible licenses and redistribution rights
