@@ -107,5 +107,4 @@ working, and for output sharpening, a DNG's gain tables and late corrections, an
 [`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/companions.yml)
 can build, and that has not run.
 
-Before publishing: release the `fcs-raw` they need, which is later than 0.2.0, and name it in
-`crates/Cargo.toml`.
+Before publishing: release the `fcs-raw` they need, 0.3.0, which `crates/Cargo.toml` names.
