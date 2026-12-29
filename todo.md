@@ -46,7 +46,7 @@ measured results. Record the test conditions and actual results before checking 
   **Result** — `.github/workflows/photos.yml`, called for release tags by `ci.yml`, runs
   `tools/corpus/release.ps1` with `FCS_RAW_RELEASE` set: a missing or empty folder, or
   `FCS_RAW_EVERY`, fails it. The photos are private, so it needs a self-hosted runner labelled
-  `photos`, and none is registered yet: until one is, a release tag waits on it.
+  `raw-photos`, and none is registered yet: until one is, a release tag waits on it.
 - [x] Version the fixture manifest. Check expected cameras, formats, charts and large images.
   Record discovered, attempted, compared, skipped and refused counts with reasons. Separate
   sensor data, linear RAW and rendered fallbacks. Count damage independently of source.
