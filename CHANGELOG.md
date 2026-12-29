@@ -65,6 +65,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [0.2.0] - 2026-12-28
 
+Not on crates.io: its changes came there with 0.3.0.
+
 ### Added
 
 - `edit`: an editor. `DevelopParams` are the settings, saved as versioned JSON; `Editor` renders
@@ -161,5 +163,5 @@ First release.
 
 [Unreleased]: https://github.com/gregorycarnegie/fcs-raw/compare/v0.3.0...HEAD
 [0.3.0]: https://crates.io/crates/fcs-raw/0.3.0
-[0.2.0]: https://crates.io/crates/fcs-raw/0.2.0
+[0.2.0]: https://github.com/gregorycarnegie/fcs-raw/tree/85e0812db659507195fb33e0226811acd33c63b5
 [0.1.0]: https://crates.io/crates/fcs-raw/0.1.0

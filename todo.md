@@ -307,7 +307,7 @@ and validate its workflow before publishing each companion crate.
   display stages for 60 fps 2560px+ previews on low-core-count machines, verified within 1 LSB of
   the CPU reference.
   - **Result** — Built, in `crates/fcs-raw-gpu`; at most 1 level apart in 27 settings × 4 views.
-  - **Not done** — Publishing: it needs a release of `fcs-raw` with `edit::stage`, and a consumer.
+  - **Not done** — Publishing: it needs a consumer. `fcs-raw` 0.3.0, which has `edit::stage`, is out.
 - [x] **Acceptance test** — Measure cold start, transfers, readback, peak memory and p95
   latency on named hardware. For supported adjustments, target 16.7 ms per warm preview
   and at most one 8-bit level of error. Test CPU fallback when no adapter is available.
@@ -321,22 +321,25 @@ and validate its workflow before publishing each companion crate.
 
 ### C ABI (`fcs-raw-capi`) and Python (`fcs-raw-py`)
 
-- [ ] Implement and publish `fcs-raw-capi` covering `inspect`, `decode`,
+- [x] Implement and publish `fcs-raw-capi` covering `inspect`, `decode`,
   `Editor` (8/16/f32, ROI, cancel/ticket), `metadata` + `Sidecar`, and `export`.
-  - **Result** — Built with all of that, in `crates/fcs-raw-capi`.
-  - **Not done** — Publishing, as for the GPU crate.
+  - **Result** — Built with all of that, in `crates/fcs-raw-capi`. [0.1.1](https://github.com/gregorycarnegie/fcs-raw/releases/tag/companions-v0.1.1)
+    has it for Windows, Linux and macOS, x86-64 and ARM64: a program built from each gives the same picture with the
+    shared and the static library. No consumer has tried it yet.
 - [x] Generate C headers with `cbindgen` (checked in CI) and test ownership/thread-safety under
   AddressSanitizer / ThreadSanitizer.
   - **Result** — `tests/header.rs` compares it. `check.sh` runs `tests/client.c` under both on Linux: nothing
     found, and a use after free and a race that were planted were. `companions.yml` runs them on GitHub, and
     they pass.
-- [ ] Implement and publish `fcs-raw-py` (`PyO3`, `abi3` for Python 3.11+) with zero-copy
+- [x] Implement and publish `fcs-raw-py` (`PyO3`, `abi3` for Python 3.11+) with zero-copy
   `memoryview` / NumPy buffer protocol, GIL release during decode/render, `KeyboardInterrupt`
   cancellation wiring, and prebuilt wheels for Windows, Linux, and macOS (x86-64 & ARM64).
   - **Result** — Built, in `crates/fcs-raw-py`. NumPy shares its memory, another thread waits 18 ms at most, and
     Ctrl+C 0.1 s into a 3.1 s render ends it at 0.16 s. `companions.yml` makes and tests wheels for Windows, Linux and macOS,
     x86-64 and ARM64 each.
-  - **Not done** — Publishing, as for the GPU crate.
+  - **Result, publishing** — 0.1.1 is [on PyPI](https://pypi.org/project/fcs-raw/), for glibc 2.28 and later on Linux.
+    The x86-64 Linux wheel of 0.1.0 needs glibc 2.43, which few systems have. No consumer has tried it yet, and
+    there is no source package, so none for Alpine.
 - [x] **Acceptance test** — Run C and Python clients through inspection, editing, sidecar
   conflicts, cancellation and export. Check buffer lifetimes, errors and sample parity
   with Rust. Compare encoded bytes only where the encoder guarantees deterministic output.
@@ -404,6 +407,13 @@ These are for 0.3.0, at da1d30c, on GitHub: [CI](https://github.com/gregorycarne
 [photos](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550981401). What was done by hand was done just
 before it was committed; since then the code has changed only in cancelling on the graphics card and in the
 histogram of brightness.
+
+0.3.0 was released from 5e1030d, whose crate has the same code: [tests, proofs, photos and publishing](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52608023476)
+and [fuzzers](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52607612023) pass there, and so do the companions at
+38fee8b, [as 0.1.1](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52627050605). On the photos again no sample or picture differs;
+decoding takes 100% of the time and developing 103%, with 740 MB at the peak.
+
+**Before the next release** — Record a baseline from 0.3.0 with `release.ps1 -Record`: the one in use is of 0.2.0.
 
 - [x] Keep `#![forbid(unsafe_code)]` and the MIT OR Apache-2.0 licensing policy for `fcs-raw`.
   [Document provenance](docs/PROVENANCE.md), compatible licenses and redistribution rights
