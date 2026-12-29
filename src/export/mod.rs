@@ -27,17 +27,42 @@
 //! says. Sizes and thumbnail are the new picture's, never the raw file's.
 //!
 //! **What is lossless.** All but JPEG: samples come back as they were given.
+//!
+//! **HDR.** [`ColorSpace::Rec2100Pq`] and [`ColorSpace::Rec2100Hlg`] go into 16-bit PNG, TIFF and
+//! JPEG XL. A JPEG holds the picture for other displays and what makes it HDR beside it:
+//!
+//! ```no_run
+//! # use fcs_raw::edit::{Control, DevelopParams, Editor, View};
+//! # use fcs_raw::export::{Codec, Export, Picture};
+//! # use fcs_raw::ColorSpace;
+//! # let editor = Editor::new(fcs_raw::decode(&std::fs::read("photo.cr3")?)?);
+//! let (mut params, control) = (DevelopParams::default(), Control::default());
+//! let view = View::fit(2048).space(ColorSpace::DisplayP3);
+//! let image = editor.render_rgb8(&params, &view, &control)?;
+//! // Linear light has no tone curve to brighten it: exposure sets how bright the HDR picture is.
+//! params.exposure += 1.5;
+//! let light = editor.render_linear(&params, &view.space(ColorSpace::LinearRec2020), &control)?;
+//! let jpeg = Export::new(Codec::Jpeg { quality: 90 })
+//!     .encode(&Picture::rgb8(&image, ColorSpace::DisplayP3).hdr(&light))?;
+//! let pq = light.into_space(ColorSpace::Rec2100Pq).to_rgb16();
+//! let png = Export::new(Codec::Png).encode(&Picture::rgb16(&pq, ColorSpace::Rec2100Pq))?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod dng;
+mod gain_map;
+mod ljpeg;
 mod png;
 
 use crate::develop::color::{self, held};
+use crate::develop::hdr;
 pub use dng::Dng;
 
-use crate::metadata::{Keep, Metadata, Redact, Rendered, Value, resolution};
+use crate::metadata::{Keep, Metadata, Redact, Rendered, Value, Xmp, extended, resolution};
 use crate::tiff::tags as tag;
 use crate::tiff::write::{self, Directory};
-use crate::{ColorSpace, Error, IccProfile, Result, Rgb8, Rgb16, jpeg_file, orient};
+use crate::{ColorSpace, Error, IccProfile, Result, Rgb8, Rgb16, RgbF32, orient};
+use gain_map::{GainMap, Hdr};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder};
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use rayon::prelude::*;
@@ -88,6 +113,7 @@ pub struct Picture<'a> {
     orientation: u16,
     space: Option<ColorSpace>,
     profile: IccProfile,
+    hdr: Option<&'a RgbF32>,
 }
 
 impl<'a> Picture<'a> {
@@ -99,6 +125,7 @@ impl<'a> Picture<'a> {
             orientation: 1,
             space: Some(space),
             profile: IccProfile::of(space),
+            hdr: None,
         }
     }
 
@@ -123,7 +150,16 @@ impl<'a> Picture<'a> {
             orientation: 1,
             space: None,
             profile: profile.clone(),
+            hdr: None,
         }
+    }
+
+    /// Has a JPEG look like `hdr` on a display that can: light where 1 is this picture's white and
+    /// more is brighter, of the same photo at the same size. It is kept as a gain map (ISO 21496-1
+    /// and Ultra HDR) that programs without HDR pass over. Only [`Codec::Jpeg`] holds one.
+    pub fn hdr(mut self, hdr: &'a RgbF32) -> Self {
+        self.hdr = Some(hdr);
+        self
     }
 
     /// Turns the picture upright as it is saved, by an EXIF `orientation`.
@@ -188,6 +224,11 @@ impl<'a> Export<'a> {
         let channels = picture.profile.channels();
         let turned = turned(picture, channels)?;
         let (width, height) = (turned.width, turned.height);
+        if turned.bits() == 8 && picture.space.is_some_and(ColorSpace::is_hdr) {
+            return Err(Error::Unsupported(
+                "8 bits are too few for PQ or HLG: render in 16".into(),
+            ));
+        }
         let srgb = picture.space == Some(ColorSpace::Srgb);
         let (tags, xmp) = match self.metadata {
             Some(m) => {
@@ -205,8 +246,22 @@ impl<'a> Export<'a> {
             xmp,
             icc: self.profile.then(|| picture.profile.bytes()),
         };
+        let hdr = match (picture.hdr, self.codec) {
+            (None, _) => None,
+            (Some(hdr), Codec::Jpeg { .. }) => {
+                let size = (hdr.width, hdr.height);
+                let (width, height, pixels) = turn(size, picture.orientation, 3, &hdr.pixels)?;
+                Some(Hdr {
+                    width,
+                    height,
+                    pixels,
+                    space: hdr.space,
+                })
+            }
+            _ => return Err(Error::Unsupported("only JPEG holds a gain map".into())),
+        };
         match self.codec {
-            Codec::Jpeg { quality } => jpeg(&turned, about, quality),
+            Codec::Jpeg { quality } => jpeg(&turned, about, quality, hdr),
             Codec::Png => png::encode(&turned, about),
             Codec::Tiff { compress } => tiff(&turned, about, compress),
             Codec::JpegXl => jpeg_xl(&turned, about),
@@ -271,33 +326,36 @@ impl Upright<'_> {
     }
 }
 
-fn turned<'a>(picture: &Picture<'a>, channels: usize) -> Result<Upright<'a>> {
-    fn turn<'a, T: Copy + Default>(
-        picture: &Picture,
-        channels: usize,
-        all: &'a [T],
-    ) -> Result<(usize, usize, Cow<'a, [T]>)> {
-        let (w, h) = (picture.width, picture.height);
-        let expected = w.checked_mul(h).and_then(|n| n.checked_mul(channels));
-        if expected != Some(all.len()) || all.is_empty() {
-            return Err(Error::Inconsistent(format!(
-                "{} samples do not fill {w}x{h} pixels of {channels}",
-                all.len()
-            )));
-        }
-        if !(2..=8).contains(&picture.orientation) {
-            return Ok((w, h, Cow::Borrowed(all)));
-        }
-        let (w, h, all) = orient::upright(w, h, channels, all.to_vec(), picture.orientation);
-        Ok((w, h, Cow::Owned(all)))
+/// Samples of a picture of `w` by `h`, upright, and its size then.
+fn turn<T: Copy + Default>(
+    (w, h): (usize, usize),
+    orientation: u16,
+    channels: usize,
+    all: &[T],
+) -> Result<(usize, usize, Cow<'_, [T]>)> {
+    let expected = w.checked_mul(h).and_then(|n| n.checked_mul(channels));
+    if expected != Some(all.len()) || all.is_empty() {
+        return Err(Error::Inconsistent(format!(
+            "{} samples do not fill {w}x{h} pixels of {channels}",
+            all.len()
+        )));
     }
+    if !(2..=8).contains(&orientation) {
+        return Ok((w, h, Cow::Borrowed(all)));
+    }
+    let (w, h, all) = orient::upright(w, h, channels, all.to_vec(), orientation);
+    Ok((w, h, Cow::Owned(all)))
+}
+
+fn turned<'a>(picture: &Picture<'a>, channels: usize) -> Result<Upright<'a>> {
+    let (size, orientation) = ((picture.width, picture.height), picture.orientation);
     let (width, height, data) = match picture.samples {
         Samples::Eight(all) => {
-            let (w, h, all) = turn(picture, channels, all)?;
+            let (w, h, all) = turn(size, orientation, channels, all)?;
             (w, h, Data::Eight(all))
         }
         Samples::Sixteen(all) => {
-            let (w, h, all) = turn(picture, channels, all)?;
+            let (w, h, all) = turn(size, orientation, channels, all)?;
             (w, h, Data::Sixteen(all))
         }
     };
@@ -340,11 +398,12 @@ fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize,
                 for sy in picks(y, h, picture.height) {
                     for sx in picks(x, w, picture.width) {
                         let at = (sy * picture.width + sx) * 3;
-                        let value = |c: usize| match &picture.data {
-                            Data::Eight(all) => f32::from(all[at + c]) / 255.0,
-                            Data::Sixteen(all) => f32::from(all[at + c]) / 65535.0,
-                        };
-                        (0..3).for_each(|c| sum[c] += space.decode(value(c)));
+                        let light =
+                            space.decode_rgb(std::array::from_fn(|c| match &picture.data {
+                                Data::Eight(all) => f32::from(all[at + c]) / 255.0,
+                                Data::Sixteen(all) => f32::from(all[at + c]) / 65535.0,
+                            }));
+                        (0..3).for_each(|c| sum[c] += light[c]);
                         count += 1.0;
                     }
                 }
@@ -359,7 +418,7 @@ fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize,
     done.ok().map(|()| (jpeg, w, h))
 }
 
-fn jpeg(picture: &Upright, about: About, quality: u8) -> Result<Vec<u8>> {
+fn jpeg(picture: &Upright, about: About, quality: u8, hdr: Option<Hdr>) -> Result<Vec<u8>> {
     let refused = |what: &str| Error::Unsupported(format!("JPEG {what}"));
     let Data::Eight(samples) = &picture.data else {
         return Err(refused("holds 8-bit samples only: render in 8 bits"));
@@ -377,6 +436,8 @@ fn jpeg(picture: &Upright, about: About, quality: u8) -> Result<Vec<u8>> {
     let size = |v: usize| u16::try_from(v).map_err(|_| refused("has at most 65535 pixels a side"));
     let (width, height) = (size(picture.width)?, size(picture.height)?);
     let failed = |e: jpeg_encoder::EncodingError| Error::Unsupported(format!("JPEG: {e}"));
+    let map = hdr.map(|hdr| GainMap::new(picture, &hdr, quality));
+    let map = map.transpose()?;
     let mut out = Vec::new();
     let mut encoder = Encoder::new(&mut out, quality);
     encoder.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
@@ -395,10 +456,18 @@ fn jpeg(picture: &Upright, about: About, quality: u8) -> Result<Vec<u8>> {
             .add_exif_metadata(&write::file(&chain)?)
             .map_err(failed)?;
     }
-    if let Some(xmp) = &about.xmp {
-        let body = [jpeg_file::XMP, xmp.as_bytes()].concat();
-        // shortcut: XMP over 64 KiB is refused; split it into extended segments if anyone needs it.
-        encoder.add_app_segment(1, body).map_err(failed)?;
+    if about.xmp.is_some() || map.is_some() {
+        let xmp = about.xmp.map(|xmp| Xmp::parse(xmp.as_bytes()));
+        let xmp = xmp.transpose()?.unwrap_or_default();
+        let added = map.as_ref().map(GainMap::in_xmp).unwrap_or_default();
+        for body in extended::segments(xmp, &added)? {
+            encoder.add_app_segment(1, body).map_err(failed)?;
+        }
+    }
+    if map.is_some() {
+        for body in GainMap::segments()? {
+            encoder.add_app_segment(2, body).map_err(failed)?;
+        }
     }
     if let Some(icc) = about.icc {
         encoder.add_icc_profile(icc).map_err(failed)?;
@@ -406,6 +475,9 @@ fn jpeg(picture: &Upright, about: About, quality: u8) -> Result<Vec<u8>> {
     encoder
         .encode(samples, width, height, kind)
         .map_err(failed)?;
+    if let Some(map) = map {
+        map.follow(&mut out)?;
+    }
     Ok(out)
 }
 
@@ -440,6 +512,8 @@ fn tiff(picture: &Upright, about: About, compress: bool) -> Result<Vec<u8>> {
         })
         .collect();
     let mut main = about.tags;
+    // TIFF asks for one, also where no metadata is kept.
+    resolution(&mut main);
     main.long(tag::IMAGE_WIDTH, &[picture.width])?;
     main.long(tag::IMAGE_LENGTH, &[picture.height])?;
     main.short(tag::BITS_PER_SAMPLE, &vec![bits.into(); channels]);
@@ -482,8 +556,15 @@ fn jpeg_xl(picture: &Upright, about: About) -> Result<Vec<u8>> {
         }
     };
     let threads = rayon::current_num_threads().min(255) as u8;
-    let options = EncoderOptions::new(picture.width, picture.height, zune::ColorSpace::RGB, depth)
-        .set_num_threads(threads);
+    let mut options =
+        EncoderOptions::new(picture.width, picture.height, zune::ColorSpace::RGB, depth)
+            .set_num_threads(threads);
+    // How bright the highest number is.
+    match space {
+        ColorSpace::Rec2100Pq => options = options.set_intensity_target(hdr::PQ_PEAK),
+        ColorSpace::Rec2100Hlg => options = options.set_intensity_target(hdr::HLG_PEAK),
+        _ => {}
+    }
     let point = |[x, y]: [f32; 2]| zune::SingleColorPrimary {
         x: x.into(),
         y: y.into(),
@@ -500,6 +581,8 @@ fn jpeg_xl(picture: &Upright, about: About) -> Result<Vec<u8>> {
     encoder.set_color_characteristics(match space {
         // 2.2 for Adobe's 563/256: at most a thirtieth of an 8-bit step apart.
         ColorSpace::AdobeRgb => zune::ColorCharacteristics::Gamma2p2,
+        ColorSpace::Rec2100Pq => zune::ColorCharacteristics::PQ,
+        ColorSpace::Rec2100Hlg => zune::ColorCharacteristics::HLG,
         _ if space.is_linear() => zune::ColorCharacteristics::Linear,
         _ => zune::ColorCharacteristics::sRGB,
     });

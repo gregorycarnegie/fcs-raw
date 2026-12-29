@@ -5,6 +5,7 @@ pub(crate) mod cmyg;
 pub(crate) mod color;
 pub(crate) mod demosaic;
 pub(crate) mod fit;
+pub(crate) mod hdr;
 
 use crate::dng::opcodes;
 use crate::{Error, Raw, Result};
@@ -90,6 +91,13 @@ pub enum ColorSpace {
     AcesCg,
     /// ACES2065-1 (AP0), white near D60, linear: it holds every colour there is.
     Aces2065_1,
+    /// ITU-R BT.2100 PQ, for HDR displays: BT.2020's primaries and SMPTE ST 2084's curve. Light of
+    /// 1 is counted as 203 cd/m², the reference white of BT.2408, and 49.3 as its top of 10,000.
+    /// Whole samples want 10 bits or more.
+    Rec2100Pq,
+    /// ITU-R BT.2100 HLG, for HDR displays: BT.2020's primaries and a curve that older displays show
+    /// too. Light of 1 comes to 203 cd/m² on its display of 1000, which 4.9 is the top of.
+    Rec2100Hlg,
 }
 
 impl ColorSpace {
@@ -101,7 +109,9 @@ impl ColorSpace {
             Self::DisplayP3 | Self::LinearDisplayP3 => color::p3_from_srgb(),
             Self::LinearProPhoto => color::prophoto_from_srgb(),
             Self::AdobeRgb => color::rgb_from_srgb(color::ADOBE_RGB, color::D65),
-            Self::LinearRec2020 => color::rgb_from_srgb(color::REC_2020, color::D65),
+            Self::LinearRec2020 | Self::Rec2100Pq | Self::Rec2100Hlg => {
+                color::rgb_from_srgb(color::REC_2020, color::D65)
+            }
             Self::AcesCg => color::rgb_from_srgb(color::AP1, aces),
             Self::Aces2065_1 => color::rgb_from_srgb(color::AP0, aces),
         }
@@ -109,7 +119,12 @@ impl ColorSpace {
 
     /// Whether whole samples are proportional to light, not encoded by a transfer curve.
     pub fn is_linear(self) -> bool {
-        !matches!(self, Self::Srgb | Self::DisplayP3 | Self::AdobeRgb)
+        !matches!(self, Self::Srgb | Self::DisplayP3 | Self::AdobeRgb) && !self.is_hdr()
+    }
+
+    /// Whether whole samples can say that something is brighter than white.
+    pub fn is_hdr(self) -> bool {
+        matches!(self, Self::Rec2100Pq | Self::Rec2100Hlg)
     }
 
     /// The chromaticities of its red, green and blue.
@@ -119,7 +134,7 @@ impl ColorSpace {
             Self::DisplayP3 | Self::LinearDisplayP3 => color::DISPLAY_P3,
             Self::LinearProPhoto => color::PROPHOTO,
             Self::AdobeRgb => color::ADOBE_RGB,
-            Self::LinearRec2020 => color::REC_2020,
+            Self::LinearRec2020 | Self::Rec2100Pq | Self::Rec2100Hlg => color::REC_2020,
             Self::AcesCg => color::AP1,
             Self::Aces2065_1 => color::AP0,
         }
@@ -134,7 +149,27 @@ impl ColorSpace {
         }
     }
 
-    /// Linear light in [0, 1] as this space's whole samples count it.
+    /// A colour's linear light as this space's whole samples count it, 0 to 1; what is outside the
+    /// space ends there, and NaN is 0.
+    pub(crate) fn encode_rgb(self, p: [f32; 3]) -> [f32; 3] {
+        match self {
+            Self::Rec2100Pq => p.map(hdr::pq),
+            Self::Rec2100Hlg => hdr::hlg(p),
+            _ => p.map(|v| self.encode(color::held(v, 0.0, 1.0))),
+        }
+    }
+
+    /// [`ColorSpace::encode_rgb`] undone.
+    #[cfg(feature = "export")]
+    pub(crate) fn decode_rgb(self, p: [f32; 3]) -> [f32; 3] {
+        match self {
+            Self::Rec2100Pq => p.map(hdr::from_pq),
+            Self::Rec2100Hlg => hdr::from_hlg(p),
+            _ => p.map(|v| self.decode(v)),
+        }
+    }
+
+    /// Linear light in [0, 1] as the whole samples of a space that is not HDR count it.
     pub(crate) fn encode(self, v: f32) -> f32 {
         match self {
             Self::Srgb | Self::DisplayP3 => color::srgb_encode(v),
@@ -185,14 +220,15 @@ impl RgbF32 {
         Self { space, ..self }
     }
 
-    /// Whole samples: clipped to [0, 1], through the space's transfer curve, NaN as 0.
+    /// Whole samples: clipped to what the space holds, through its transfer curve, NaN as 0.
     fn whole<T: Copy + Send + Default>(&self, level: impl Fn(f32) -> T + Sync) -> Vec<T> {
         let mut out = vec![T::default(); self.pixels.len()];
-        let runs = out.par_chunks_mut(1 << 14);
-        runs.zip(self.pixels.par_chunks(1 << 14))
+        let runs = out.par_chunks_mut(3 << 12);
+        runs.zip(self.pixels.par_chunks(3 << 12))
             .for_each(|(out, run)| {
-                for (o, v) in out.iter_mut().zip(run) {
-                    *o = level(self.space.encode(color::held(*v, 0.0, 1.0)));
+                let out = out.as_chunks_mut::<3>().0;
+                for (o, p) in out.iter_mut().zip(run.as_chunks::<3>().0) {
+                    *o = self.space.encode_rgb(*p).map(&level);
                 }
             });
         out
@@ -257,6 +293,16 @@ impl Raw {
     /// [`Raw::develop16`] into another colour space. The samples carry no profile: a file they
     /// are saved to must name the space.
     pub fn develop16_in(&self, space: ColorSpace) -> Result<Rgb16> {
+        if space.is_hdr() {
+            let (width, height, pixels) = self.render(&space.srgb_to(), |v| v.to_array())?;
+            return Ok(RgbF32 {
+                width,
+                height,
+                pixels,
+                space,
+            }
+            .to_rgb16());
+        }
         let curve = &color::SRGB_CURVE_16;
         let encoded = |v: f32x8| v.to_array().map(|v| color::srgb16(curve, v));
         let (width, height, pixels) = match space {
@@ -579,7 +625,7 @@ const TILE: usize = 128;
 const PART: usize = 1 << 18;
 
 /// Output level, as a fraction of white, below which a lift stays linear.
-const KNEE: f32 = 0.75;
+pub(crate) const KNEE: f32 = 0.75;
 
 /// A balanced level in [0, 1] lifted by `lift` (2 to the exposure). A lift of one or less
 /// is linear. A greater one is linear up to [`KNEE`], about 0.4 EV below white, then rolls
@@ -1267,7 +1313,9 @@ pub(crate) mod tests {
             ColorSpace::LinearProPhoto,
             ColorSpace::AdobeRgb,
             ColorSpace::AcesCg,
-            ColorSpace::Aces2065_1
+            ColorSpace::Aces2065_1,
+            ColorSpace::Rec2100Pq,
+            ColorSpace::Rec2100Hlg
         )]
         space: ColorSpace,
     ) {
@@ -1316,6 +1364,32 @@ pub(crate) mod tests {
         expect_that!(light.to_rgb8().pixels, eq(&[0, 64, 128, 255, 0, 255]));
         let sixteen = light.to_rgb16().pixels;
         expect_that!(sixteen, eq(&[0, 16384, 32768, 65535, 0, 65535]));
+    }
+
+    /// White at 203 cd/m², light above it kept, and a finished picture ending at it.
+    #[rstest]
+    #[case(ColorSpace::Rec2100Pq, 0.5807, 0.7518)]
+    #[case(ColorSpace::Rec2100Hlg, 0.75, 1.0)]
+    #[gtest]
+    fn hdr_spaces_count_light_above_white(
+        #[case] space: ColorSpace,
+        #[case] white: f32,
+        #[case] bright: f32,
+    ) {
+        let light = RgbF32 {
+            width: 2,
+            height: 1,
+            pixels: [1.0, 1000.0 / 203.0].map(|v| [v; 3]).concat(),
+            space,
+        };
+        let level = |v: u16| f32::from(v) / 65535.0;
+        let got = light.to_rgb16().pixels;
+        expect_that!(level(got[0]), near(white, 1e-3));
+        expect_that!(level(got[3]), near(bright, 1e-3));
+        let mut raw = raw(3, None, vec![65535; 8 * 8 * 3], 8, 8);
+        raw.white = [65535.0; 3];
+        let got = raw.develop16_in(space).unwrap().pixels;
+        expect_that!(level(got[100]), near(white, 2e-3));
     }
 
     /// The same picture in Adobe RGB, by way of a space that has all its colours.

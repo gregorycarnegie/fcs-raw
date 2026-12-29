@@ -202,6 +202,10 @@ fn an_x3f_says_it_in_its_preview_or_its_properties() {
     let first = &all.tags[all.tags.len() - 6];
     expect_that!((&*first.directory, first.id), eq(("PROP", 0)));
     expect_that!(first.name.as_deref(), some(eq("CAMMANUF")));
+    let shutter = |list: &[_]| told(&x3f(&[(b"PROP", properties(list))])).0.shot.shutter;
+    let read = ("EXPTIME", "20940");
+    expect_that!(shutter(&[read]), some(eq(0.02094)));
+    expect_that!(shutter(&[read, ("SHUTTER", "0.006")]), some(eq(0.006)));
     let blank = [("FLENGTH", "0"), ("FLEQ35MM", "0"), ("CAMSERIAL", "")];
     let (_, all) = told(&x3f(&[(b"PROP", properties(&blank))]));
     expect_that!((all.focal_length, all.focal_length_35mm), eq((None, None)));
@@ -354,7 +358,11 @@ fn a_cr3_says_it_in_its_boxes() {
     use crate::camera::canon::cr3::{CANON_UUID, PREVIEW_UUID, XMP_UUID};
     let boxed = |kind: &[u8; 4], body: &[u8]| [&be32(body.len() + 8), kind, body].concat();
     let own = |fields: &[Entry]| [b"II*\0\x08\0\0\0", &directory(8, fields)[..]].concat();
-    let main = own(&[text(MAKE, "Canon"), Entry(ORIENTATION, 3, vec![6])]);
+    let main = own(&[
+        text(MAKE, "Canon"),
+        text(MODEL, "Canon EOS R5"),
+        Entry(ORIENTATION, 3, vec![6]),
+    ]);
     let shot = own(&[Entry(0x920A, 5, vec![24, 1])]);
     let mut settings = vec![0; 30];
     settings[22] = 61182;
@@ -377,6 +385,31 @@ fn a_cr3_says_it_in_its_boxes() {
     let held = [&PREVIEW_UUID[..], &[0; 8], &boxed(b"PRVW", &held)].concat();
     let packet = boxed(b"uuid", &[&XMP_UUID[..], PACKET.as_bytes()].concat());
 
+    // The state is in a track beside the image: a record that holds one that holds a note.
+    let record = |body: &[u8], head: &[u8]| {
+        let len = (4 + head.len() + body.len()) as u32;
+        [&len.to_le_bytes()[..], head, body].concat()
+    };
+    let mut state = vec![0; 2805];
+    state[2801..2804].copy_from_slice(&[0x72, 0x11, 0x01]);
+    let state = own(&[Entry(0x0D, 7, state)]);
+    let state = record(&state, &[0x7C, 0x92, 0, 0]);
+    let state = record(&state, &[9, 0, 0, 0, 0, 0, 0, 0]);
+    let track = |at: usize| {
+        let size = [&[0; 4][..], &be32(state.len()), &be32(1)].concat();
+        let place = [&[0; 4][..], &be32(1), &[0; 4], &be32(at)].concat();
+        let table = [
+            boxed(b"stsd", &[0; 8]),
+            boxed(b"stsz", &size),
+            boxed(b"co64", &place),
+        ];
+        let table = boxed(b"minf", &boxed(b"stbl", &table.concat()));
+        boxed(b"trak", &boxed(b"mdia", &table))
+    };
+    let more = track(0).len() + about.len() + packet.len() + held.len() + 8;
+    let track = track(seed("canon.cr3").len() + more);
+    let about = [about, track].concat();
+
     // At the end of its first box, so that the samples come that much later.
     let mut file = seed("canon.cr3");
     let find = |file: &[u8], what: &[u8]| file.windows(4).position(|w| w == what).unwrap();
@@ -387,7 +420,7 @@ fn a_cr3_says_it_in_its_boxes() {
     file[place..place + 4].copy_from_slice(&be32(samples + about.len()));
     file[moov..moov + 4].copy_from_slice(&be32(len + about.len()));
     file.splice(moov + len..moov + len, about);
-    file.extend([packet, boxed(b"uuid", &held)].concat());
+    file.extend([packet, boxed(b"uuid", &held), state].concat());
     crate::decode(&file).unwrap();
     let (inspection, all) = told(&file);
     shows(&file, &inspection, &picture);
@@ -398,6 +431,7 @@ fn a_cr3_says_it_in_its_boxes() {
         all.camera.lens_id.unwrap().numbers,
         elements_are![eq(&61182)]
     );
+    expect_that!(all.camera.shutter_count, some(eq(70_002)));
     let gps = all.gps.unwrap();
     expect_that!(gps.fix, some(eq(false)));
     let direction = gps.direction.unwrap();

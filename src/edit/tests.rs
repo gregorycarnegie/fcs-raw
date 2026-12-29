@@ -55,13 +55,13 @@ pub(super) fn scene(x: f32, y: f32) -> [f32; 3] {
 }
 
 /// How far two pictures are apart at most.
-fn apart(a: &RgbF32, b: &RgbF32) -> f32 {
+pub(super) fn apart(a: &RgbF32, b: &RgbF32) -> f32 {
     assert_that!((a.width, a.height), eq((b.width, b.height)));
     let each = a.pixels.iter().zip(&b.pixels).map(|(a, b)| (a - b).abs());
     each.fold(0.0, f32::max)
 }
 
-fn quiet() -> Control<'static> {
+pub(super) fn quiet() -> Control<'static> {
     Control::default()
 }
 
@@ -468,6 +468,75 @@ fn renders_stop_when_asked_or_when_a_newer_one_wins() {
     );
 }
 
+/// Other languages have it as a number.
+#[gtest]
+fn a_ticket_is_a_number_and_back() {
+    let raw = sensor(None, 16, 16, scene);
+    let editor = Editor::new(&raw);
+    let numbers = [(); 2].map(|()| u64::from(editor.ticket()));
+    expect_that!(numbers, eq([1, 2]));
+    expect_that!(numbers.map(|n| u64::from(Ticket::from(n))), eq(numbers));
+}
+
+/// Of three renders the second waits while the first is made, and by its turn there is a third.
+#[test]
+fn an_overtaken_render_does_not_begin() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 160, 120, scene);
+    let editor = Editor::new(&raw);
+    let render = |ticket, progress: &(dyn Fn(f32) + Sync)| {
+        let control = Control::default().ticket(ticket).progress(progress);
+        editor.render(&DevelopParams::default(), &View::full(), &control)
+    };
+    let cancelled = |r: crate::Result<RgbF32>| matches!(r, Err(Error::Cancelled(_)));
+    let [first, second] = [(); 2].map(|()| std::sync::Barrier::new(2));
+    let (begun, met) = (AtomicBool::new(false), std::sync::Once::new());
+    std::thread::scope(|s| {
+        let ticket = editor.ticket();
+        let hold = |_: f32| {
+            met.call_once(|| {
+                first.wait();
+                second.wait();
+            });
+        };
+        let a = s.spawn(move || render(ticket, &hold));
+        first.wait();
+        let ticket = editor.ticket();
+        let tell = |_: f32| begun.store(true, Ordering::Relaxed);
+        let b = s.spawn(move || render(ticket, &tell));
+        // Time for it to begin, if it would.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let last = editor.ticket();
+        second.wait();
+        assert!(cancelled(a.join().unwrap()));
+        assert!(cancelled(b.join().unwrap()));
+        assert!(!begun.load(Ordering::Relaxed));
+        assert!(render(last, &|_| ()).is_ok());
+    });
+}
+
+/// A thread that waits for its part of a picture takes up another tile, and must not wait for itself.
+#[test]
+fn tiles_rendered_by_rayons_threads_end() {
+    let raw = sensor(Some(Cfa::bayer(RGGB)), 240, 180, scene);
+    let mut params = DevelopParams::default();
+    params.tone.shadows = 0.4;
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for _ in 0..12 {
+            let editor = Editor::new(&raw);
+            let tiles = (0..48usize).into_par_iter();
+            tiles.for_each(|i| {
+                let view = View::full().region((i % 8 * 24, i / 8 * 24, 24, 24));
+                let control = Control::default().ticket(Ticket(0));
+                editor.render(&params, &view, &control).unwrap();
+            });
+        }
+        tell.send(())
+    });
+    let ended = told.recv_timeout(std::time::Duration::from_secs(60));
+    assert!(ended.is_ok(), "they wait for each other");
+}
+
 #[test]
 fn progress_only_rises_and_ends_at_one() {
     let raw = sensor(Some(Cfa::bayer(RGGB)), 160, 120, scene);
@@ -531,7 +600,12 @@ fn error_of(raw: &Raw, params: &DevelopParams, light: impl Fn(f32, f32) -> [f32;
 }
 
 /// A sensor that takes sRGB as it is.
-fn plain_sensor(cfa: Option<Cfa>, w: usize, h: usize, light: impl Fn(f32, f32) -> [f32; 3]) -> Raw {
+pub(super) fn plain_sensor(
+    cfa: Option<Cfa>,
+    w: usize,
+    h: usize,
+    light: impl Fn(f32, f32) -> [f32; 3],
+) -> Raw {
     let mut raw = sensor(cfa, w, h, light);
     (raw.neutral, raw.xyz_to_cam, raw.exposure) = ([1.0; 3], None, 0.0);
     raw
@@ -777,7 +851,7 @@ fn clipped_colours_take_after_their_surroundings(#[case] bright: [f32; 3]) {
 
 /// A colour profile file of one D65 matrix, `red` its red over a plain one's, for the camera
 /// `camera`, with a tone curve and an exposure offset.
-fn dcp(red: u32, camera: &str) -> ColorProfile {
+pub(super) fn dcp(red: u32, camera: &str) -> ColorProfile {
     use crate::dng::tests::{Field, build, image_fields};
     let text = |tag, s: &str| Field(tag, 2, s.bytes().chain([0]).map(u32::from).collect());
     let one = 1000;
@@ -905,6 +979,81 @@ fn calibrated_colour_does_not_depend_on_the_picture_style() {
     }
 }
 
+/// A camera's own measured colours come after a file's or a given profile, and before its maker's.
+#[gtest]
+fn a_measured_camera_has_its_own_colours_where_none_are_given() {
+    let mut raw = crate::develop::tests::raw(
+        1,
+        Some([0, 1, 1, 2]),
+        (0..48 * 32).map(|i| 2000 + i * 37 % 9000).collect(),
+        48,
+        32,
+    );
+    raw.color_source = crate::ColorSource::Preview;
+    raw.neutral = [0.5, 1.0, 0.6];
+    raw.xyz_to_cam = color::xyz_to_cam_for(&color::IDENTITY);
+    let used = |raw: &Raw, params: &DevelopParams| {
+        let editor = Editor::new(raw);
+        let picture = editor.render(params, &View::full(), &quiet()).unwrap();
+        (editor.profile_used(params).unwrap(), picture)
+    };
+    let neutral = DevelopParams {
+        rendering: Rendering::Neutral,
+        ..Default::default()
+    };
+    let old = DevelopParams {
+        measured_colors: 0,
+        ..neutral.clone()
+    };
+    for (make, model, name) in [
+        (
+            "Canon",
+            "Canon EOS 5D",
+            Some("Canon EOS 5D, rawtoaces-data"),
+        ),
+        (
+            "Canon",
+            "Canon EOS REBEL T3i",
+            Some("Canon EOS 600D, rawtoaces-data"),
+        ),
+        (
+            "NIKON CORPORATION",
+            "NIKON D800",
+            Some("Nikon D800E, rawtoaces-data"),
+        ),
+        ("SONY", "ILCE-7RM5", Some("Sony ILCE-7RM4, rawtoaces-data")),
+        ("Canon", "Canon EOS 5D Mark", None),
+        ("SONY", "EOS 5D", None),
+        ("", "", None),
+    ] {
+        raw.shot.make = Some(make.into());
+        raw.shot.model = Some(model.into());
+        let (is, one) = used(&raw, &neutral);
+        expect_that!(is.name.as_deref(), eq(name), "{model}");
+        expect_false!(is.given);
+        let (was, two) = used(&raw, &old);
+        expect_that!(was.source, eq(crate::ColorSource::Maker));
+        let source = match name {
+            Some(_) => crate::ColorSource::Measured,
+            None => crate::ColorSource::Maker,
+        };
+        expect_that!(is.source, eq(source));
+        expect_that!(one != two, eq(name.is_some()), "{model}");
+    }
+    // The picture the camera made still goes first where it is asked for.
+    raw.shot.make = Some("Canon".into());
+    raw.shot.model = Some("Canon EOS 5D".into());
+    let (is, _) = used(&raw, &DevelopParams::default());
+    expect_that!(is.source, eq(crate::ColorSource::Preview));
+    // And what an edit was made with, whatever there is now.
+    let recorded = Editor::new(&raw).recorded(&old).unwrap();
+    let later = DevelopParams {
+        measured_colors: 1,
+        ..recorded
+    };
+    expect_that!(used(&raw, &later).0.source, eq(crate::ColorSource::Maker));
+}
+
 /// Distortion and darkened corners are each corrected once: by the DNG's opcodes, or else by the
 /// profile given, or else by the camera's own data.
 #[gtest]
@@ -936,6 +1085,16 @@ fn every_lens_correction_runs_once() {
     expect_that!(render(&noted, None), eq(&given(&own)));
     expect_that!(render(&noted, Some(other.clone())), eq(&given(&other)));
     expect_that!(apart(&given(&own), &given(&other)), gt(0.01));
+    // Data that version 0.2 could not read stays out of the edits it saved.
+    let old = DevelopParams::from_json(r#"{"version":1}"#).unwrap();
+    let render_old = |raw: &Raw| {
+        let picture = Editor::new(raw).render_linear(&old, &View::full(), &quiet());
+        picture.unwrap()
+    };
+    expect_that!(render_old(&noted), eq(&given(&own)));
+    noted.lens.as_mut().unwrap().name = crate::metadata::LENS_DATA_2.into();
+    expect_that!(render(&noted, None), eq(&given(&own)));
+    expect_that!(render_old(&noted), eq(&render(&plain, None)));
     // Opcodes that did both leave nothing to do, whatever else there is.
     let mut dng = plain.clone();
     dng.warp = Some(Warp {
@@ -1406,7 +1565,9 @@ fn what_is_kept_fits_its_limit() {
             latest: &editor.latest,
             done: Mutex::new(0.0),
         };
-        let made = editor.camera(&plan, 0..40, 0..30, &progress, 1.0).unwrap();
+        let made = editor
+            .camera(&plan, (0..40, 0..30), &progress, 1.0)
+            .unwrap();
         expect_that!((made.w, made.h), eq((40, 30)));
         expect_that!(editor.kept().len(), eq(kept), "{limit}");
     }
@@ -1481,4 +1642,18 @@ fn an_empty_crop_is_no_picture() {
             contains_substring("empty crop")
         );
     }
+}
+
+/// A place off the picture still gives a pixel of it to look at.
+#[rstest]
+#[case(4.0..6.0, 2.0, 0..5)]
+#[case(12.0..14.0, 2.0, 4..9)]
+#[case(-50.0..-40.0, 1.0, 0..1)]
+#[case(100.0..101.0, 1.0, 9..10)]
+fn what_is_near_is_in_the_picture(
+    #[case] at: std::ops::Range<f64>,
+    #[case] bin: f64,
+    #[case] want: std::ops::Range<usize>,
+) {
+    assert_that!(super::nearby(at, bin, 10), eq(&want));
 }

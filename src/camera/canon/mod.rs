@@ -6,3 +6,4 @@ mod cr3_lines;
 mod cr3_wavelet;
 pub(crate) mod crw;
 mod crw_lines;
+mod timed_records;

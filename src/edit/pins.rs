@@ -113,7 +113,7 @@ fn detail_is_what_it_was() {
                 let light = if far < 11.0 { 0.9 } else { 0.03 };
                 *p = [p[0] * light * tint, p[1] * light, p[2] * light * tint];
             }
-            detail.apply(&mut block);
+            detail.apply(&mut block, &mut Default::default());
             let gist = gist(flat(&block.data), 47 * 39);
             lines.push(format!("made {k}-{cfa}-{bin} {gist}"));
         }
@@ -491,7 +491,7 @@ fn masks_cover_what_they_did() {
                     }],
                     ..Mask::default()
                 };
-                let ready = Ready::new(&mask, w, h);
+                let ready = Ready::new(&mask, w, h, &[]);
                 let gist = gist(places().map(|at| ready.place(at)), n * m / 3);
                 lines.push(format!("place {k}-{join:?}-{w} {gist}"));
             }
@@ -517,7 +517,7 @@ fn masks_cover_what_they_did() {
                 amount: 0.8,
                 ..Mask::default()
             };
-            let ready = Ready::new(&mask, 300.0, 200.0);
+            let ready = Ready::new(&mask, 300.0, 200.0, &[]);
             let by_light = (0..=16).map(|i| ready.weight(1.0, i as f32 / 16.0, (350.0, 0.1)));
             let by_hue = (0..36).map(|i| ready.weight(0.9, 0.5, (i as f32 * 10.0, 0.03)));
             let (light, hue) = (gist(by_light, 4), gist(by_hue, 6));
@@ -775,7 +775,7 @@ fn a_look_asks_for_no_more_than_it_needs() {
     let mut params = DevelopParams::default();
     let asks = |params: &DevelopParams, scene: bool| {
         let space = ColorSpace::Srgb;
-        let look = Look::new(&raw, None, params, None, space, scene).unwrap();
+        let look = Look::new(&raw, None, params, None, &[], space, scene).unwrap();
         [look::needs_guide(params, scene), look.is_placed()]
     };
     assert_eq!(asks(&params, false), [false, false]);
@@ -816,7 +816,15 @@ fn pixels_come_out_as_they_did() {
         let editor = Editor::new(&raw);
         let guide = editor.guide(&params.sensor);
         for scene in [false, true] {
-            let look = Look::new(&raw, None, &params, Some(&guide), ColorSpace::Srgb, scene);
+            let look = Look::new(
+                &raw,
+                None,
+                &params,
+                Some(guide.clone()),
+                &[],
+                ColorSpace::Srgb,
+                scene,
+            );
             let look = look.unwrap();
             let plan = editor.plan(&params, &View::full());
             for (k, (x, y)) in [(2, 3), (40, 30)].into_iter().enumerate() {
@@ -833,7 +841,16 @@ fn pixels_come_out_as_they_did() {
     let raw = sensor(Some(Cfa::bayer(RGGB)), 64, 48, |_, _| [0.6, 0.03, 0.05]);
     let editor = Editor::new(&raw);
     let guide = editor.guide(&params.sensor);
-    let look = Look::new(&raw, None, &params, Some(&guide), ColorSpace::Srgb, true).unwrap();
+    let look = Look::new(
+        &raw,
+        None,
+        &params,
+        Some(guide.clone()),
+        &[],
+        ColorSpace::Srgb,
+        true,
+    )
+    .unwrap();
     let at = editor.plan(&params, &View::full()).at(20, 20);
     for (r, g) in [(2.0, 0.1), (2.0, 0.5), (2.4, 0.5), (2.4, 0.6)] {
         let made = look.pixel([r, g, g], Some(&at));

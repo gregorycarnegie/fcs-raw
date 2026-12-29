@@ -1,0 +1,112 @@
+name: Companions
+
+# fcs-raw-gpu, fcs-raw-capi and fcs-raw-py: crates/. Nothing here publishes them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["crates/**", "src/**", "Cargo.*", ".github/workflows/companions.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+
+defaults:
+  run:
+    working-directory: crates
+    shell: bash
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy, rustfmt
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # A processor that acts as a graphics card, as Windows has one of its own.
+      - name: Install a software Vulkan driver
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # The header is compared with the source here too.
+      - name: Test
+        run: cargo test --locked
+        env:
+          FCS_RAW_GPU: ${{ matrix.os != 'macos-latest' && '1' || '' }}
+
+  sanitizers:
+    name: C client under sanitizers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NIGHTLY: nightly-2026-10-11
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+          components: rust-src
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Run it plainly, for bad addresses and for races
+        run: ./fcs-raw-capi/check.sh plain address thread
+
+  wheels:
+    name: Python wheel (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: windows-arm64, os: windows-11-arm }
+          - { name: linux-x64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      # Its Linux builds are in the manylinux containers, for older systems to run them.
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/fcs-raw-py
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          args: --release --locked --out dist
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Test it
+        run: |
+          python -m pip install numpy fcs-raw-py/dist/*.whl
+          cargo run -q --locked -p fcs-raw-capi --example photo -- photo.dng
+          export FCS_RAW_PHOTO=photo.dng
+          export FCS_RAW_PARITY="$(cargo run -q --locked -p fcs-raw-capi --example parity -- photo.dng)"
+          python -m unittest discover -s fcs-raw-py/tests -v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.name }}
+          path: crates/fcs-raw-py/dist/*.whl

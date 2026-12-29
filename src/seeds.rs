@@ -41,6 +41,8 @@ fn edit_seeds() -> Vec<(&'static str, Vec<u8>)> {
         r#"{"exposure":0.7,"tone":{"contrast":0.2,"shadows":0.5}}"#,
         r#"{"frame":{"crop":[0.1,0.2,0.7,0.6]},"display":"agx"}"#,
         r#"{"white_balance":{"temperature":{"kelvin":4300.0,"tint":5.0}}}"#,
+        r#"{"spots":[{"at":[0.4,0.5],"from":[0.7,0.6],"radius":0.1}],
+            "local":[{"mask":{"shapes":[{"kind":{"alpha":{"name":"a"}}}]},"exposure":0.6}]}"#,
     ];
     let presets = presets.map(|json| {
         let params = crate::edit::DevelopParams::default().with_preset(json);

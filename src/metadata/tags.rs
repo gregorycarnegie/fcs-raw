@@ -193,6 +193,9 @@ pub(crate) enum Role {
     MakerSub(Vendor, u16),
 }
 
+/// Canon's tag for what the camera was at, whose layout changes with the model.
+pub(crate) const CANON_STATE: u16 = 0x0D;
+
 /// A directory of a file, and the TIFF its offsets count in.
 #[derive(Clone)]
 pub(crate) struct Directory<'a> {
@@ -472,6 +475,18 @@ pub(crate) fn directories(bytes: &[u8], format: Format) -> Vec<Directory<'_>> {
                     });
                 }
             }
+            // The state of the camera is beside the image, in a note of its own.
+            let state = cr3::timed_notes(bytes).into_iter().find_map(|tiff| {
+                let ifd = tiff.ifd(tiff.first_ifd).ok()?;
+                let is = ifd.has(CANON_STATE) && ifd.entries().len() <= MAX_ENTRIES;
+                is.then_some((tiff, ifd))
+            });
+            out.extend(state.map(|(tiff, ifd)| Directory {
+                path: "CTMD".into(),
+                role: Role::MakerSub(Vendor::Canon, CANON_STATE),
+                tiff,
+                ifd,
+            }));
         }
         Format::Crw | Format::Ari | Format::Lri | Format::Cam | Format::Headerless => {}
     }

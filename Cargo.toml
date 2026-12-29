@@ -18,6 +18,7 @@ include = [
     "/examples/edit.rs",
     "/examples/folder.rs",
     "/examples/latency.rs",
+    "/examples/lens.rs",
     "/examples/report.rs",
     "/testdata/",
     "/tests/",
@@ -94,7 +95,15 @@ name = "batch"
 required-features = ["edit", "export"]
 
 [[example]]
+name = "calibrate"
+required-features = ["edit"]
+
+[[example]]
 name = "demosaics"
+required-features = ["edit"]
+
+[[example]]
+name = "lens"
 required-features = ["edit"]
 
 [[example]]
@@ -120,3 +129,10 @@ required-features = ["edit", "export"]
 [profile.release]
 codegen-units = 1
 lto = true
+
+# For tests over folders of photos: the same samples, built in a fraction of the time.
+[profile.photos]
+inherits = "release"
+codegen-units = 16
+incremental = true
+lto = false

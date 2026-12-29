@@ -16,3 +16,4 @@ mutants.out*/
 .vscode/
 CLAUDE.md
 AGENTS.md
+__pycache__/

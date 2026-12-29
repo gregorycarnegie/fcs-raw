@@ -52,7 +52,7 @@ let jpeg = Export::new(Codec::Jpeg { quality: 90 })
 | Read and write metadata and sidecars | [METADATA.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/METADATA.md) |
 | Export JPEG, PNG, TIFF, JPEG XL and DNG | [EXPORT.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/EXPORT.md) |
 | See how accurate colour and lens corrections are | [COLOR.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/COLOR.md) |
-| Call it from C or Python: not published, what was tried | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
+| Call it from C or Python, or on a graphics card: not published yet | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
 
 ## Features
 
@@ -188,7 +188,8 @@ calls them, apart from the code around them, because Verus checks those files.
     codebook, bands and inverse wavelet (`vc5_lines.rs`, `vc5_wavelet.rs`), and bzip2's
     inverse Burrows-Wheeler transform (`bwt.rs`);
   - `camera/`: the line loops of Canon CR3 and CRW, Fujifilm, Kodak, Nikon, Olympus,
-    Panasonic, Pentax, Phase One, Samsung, Sigma and Sony, and CR3's 5/3 synthesis.
+    Panasonic, Pentax, Phase One, Samsung, Sigma and Sony, CR3's 5/3 synthesis, and the walk over
+    the records of its timed metadata (`timed_records.rs`).
 
   Every read stays in bounds, nothing overflows, and where a file states a specification
   (the readers, Huffman decode, tile placement), every output equals it. For each file,
@@ -196,7 +197,9 @@ calls them, apart from the code around them, because Verus checks those files.
 - **Lean** proves the geometry (`geometry.rs`): an accepted active area or default crop
   lies inside the image, one is refused only when it doesn't fit, a crop trimmed by an opcode
   stays inside both, a packed row's byte length is exact, and turning a picture upright takes every
-  stored pixel once (`verification/`, translated by Charon and Aeneas).
+  stored pixel once (`verification/`, translated by Charon and Aeneas). Of straightening
+  (`edit/frame.rs`) it proves the formulas, over real numbers and copied by hand: the way back that
+  healing uses undoes the way there.
 - **Tests**: rstest cases, googletest matchers and proptest properties, including
   round trips of the lossless-JPEG and bit-packing paths against independent encoders,
   and every truncation of sample files decoding or erroring without a panic. That the
@@ -212,7 +215,9 @@ calls them, apart from the code around them, because Verus checks those files.
   `xml.rs` and `inspect.rs`, and what is above `tiff/reads.rs` in the TIFF directories: following
   and writing them, and the maker notes. Those reads are bounded `get`s, sizes and counts have
   [limits](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/GUIDE.md#limits), and a directory that
-  leads back to itself is read once. Nor are the crates it builds on proved.
+  leads back to itself is read once. Nor are the crates it builds on proved. The exporters but
+  DNG's are fuzzed with any metadata, but with pictures of 2 x 3 pixels, and the C and Python interfaces and the graphics
+  card's shader are not fuzzed.
 - **Parity**: `FCS_RAW_SAMPLES=<dir> cargo test --release --test rawler_parity` decodes
   every DNG under a folder with fcs-raw and rawler. Colour-filter DNGs must match rawler
   sample for sample, before the opcodes rawler does not apply. Of the
@@ -231,8 +236,9 @@ calls them, apart from the code around them, because Verus checks those files.
   Merrill X3F). Vendor codecs worked out from an oracle's output match it sample for
   sample on every undamaged corpus file.
 - **Fuzzing**: the `fuzz/` crate has three targets. `metadata` takes photos, XMP, camera profiles
-  and ICC profiles, writes what it read in every export format, and reads that again. `edit` takes
-  settings and a raw file, renders it, and saves it as a DNG that must open again. `raw` fuzzes
+  and ICC profiles, writes what it read in every export format, some with a gain map, and reads that
+  again. `edit` takes settings and a raw file, renders it, with a mask from elsewhere and its scopes, and
+  saves it as a DNG, compressed or not, that must open again. `raw` fuzzes
   decode and develop together, from one small file per decoder. Fuzzing builds cut streams into pieces of 256 bytes, so small
   inputs reach the parallel readers too, and every input is also decoded in one pass: the
   two must give the same samples or the same error.
@@ -312,8 +318,8 @@ and Sony's SRF (`src/camera/sony/srf.rs`) are written from `kodak_radc_load_raw`
 rest "free for all uses"; both give the same samples as those functions.
 Panasonic's RW2 format 8 and Phase One's IIQ Sv2 and
 format 8 were worked out from LibRaw's decoded output alone, and Nikon's small RAW from its
-files and rawler's decoded output. The makers' matrices in `src/develop/fit.rs` are computed
-from the camera sensitivities of rawtoaces-data
+files and rawler's decoded output. The makers' matrices in `src/develop/fit.rs` and
+the cameras' profiles in `src/dng/measured.rs` are computed from the camera sensitivities of rawtoaces-data
 (<https://github.com/AcademySoftwareFoundation/rawtoaces-data>, Apache-2.0). LibRaw, rawloader and rawler
 (all LGPL) are consulted for facts about file formats, never copied, and no camera tables
 are taken from them. rawler is a dev-dependency used
@@ -334,14 +340,18 @@ A tag `v<version>` that matches `Cargo.toml` publishes that version to crates.io
 tests and both provers pass. Move the changelog's Unreleased entries under the new version
 first: [CHANGELOG.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/CHANGELOG.md).
 
-Before that, on a computer that has photographs, which CI has not:
+It also needs the `Photos` check: a computer with photographs, set up as a self-hosted runner as
+[photos.yml](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/photos.yml) says,
+compares the candidate with the last release on every photo of
+[the manifest](https://github.com/gregorycarnegie/fcs-raw/blob/main/tools/corpus/manifest.tsv). The same by hand:
 
 ```text
-FCS_RAW_SAMPLES=<folder> cargo test --release --test rawler_parity
-FCS_RAW_CORPUS=<folder>  cargo test --release --test corpus
-cargo run --release --example report -- <folder> > new.tsv
-cargo run --release --example report -- old.tsv new.tsv
+tools/corpus/release.ps1 -Record -Out <folder for the last release's results>
+tools/corpus/release.ps1 -Baseline <that folder>
 ```
+
+Both take the photos from `FCS_RAW_CORPUS` and `FCS_RAW_SAMPLES`. A missing or empty folder, a missing
+photo or `FCS_RAW_EVERY` is an error there, where the tests alone would skip.
 
 The first two say how many files they compared, or that they were skipped. The last two list full
 sensor decodes, linear raws, finished pictures, damaged files and refusals apart, with their times,

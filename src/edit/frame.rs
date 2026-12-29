@@ -140,6 +140,23 @@ impl Frame {
         [at[0] / self.upright[0], at[1] / self.upright[1]]
     }
 
+    /// Where a place in the upright frame, in its pixels, is in the rendered picture: the way back
+    /// from [`Frame::upright`].
+    pub(crate) fn rendered(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let [w, h] = self.upright;
+        let half = w.hypot(h) / 2.0;
+        let (sin, cos) = self.sin_cos;
+        let (dx, dy) = (x - w / 2.0, y - h / 2.0);
+        let near = 1.0 - (self.lean[0] * dx + self.lean[1] * dy) / half;
+        let near = if near > 0.0 { near } else { f64::NAN };
+        let (dx, dy) = (dx / near, dy / near);
+        let at = [dx * cos - dy * sin + w / 2.0, dy * cos + dx * sin + h / 2.0];
+        [
+            (at[0] - self.crop[0]) * self.size.0 as f64 / self.crop[2],
+            (at[1] - self.crop[1]) * self.size.1 as f64 / self.crop[3],
+        ]
+    }
+
     /// The place in the active area, in pixels, of one in the upright frame.
     pub(crate) fn corrected(&self, [u, v]: [f64; 2]) -> [f64; 2] {
         let (u, v) = match self.orientation {

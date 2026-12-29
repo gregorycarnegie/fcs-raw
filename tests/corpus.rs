@@ -2,46 +2,75 @@
 //! under a folder, and that reading through `Read + Seek` tells the same. In parts, which
 //! nextest runs side by side; `FCS_RAW_EVERY=<n>` takes one file in n. `FCS_RAW_TABLE=<file>` has
 //! what the maker notes gave, by model and firmware, written there: docs/METADATA_MODELS.md.
+//! With `FCS_RAW_RELEASE` set nothing is skipped, and the files must be those of
+//! tools/corpus/manifest.tsv.
 
-use fcs_raw::edit::{Control, DevelopParams, Editor, View};
+mod required;
+
+use fcs_raw::edit::{Control, DevelopParams, Editor, LensProfile, Shooting, View};
 use fcs_raw::metadata::Value;
-use fcs_raw::{Encoding, Format, Warning};
+use fcs_raw::{ColorProfile, Encoding, Format, Warning};
 use rayon::prelude::*;
+use required::say;
 use rstest::rstest;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const PARTS: usize = 6;
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("a readable folder").flatten() {
-        let path = entry.path();
-        match path.is_dir() {
-            true => walk(&path, out),
-            false => out.push(path),
+fn files(part: usize) -> Vec<PathBuf> {
+    let chosen = required::files("FCS_RAW_CORPUS").into_iter();
+    let chosen = chosen.step_by(required::every());
+    chosen.skip(part).step_by(PARTS).collect()
+}
+
+/// The manifest's files are there, each as long as it says, and so every camera, format, chart and
+/// large photo that the other tests are to have seen. More are allowed, and counted.
+#[test]
+fn the_photos_are_those_of_the_manifest() {
+    if !required::is_release() {
+        return say("SKIPPED, as FCS_RAW_RELEASE is not set");
+    }
+    let dir = required::folder("FCS_RAW_CORPUS").unwrap();
+    let found = required::files("FCS_RAW_CORPUS").len();
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/corpus/manifest.tsv");
+    let manifest = std::env::var("FCS_RAW_MANIFEST").unwrap_or(manifest.into());
+    let text = std::fs::read_to_string(&manifest).unwrap_or_else(|e| panic!("{manifest}: {e}"));
+    let (mut wrong, mut cameras, mut marked) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
+    let lines = text.lines().filter(|l| !l.starts_with('#'));
+    for line in lines.clone() {
+        let [name, bytes, _, _, marks] = line.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("{manifest}: not a line of a manifest: {line}");
+        };
+        marked.extend(marks.split(',').map(|mark| (mark, name)));
+        let there = std::fs::metadata(dir.join(name)).map(|m| m.len().to_string());
+        let good = there.as_ref().is_ok_and(|n| n == bytes);
+        let camera = name.rsplit_once('/').map_or("", |(camera, _)| camera);
+        *cameras.entry(camera).or_insert(0) += usize::from(good);
+        if !good {
+            wrong.push(format!("{name}: {bytes} bytes expected, {there:?}"));
         }
     }
-}
-
-/// To the terminal itself: the harness hides what a passing test prints.
-fn say(text: &str) {
-    let _ = writeln!(std::io::stderr(), "corpus: {text}");
-}
-
-fn files(part: usize) -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("FCS_RAW_CORPUS") else {
-        say("SKIPPED, as FCS_RAW_CORPUS is not set");
-        return Vec::new();
-    };
-    let every = std::env::var("FCS_RAW_EVERY").ok();
-    let every: usize = every.and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
-    let mut all = Vec::new();
-    walk(Path::new(&dir), &mut all);
-    all.sort();
-    let chosen = all.into_iter().step_by(every);
-    chosen.skip(part).step_by(PARTS).collect()
+    for name in LARGE {
+        assert!(
+            marked.contains(&("large", name)),
+            "{name} is not marked large"
+        );
+    }
+    let missing: Vec<_> = cameras.iter().filter(|(_, n)| **n == 0).collect();
+    say(&format!(
+        "{found} files, {} in the manifest, of {} cameras",
+        lines.count(),
+        cameras.len()
+    ));
+    assert!(
+        wrong.is_empty(),
+        "{} cameras are missing: {missing:?}\n{}",
+        missing.len(),
+        wrong.join("\n")
+    );
 }
 
 /// Every kind of raw file saved as a DNG opens with its own samples, which saving checks, and
@@ -56,7 +85,9 @@ fn a_dng_makes_the_picture_of_its_raw_file(#[values(0, 1, 2, 3, 4, 5)] part: usi
         };
         let about = fcs_raw::metadata::read(&bytes).unwrap();
         let name = path.display();
-        let dng = fcs_raw::export::Dng::new().metadata(&about).encode(&raw);
+        // Every second one compressed.
+        let dng = fcs_raw::export::Dng::new().metadata(&about);
+        let dng = dng.compressed(saved % 2 == 1).encode(&raw);
         let dng = match dng {
             Ok(dng) => dng,
             Err(_) if !raw.source.is_sensor() || raw.partial => {
@@ -90,6 +121,116 @@ fn a_dng_makes_the_picture_of_its_raw_file(#[values(0, 1, 2, 3, 4, 5)] part: usi
         }
     }
     say(&format!("part {part}: {saved} saved, {refused} refused"));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The photo a file holds, and how it is turned.
+fn photo(bytes: &[u8]) -> fcs_raw::Result<(Vec<u16>, u16)> {
+    let raw = fcs_raw::decode(bytes)?;
+    Ok((raw.data, raw.orientation))
+}
+
+/// Every DNG, TIFF and JPEG, and the largest JPEG in every other file, with a caption in two
+/// languages and XMP too long for a segment; and without what tells the place and the camera.
+#[rstest]
+fn a_changed_copy_keeps_its_photo(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
+    use fcs_raw::metadata::xmp::{Property, ns};
+    use fcs_raw::metadata::{Field, FieldValue, Redact, read, updated};
+    let texts = |list: [(&str, &str); 2]| {
+        FieldValue::Alternatives(list.map(|(a, b)| (a.to_owned(), b.to_owned())).to_vec())
+    };
+    let caption = texts([("x-default", "Größe"), ("ja", "道")]);
+    let long = "x".repeat(70_000);
+    let mut wrong = Vec::new();
+    let (mut changed, mut redacted) = (0, 0);
+    let mut refused: BTreeMap<String, usize> = BTreeMap::new();
+    for path in files(part) {
+        let name = path.display();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let Ok(told) = fcs_raw::inspect(&bytes) else {
+            continue;
+        };
+        let rendered = told.source == Some(fcs_raw::Source::Rendered);
+        if told.format != Format::Dng && !rendered {
+            let jpegs = told
+                .previews
+                .iter()
+                .filter(|p| p.encoding == Encoding::Jpeg);
+            let Some(largest) = jpegs.max_by_key(|p| p.width * p.height) else {
+                continue;
+            };
+            let Ok(jpeg) = largest.extract(&bytes) else {
+                continue;
+            };
+            bytes = jpeg;
+        }
+        let before = read(&bytes).unwrap();
+        let old = match photo(&bytes) {
+            Ok(old) => old,
+            Err(e) => {
+                *refused.entry(e.to_string()).or_default() += 1;
+                continue;
+            }
+        };
+        let change = |xmp: &mut fcs_raw::metadata::Xmp| {
+            let mut said = fcs_raw::metadata::Editorial::from_xmp(xmp);
+            said.set(Field::Caption, caption.clone());
+            said.write_to(xmp)?;
+            xmp.set(Property::text(ns::DC, "source", &long));
+            Ok(())
+        };
+        let mut check = |redact: Redact| {
+            let out = match updated(&bytes, change, redact) {
+                Ok(out) => out,
+                Err(e) => {
+                    *refused.entry(e.to_string()).or_default() += 1;
+                    return false;
+                }
+            };
+            let (after, new) = (read(&out).unwrap(), photo(&out));
+            let xmp = after.xmp.as_ref().unwrap();
+            let source = xmp.text(ns::DC, "source");
+            let same = [
+                ("photo", new.as_ref() == Ok(&old)),
+                (
+                    "caption",
+                    after.editorial.get(Field::Caption) == Some(&caption),
+                ),
+                ("long text", source == Some(&long)),
+                (
+                    "conflicts",
+                    after.conflicts.iter().all(|c| c.field != Field::Caption),
+                ),
+                (
+                    "shot",
+                    format!("{:?}", before.shot) == format!("{:?}", after.shot),
+                ),
+                ("profile", before.icc == after.icc),
+            ];
+            let bad = same.iter().filter(|s| !s.1).map(|s| s.0);
+            let mut bad: Vec<&str> = bad.collect();
+            let note = |m: &fcs_raw::metadata::Metadata| format!("{:?}", m.camera);
+            if redact == Redact::default() && note(&before) != note(&after) {
+                bad.push("maker note");
+            }
+            if redact == Redact::ALL {
+                let serial = [&after.body_serial, &after.lens_serial];
+                let there = after.gps.is_some() || serial.iter().any(|s| s.is_some());
+                if there || after.camera.vendor.is_some() {
+                    bad.push("redaction");
+                }
+            }
+            if !bad.is_empty() {
+                wrong.push(format!("{name}: {}", bad.join(", ")));
+            }
+            true
+        };
+        changed += usize::from(check(Redact::default()));
+        redacted += usize::from(check(Redact::ALL));
+    }
+    say(&format!(
+        "part {part}: {changed} changed, {redacted} redacted, refused {refused:?}"
+    ));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -151,6 +292,10 @@ fn inspection_agrees_with_decoding(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
         };
         decoded += 1;
         let told = told.unwrap();
+        // A camera's own picture has been corrected.
+        if raw.lens.is_some() && !raw.source.is_sensor() {
+            wrong.push(format!("{name}: lens data for a finished picture"));
+        }
         let ours = (told.size, told.source, told.orientation, &told.shot);
         let theirs = (
             Some((raw.width, raw.height)),
@@ -216,10 +361,18 @@ fn metadata_is_read_alike_from_bytes_and_a_reader() {
     let files: Vec<PathBuf> = (0..PARTS).flat_map(files).collect();
     let rows: Vec<_> = files
         .par_iter()
-        .map(|path| {
+        .filter_map(|path| {
             let bytes = std::fs::read(path).unwrap();
-            let mut read = fcs_raw::metadata::read(&bytes).unwrap();
-            let streamed = fcs_raw::metadata::read_from(Cursor::new(&bytes)).unwrap();
+            let read = fcs_raw::metadata::read(&bytes);
+            let streamed = fcs_raw::metadata::read_from(Cursor::new(&bytes));
+            if let Err(e @ fcs_raw::Error::Unrecognized(_)) = &read {
+                // What is no photo is refused by both, and by the decoder.
+                let same = streamed.is_err_and(|other| other.to_string() == e.to_string());
+                let refused = fcs_raw::decode(&bytes).is_err();
+                assert!(same && refused, "{}: {e}", path.display());
+                return None;
+            }
+            let (mut read, streamed) = (read.unwrap(), streamed.unwrap());
             for (whole, part) in read.tags.iter_mut().zip(&streamed.tags) {
                 // A reader is spared the longest values: whole pictures, mostly.
                 if part.value == Value::Unread {
@@ -232,7 +385,7 @@ fn metadata_is_read_alike_from_bytes_and_a_reader() {
             let notes = read.camera;
             let maker = notes.vendor.map(|v| format!("{v:?}"));
             let columns = given(&notes);
-            (maker, read.shot.model, notes.firmware, columns)
+            Some((maker, read.shot.model, notes.firmware, columns))
         })
         .collect();
     let mut table: BTreeMap<_, (usize, BTreeSet<String>, [bool; 8])> = BTreeMap::new();
@@ -301,11 +454,10 @@ fn far_reaching() -> DevelopParams {
 /// in 50,000; at full size and as a preview. And a render told to stop does so soon.
 #[rstest]
 fn tiles_of_large_photos_make_the_whole(#[values(0, 1, 2, 3, 4)] which: usize) {
-    let Some(dir) = std::env::var_os("FCS_RAW_CORPUS") else {
-        say("SKIPPED, as FCS_RAW_CORPUS is not set");
+    let Some(dir) = required::folder("FCS_RAW_CORPUS") else {
         return;
     };
-    let bytes = std::fs::read(Path::new(&dir).join(LARGE[which])).unwrap();
+    let bytes = std::fs::read(dir.join(LARGE[which])).unwrap();
     let raw = fcs_raw::decode(&bytes).unwrap();
     let params = far_reaching();
     let mut tight = Editor::new(&raw);
@@ -352,4 +504,160 @@ fn tiles_of_large_photos_make_the_whole(#[values(0, 1, 2, 3, 4)] which: usize) {
         stopped.1.duration_since(asked)
     );
     assert!(stopped.0, "finished before it was told to stop");
+}
+
+/// A Bayer and an X-Trans photo, and a DNG whose profile is taken for a DCP file, if any.
+const MOVED: [(&str, Option<&str>); 2] = [
+    (
+        "Canon/EOS 5D Mark III/Canon - EOS 5D Mark III.CR2",
+        Some(
+            "Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III \
+             - 16bit 16bit uncompressed (3_2).DNG",
+        ),
+    ),
+    (
+        "Fujifilm/X-T2/Fujifilm - X-T2 - 14bit 14bit compressed (3_2).RAF",
+        None,
+    ),
+];
+
+/// A lens in Lensfun's format, made up, that bends as much as `k`.
+fn lens_file(k: f32) -> String {
+    format!(
+        r#"<lensdatabase version="2"><lens><maker>Acme</maker><model>Acme 50mm</model>
+        <cropfactor>1</cropfactor><calibration>
+        <distortion model="poly3" focal="50" k1="{k}"/>
+        <vignetting model="pa" focal="50" aperture="4" distance="10" k1="-0.3" k2="0.1" k3="-0.05"/>
+        </calibration></lens></lensdatabase>"#
+    )
+}
+
+/// An edit reopened from its files alone, in this order: the photo, its sidecar, `lens.xml` and
+/// `camera.dcp`. The names of the last two are looked for, not said.
+fn reopened(dir: &Path, lens: &str) -> (Editor, DevelopParams) {
+    let bytes = std::fs::read(dir.join("photo.raw")).unwrap();
+    let raw = fcs_raw::decode(&bytes).unwrap();
+    let sidecar = fcs_raw::metadata::Sidecar::open(dir.join("photo.xmp")).unwrap();
+    let params = sidecar.xmp.recipe().unwrap().unwrap();
+    let shooting = Shooting {
+        focal_length: 50.0,
+        aperture: 4.0,
+        distance: 10.0,
+        crop_factor: 1.0,
+    };
+    let size = (raw.crop.2, raw.crop.3);
+    let lens = LensProfile::from_lensfun(lens, "Acme 50mm", shooting, size).unwrap();
+    let mut editor = Editor::new(raw);
+    editor.set_lens(Some(lens)).unwrap();
+    if let Ok(dcp) = std::fs::read(dir.join("camera.dcp")) {
+        let dcp = ColorProfile::from_dcp(&dcp).unwrap();
+        editor.set_profile(Some(dcp)).unwrap();
+    }
+    (editor, params)
+}
+
+/// How far, of 1 for white, a picture may be from the one saved with the edit.
+const TOLERANCE: f32 = 1.0 / 2000.0;
+
+/// An edit with its photo, sidecar and profiles makes the same picture in another place, and says
+/// so where a profile is missing or another. `FCS_RAW_PACK=<folder>` keeps the files there, and a
+/// run that finds them only opens them: make them on one computer and run it on another.
+#[rstest]
+fn an_edit_moves_with_its_profiles(#[values(0, 1)] which: usize) {
+    let pack = std::env::var_os("FCS_RAW_PACK");
+    let own = std::env::temp_dir().join(format!("fcs-raw-pack-{}", std::process::id()));
+    let dir = pack
+        .as_ref()
+        .map_or(own.clone(), PathBuf::from)
+        .join(which.to_string());
+    let view = View::fit(1200);
+    let lens = lens_file(-0.02);
+    if !dir.join("reference.f32").exists() {
+        let Some(corpus) = required::folder("FCS_RAW_CORPUS") else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).unwrap();
+        let (photo, dng) = MOVED[which];
+        std::fs::copy(corpus.join(photo), dir.join("photo.raw")).unwrap();
+        let mut params = far_reaching();
+        params.frame.crop = Some([0.1, 0.15, 0.7, 0.6]);
+        if let Some(dng) = dng {
+            // A DCP is a TIFF by another number, and a DNG has its profile where a DCP does.
+            let mut dcp = std::fs::read(corpus.join(dng)).unwrap();
+            assert_eq!(&dcp[..4], b"II*\0");
+            dcp[2..4].copy_from_slice(b"RC");
+            params.profile = ColorProfile::from_dcp(&dcp)
+                .unwrap()
+                .name()
+                .map(str::to_owned);
+            assert!(params.profile.is_some());
+            std::fs::write(dir.join("camera.dcp"), dcp).unwrap();
+        }
+        let mut sidecar = fcs_raw::metadata::Sidecar::open(dir.join("photo.xmp")).unwrap();
+        sidecar.xmp.set_recipe(&params);
+        sidecar.save().unwrap();
+        let (editor, params) = reopened(&dir, &lens);
+        sidecar.xmp.set_recipe(&editor.recorded(&params).unwrap());
+        sidecar.save().unwrap();
+        let picture = editor.render(&params, &view, &Control::default()).unwrap();
+        let bytes: Vec<u8> = picture
+            .pixels
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        std::fs::write(dir.join("reference.f32"), bytes).unwrap();
+    }
+    let (mut editor, params) = reopened(&dir, &lens);
+    assert_eq!(editor.problems(&params), []);
+    let picture = editor.render(&params, &view, &Control::default()).unwrap();
+    let reference = std::fs::read(dir.join("reference.f32")).unwrap();
+    let (reference, _) = reference.as_chunks::<4>();
+    assert_eq!(reference.len(), picture.pixels.len());
+    let pairs = picture.pixels.iter().zip(reference);
+    let off = pairs.map(|(a, b)| (a - f32::from_le_bytes(*b)).abs());
+    let worst = off.fold(0.0f32, f32::max);
+    say(&format!("moved edit {which}: off by {worst:e} at most"));
+    assert!(worst <= TOLERANCE, "{worst}");
+
+    // Without the lens, with another of its name, and with another camera profile of its name.
+    let refused = |editor: &Editor, what: &str| {
+        let problems = editor.problems(&params);
+        assert!(
+            problems.iter().any(|p| p.to_string().contains(what)),
+            "{problems:?}"
+        );
+        let render = editor.render(&params, &view, &Control::default());
+        assert!(matches!(render, Err(fcs_raw::Error::Inconsistent(_))));
+    };
+    editor.set_lens(None).unwrap();
+    refused(&editor, "lens profile \"Acme 50mm\" was not given");
+    refused(
+        &reopened(&dir, &lens_file(-0.03)).0,
+        "lens profile \"Acme 50mm\" is not the one",
+    );
+    if let Ok(mut dcp) = std::fs::read(dir.join("camera.dcp")) {
+        let same = ColorProfile::from_dcp(&dcp).unwrap();
+        let (mut editor, _) = reopened(&dir, &lens);
+        // The first of its first matrix's numbers, a little more.
+        let at = first_matrix(&dcp);
+        dcp[at] ^= 4;
+        let other = ColorProfile::from_dcp(&dcp).unwrap();
+        assert!(other.name() == same.name() && other != same);
+        editor.set_profile(Some(other)).unwrap();
+        refused(&editor, "is not the one the edit was made with");
+    }
+    if pack.is_none() {
+        let _ = std::fs::remove_dir_all(own.join(which.to_string()));
+        let _ = std::fs::remove_dir(&own);
+    }
+}
+
+/// Where the numbers of ColorMatrix1 (50721) are in a little-endian TIFF.
+fn first_matrix(file: &[u8]) -> usize {
+    let long = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+    let ifd = long(4);
+    let count = usize::from(u16::from_le_bytes([file[ifd], file[ifd + 1]]));
+    let mut entries = (0..count).map(|i| ifd + 2 + i * 12);
+    let entry = entries.find(|&e| file[e..e + 2] == 50721u16.to_le_bytes());
+    long(entry.unwrap() + 8)
 }

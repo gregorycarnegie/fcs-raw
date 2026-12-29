@@ -79,7 +79,7 @@ pub(super) fn sony(data: &[u8]) -> Vec<u8> {
 /// Where `model`'s count of photos is in its tag 0x9050: for the models a sample file has shown
 /// it for, or that ExifTool's documentation lists with those.
 pub(super) fn sony_counter(model: &str) -> Option<usize> {
-    const FIRST: [&str; 14] = [
+    const FIRST: [&str; 28] = [
         "ILCA-68",
         "ILCA-77M2",
         "ILCE-3000",
@@ -87,20 +87,35 @@ pub(super) fn sony_counter(model: &str) -> Option<usize> {
         "ILCE-5000",
         "ILCE-5100",
         "ILCE-6000",
+        "ILCE-6001",
         "ILCE-7",
         "ILCE-7M2",
         "ILCE-7R",
         "ILCE-7S",
         "ILCE-QX1",
+        "NEX-3N",
+        "NEX-5N",
+        "NEX-5R",
+        "NEX-5T",
+        "NEX-6",
+        "NEX-7",
+        "NEX-F3",
+        "SLT-A37",
+        "SLT-A57",
+        "SLT-A58",
+        "SLT-A65V",
+        "SLT-A77",
+        "SLT-A77V",
         "SLT-A99",
         "SLT-A99V",
     ];
-    const SECOND: [&str; 20] = [
+    const SECOND: [&str; 23] = [
         "ILCA-99M2",
         "ILCE-1",
         "ILCE-6100",
         "ILCE-6300",
         "ILCE-6400",
+        "ILCE-6400A",
         "ILCE-6500",
         "ILCE-6600",
         "ILCE-7C",
@@ -111,14 +126,42 @@ pub(super) fn sony_counter(model: &str) -> Option<usize> {
         "ILCE-7RM3A",
         "ILCE-7RM4",
         "ILCE-7RM4A",
+        "ILCE-7RM5",
         "ILCE-7SM2",
         "ILCE-7SM3",
         "ILCE-9",
         "ILCE-9M2",
         "ILME-FX3",
+        "ZV-E10",
     ];
     const LAST: [&str; 5] = ["ILCE-6700", "ILCE-7CM2", "ILCE-7CR", "ILCE-7M5", "ILME-FX2"];
     let layouts = [(&FIRST[..], 0x32), (&SECOND[..], 0x3A), (&LAST[..], 0x0A)];
     let found = layouts.iter().find(|(models, _)| models.contains(&model));
     found.map(|l| l.1)
+}
+
+/// Where a Canon camera's count of photos is.
+pub(super) enum Counter {
+    /// In place of the file's number.
+    Number,
+    /// At this byte of the camera's state.
+    State(usize),
+}
+
+/// Where `model`'s count of photos is: by ExifTool's documentation, for the models whose sample
+/// files have one there that goes up with the time.
+pub(super) fn canon_counter(model: &str) -> Option<Counter> {
+    Some(match model.strip_prefix("Canon ")? {
+        "EOS-1D" | "EOS-1DS" | "EOS-1D Mark II" | "EOS-1Ds Mark II" | "EOS-1D Mark II N" => {
+            Counter::Number
+        }
+        "EOS R3" => Counter::State(4009),
+        "EOS R5" | "EOS R6" => Counter::State(2801),
+        "EOS R6m2" | "EOS R8" | "EOS R50" => Counter::State(3369),
+        "EOS R7" | "EOS R10" => Counter::State(3219),
+        "EOS R100" => Counter::State(2767),
+        "EOS RP" => Counter::State(2400),
+        "PowerShot G5 X Mark II" => Counter::State(2709),
+        _ => return None,
+    })
 }

@@ -4,7 +4,7 @@
 //! and 1920 x 1280 of the picture at full size.
 //!
 //! cargo run --release --example latency -- <file>...
-//! LATENCY_CACHE=<MB> sets the editor's cache.
+//! LATENCY_CACHE=<MB> sets the editor's cache, and LATENCY_SETTING=<name> tries that one alone.
 
 use fcs_raw::edit::{
     Control, DevelopParams, Editor, Join, Kind, LocalEdit, Mask, Shape, View, WhiteBalance,
@@ -86,7 +86,9 @@ fn main() {
             ("100% 1920 x 1280", View::full().region(part)),
         ];
         for (view_name, view) in views {
-            for (slider, set) in SLIDERS {
+            let only = std::env::var("LATENCY_SETTING").ok();
+            let wanted = |s: &&Slider| only.as_ref().is_none_or(|only| s.0 == only);
+            for &(slider, set) in SLIDERS.iter().filter(wanted) {
                 let mut params = plain.clone();
                 // What the setting itself does not change is there already.
                 editor.render_rgb8(&params, &view, &quiet).unwrap();

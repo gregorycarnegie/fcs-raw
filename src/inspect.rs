@@ -935,8 +935,10 @@ impl<R: Read + Seek> Sparse<R> {
             }
             at = at.saturating_add(size);
         }
-        for (at, _) in cr3::sample_places(&self.bytes) {
-            self.fill(at, BLOCK)?;
+        for (at, size, picture) in cr3::sample_places(&self.bytes) {
+            // What is no picture is notes, and read whole.
+            let size = if picture { BLOCK } else { size.min(MAX_VALUE) };
+            self.fill(at, size)?;
         }
         Ok(())
     }

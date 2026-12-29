@@ -31,7 +31,7 @@ pub mod ns {
 
 const META: &str = "adobe:ns:meta/";
 /// The prefixes everyone uses; a file may have used others for the same namespaces.
-const PREFIXES: [(&str, &str); 20] = [
+const PREFIXES: [(&str, &str); 23] = [
     (META, "x"),
     (ns::RDF, "rdf"),
     (ns::XMP, "xmp"),
@@ -52,6 +52,10 @@ const PREFIXES: [(&str, &str); 20] = [
     (ns::DIGIKAM, "digiKam"),
     (ns::FCS_RAW, "fcsraw"),
     ("http://ns.adobe.com/xap/1.0/sType/ResourceEvent#", "stEvt"),
+    // Of JPEGs with a gain map, whose readers look for these letters.
+    ("http://ns.adobe.com/hdr-gain-map/1.0/", "hdrgm"),
+    ("http://ns.google.com/photos/1.0/container/", "Container"),
+    ("http://ns.google.com/photos/1.0/container/item/", "Item"),
 ];
 
 /// A packet of XMP: its properties in the order it has them.
@@ -352,6 +356,8 @@ impl Xmp {
         let mut out = Self::parse(main).ok()?;
         if let Some(rest) = rest.and_then(|r| Self::parse(&r).ok()) {
             out.properties.extend(rest.properties);
+            // It is whole now.
+            out.remove(ns::XMP_NOTE, "HasExtendedXMP");
         }
         Some(out)
     }

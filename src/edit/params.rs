@@ -3,12 +3,14 @@
 
 use super::WhiteBalance;
 use super::curve::Curve;
-use super::mask::Mask;
+use super::heal::Spot;
+use super::made_with::MadeWith;
+use super::mask::{Kind, Mask};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// The version [`DevelopParams`] are written in.
-pub const PARAMS_VERSION: u32 = 1;
+pub const PARAMS_VERSION: u32 = 2;
 
 /// Settings to develop a picture by. The default leaves everything to the file: `None` and
 /// `file` values are looked up in the [`Raw`](crate::Raw) at every render and never copied here, so an edit saved
@@ -26,6 +28,15 @@ pub struct DevelopParams {
     /// The name of the DCP profile the edit was made with, which must then be the one given to
     /// the [`Editor`](super::Editor): it is not saved with the edit.
     pub profile: Option<String>,
+    /// Which of this crate's measured camera colours [`Rendering::Calibrated`] and
+    /// [`Rendering::Neutral`] go by, where neither the file nor the editor has a profile: 0 for
+    /// none, only the maker's typical ones, as version 0.2 did and its edits stay; 1 for those of
+    /// 52 cameras and 11 more with their sensors.
+    pub measured_colors: u32,
+    /// What else the edit was made with, as [`Editor::recorded`](super::Editor::recorded) finds,
+    /// and is to be rendered with. `None`, as in edits of version 0.2: with what there is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_with: Option<MadeWith>,
     /// The exposure 0 EV stands for, in EV: `None` for the file's own (`Raw::exposure`).
     pub baseline_exposure: Option<f32>,
     /// Exposure over the baseline, in EV: -16 to 16.
@@ -50,7 +61,13 @@ pub struct DevelopParams {
     pub frame: FrameParams,
     /// Changes to parts of the picture, applied together.
     pub local: Vec<LocalEdit>,
+    /// Spots to take out, such as those of dust on the sensor.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<Spot>,
 }
+
+/// The newest [`DevelopParams::measured_colors`].
+const MEASURED_COLORS: u32 = 1;
 
 impl Default for DevelopParams {
     fn default() -> Self {
@@ -58,6 +75,8 @@ impl Default for DevelopParams {
             version: PARAMS_VERSION,
             rendering: Rendering::default(),
             profile: None,
+            measured_colors: MEASURED_COLORS,
+            made_with: None,
             baseline_exposure: None,
             exposure: 0.0,
             white_balance: WhiteBalance::default(),
@@ -70,6 +89,7 @@ impl Default for DevelopParams {
             display: Display::default(),
             frame: FrameParams::default(),
             local: Vec::new(),
+            spots: Vec::new(),
         }
     }
 }
@@ -83,8 +103,9 @@ pub enum Rendering {
     /// and otherwise colours matched to the file's preview.
     #[default]
     File,
-    /// Measured colour, without a look: the profile's matrices and hue/saturation map, or the
-    /// typical matrix of the maker's cameras, which the camera's picture style has no part in.
+    /// Measured colour, without a look: the profile's matrices and hue/saturation map, or this
+    /// crate's own for the camera, or the typical matrix of the maker's cameras. The camera's
+    /// picture style has no part in it.
     Calibrated,
     /// Measured colour, without a look or a tone curve.
     Neutral,
@@ -148,6 +169,10 @@ pub struct OpticsParams {
     /// Correct darkened corners by the lens profile, unless the file's own gains were applied
     /// as it was decoded.
     pub vignetting: bool,
+    /// Which cameras' own lens data to go by, where neither the file has a DNG's nor the editor was
+    /// given any: 1 for those that version 0.2 could read, Sony and Fujifilm; 2 for Olympus,
+    /// Panasonic and Nikon's Z besides. Edits saved by version 0.2 have 1, to look as they did.
+    pub lens_data: u32,
     /// Distortion to take out besides, positive for a barrel's: -1 to 1, a tenth of the
     /// half diagonal at 1.
     pub barrel: f32,
@@ -160,11 +185,15 @@ pub struct OpticsParams {
     pub defringe: f32,
 }
 
+/// The newest [`OpticsParams::lens_data`].
+const LENS_DATA: u32 = 2;
+
 impl Default for OpticsParams {
     fn default() -> Self {
         Self {
             distortion: true,
             vignetting: true,
+            lens_data: LENS_DATA,
             barrel: 0.0,
             red_blue_scale: [0.0; 2],
             corners: 0.0,
@@ -182,6 +211,10 @@ pub struct DetailParams {
     pub luminance_noise: f32,
     /// Noise to take out of colour: 0 to 1.
     pub color_noise: f32,
+    /// In a small picture, look for noise as coarse as version 0.2 did, in the small picture's pixels:
+    /// slower, and it takes more colour out than at full size. Edits saved by 0.2 with noise reduction
+    /// have this set, to look as they did.
+    pub coarse_previews: bool,
     /// Smooth false colours of fine patterns after the demosaic.
     pub color_filter: bool,
     /// Sharpening of what the lens and sensor blurred, before anything is resized.
@@ -193,6 +226,7 @@ pub struct DetailParams {
 /// An unsharp mask of brightness.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Sharpen {
     /// How much of the detail to add again: 0 to 3.
     pub amount: f32,
@@ -212,6 +246,7 @@ impl Default for Sharpen {
 /// Light and dark, before the display mapping.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ToneParams {
     /// Contrast about middle grey.
     pub contrast: f32,
@@ -422,6 +457,20 @@ pub struct LocalEdit {
 }
 
 impl DevelopParams {
+    /// The names of the masks these need besides, each once: see [`Kind::Alpha`].
+    pub fn alphas(&self) -> Vec<&str> {
+        let shapes = self.local.iter().flat_map(|l| &l.mask.shapes);
+        let mut names: Vec<&str> = shapes
+            .filter_map(|s| match &s.kind {
+                Kind::Alpha { name } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
     /// These settings as JSON.
     pub fn to_json(&self) -> String {
         // Not a map with keys that are not text, nor a type that fails: nothing can go wrong.
@@ -440,10 +489,25 @@ impl DevelopParams {
     /// These settings with those a preset names in their place: a preset is part of what
     /// [`DevelopParams::to_json`] writes, `{"tone":{"contrast":0.2}}` say. `null` resets one.
     pub fn with_preset(&self, json: &str) -> Result<Self> {
-        let preset = serde_json::from_str(json).map_err(unreadable)?;
+        let preset: serde_json::Value = serde_json::from_str(json).map_err(unreadable)?;
+        let own = preset.clone();
+        let mut preset = migrated(preset)?;
+        // What an old preset is brought up to date with is about the photo it was saved from.
+        for (part, name) in [("optics", "lens_data"), ("detail", "coarse_previews")] {
+            if own.get(part).and_then(|p| p.get(name)).is_none()
+                && let Some(part) = preset.get_mut(part).and_then(|p| p.as_object_mut())
+            {
+                part.remove(name);
+            }
+        }
+        if own.get("measured_colors").is_none()
+            && let Some(preset) = preset.as_object_mut()
+        {
+            preset.remove("measured_colors");
+        }
         let mut value = serde_json::to_value(self).map_err(unreadable)?;
         let plain = serde_json::to_value(Self::default()).map_err(unreadable)?;
-        merge(&mut value, migrated(preset)?, Some(&plain));
+        merge(&mut value, preset, Some(&plain));
         let params: Self = serde_json::from_value(value).map_err(unreadable)?;
         params.check()?;
         Ok(params)
@@ -464,13 +528,25 @@ impl DevelopParams {
             PARAMS_VERSION as f32,
         );
         within("exposure", &[self.exposure], -16.0, 16.0);
+        let colors = self.made_with.as_ref().and_then(|m| m.colors.as_ref());
+        let matrix = colors.map_or(&[][..], |c| c.xyz_to_cam.as_flattened());
+        within("made_with.colors", matrix, -1e3, 1e3);
         within(
             "baseline_exposure",
             self.baseline_exposure.as_slice(),
             -16.0,
             16.0,
         );
+        let newest = MEASURED_COLORS as f32;
+        within(
+            "measured_colors",
+            &[self.measured_colors as f32],
+            0.0,
+            newest,
+        );
         let o = &self.optics;
+        let newest = LENS_DATA as f32;
+        within("optics.lens_data", &[o.lens_data as f32], 1.0, newest);
         within("optics.barrel", &[o.barrel], -1.0, 1.0);
         within("optics.red_blue_scale", &o.red_blue_scale, -10.0, 10.0);
         within("optics.corners", &[o.corners], -4.0, 4.0);
@@ -554,6 +630,11 @@ impl DevelopParams {
             1.0,
             8.0,
         );
+        for s in &self.spots {
+            within("spots", &[s.at, s.from].concat(), 0.0, 1.0);
+            within("spots.radius", &[s.radius], 1e-5, 0.5);
+            within("spots.feather", &[s.feather], 0.0, 1.0);
+        }
         for l in &self.local {
             within("local.exposure", &[l.exposure], -16.0, 16.0);
             within("local", &[l.warmth, l.tint, l.saturation], -1.0, 1.0);
@@ -582,7 +663,24 @@ fn unreadable(e: serde_json::Error) -> Error {
 
 /// What takes saved settings from each version to the next, from version 1 on: whoever changes the
 /// shape of [`DevelopParams`] raises [`PARAMS_VERSION`] and adds a step.
-const MIGRATIONS: [Migration; PARAMS_VERSION as usize - 1] = [];
+const MIGRATIONS: [Migration; PARAMS_VERSION as usize - 1] = [
+    // Version 2 reads more cameras' lens data, which edits made without it stay without.
+    |map| {
+        let optics = map.entry("optics").or_insert_with(|| serde_json::json!({}));
+        if let Some(optics) = optics.as_object_mut() {
+            optics.insert("lens_data".into(), 1.into());
+        }
+        // It has colours measured for some cameras.
+        map.insert("measured_colors".into(), 0.into());
+        // It also takes noise out of small pictures as it does at full size.
+        if let Some(detail) = map.get_mut("detail").and_then(|d| d.as_object_mut()) {
+            let set = |name| detail.get(name).and_then(|v| v.as_f64()) > Some(0.0);
+            if set("luminance_noise") || set("color_noise") {
+                detail.insert("coarse_previews".into(), true.into());
+            }
+        }
+    },
+];
 
 type Migration = fn(&mut serde_json::Map<String, serde_json::Value>);
 
@@ -687,7 +785,7 @@ mod tests {
 
     #[gtest]
     fn old_settings_are_brought_up_to_date_and_later_ones_refused() {
-        // As version 2 will, should it rename a setting, and version 3 rescale it.
+        // As a version might, should it rename a setting, and another that rescales it.
         let steps: [Migration; 2] = [
             |map| {
                 if let Some(v) = map.remove("exposure") {
@@ -709,8 +807,67 @@ mod tests {
             let saved = format!(r#"{{"version":{version}}}"#);
             expect_that!(DevelopParams::from_json(&saved), err(anything()));
         }
-        let later = DevelopParams::from_json(r#"{"version":2}"#).unwrap_err();
+        let later = DevelopParams::from_json(r#"{"version":3}"#).unwrap_err();
         expect_that!(later, eq(&Error::Unsupported(later.to_string())));
+    }
+
+    /// Edits of version 0.2 stay without the lens data it could not read, and their presets leave
+    /// the photo's own setting be.
+    #[gtest]
+    fn old_edits_keep_to_the_lens_data_there_was() {
+        let of = |json| DevelopParams::from_json(json).unwrap().optics;
+        for old in [
+            r#"{"version":1}"#,
+            r#"{"version":1,"optics":{"corners":1}}"#,
+        ] {
+            expect_that!(of(old).lens_data, eq(1), "{old}");
+        }
+        expect_that!(
+            of(r#"{"version":1,"optics":{"corners":1}}"#).corners,
+            eq(1.0)
+        );
+        for new in ["{}", r#"{"version":2}"#] {
+            expect_that!(of(new).lens_data, eq(2), "{new}");
+        }
+        for none in ["0", "3"] {
+            let json = format!(r#"{{"optics":{{"lens_data":{none}}}}}"#);
+            expect_that!(DevelopParams::from_json(&json), err(anything()));
+        }
+        let with = |preset| {
+            let p = DevelopParams::default().with_preset(preset).unwrap();
+            p.optics.lens_data
+        };
+        expect_that!(with(r#"{"version":1,"optics":{"corners":1}}"#), eq(2));
+        expect_that!(with(r#"{"version":2,"optics":{"lens_data":1}}"#), eq(1));
+    }
+
+    /// And without the colours measured since.
+    #[gtest]
+    fn old_edits_keep_to_the_colours_there_were() {
+        let of = |json| DevelopParams::from_json(json).map(|p| p.measured_colors);
+        expect_that!(of(r#"{"version":1}"#), ok(eq(&0)));
+        expect_that!(of("{}"), ok(eq(&1)));
+        expect_that!(of(r#"{"measured_colors":2}"#), err(anything()));
+        let with = |preset| {
+            let p = DevelopParams::default().with_preset(preset).unwrap();
+            p.measured_colors
+        };
+        expect_that!(with(r#"{"version":1,"exposure":1}"#), eq(1));
+        expect_that!(with(r#"{"version":2,"measured_colors":0}"#), eq(0));
+    }
+
+    /// Noise in small pictures is taken out of an old edit as it was, where it was at all.
+    #[rstest]
+    #[case::noise(r#"{"version":1,"detail":{"color_noise":0.3}}"#, true)]
+    #[case::brightness(r#"{"version":1,"detail":{"luminance_noise":0.3}}"#, true)]
+    #[case::none(r#"{"version":1,"detail":{"color_noise":0}}"#, false)]
+    #[case::new(r#"{"version":2,"detail":{"color_noise":0.3}}"#, false)]
+    #[gtest]
+    fn old_edits_keep_their_previews(#[case] json: &str, #[case] old: bool) {
+        let edit = DevelopParams::from_json(json).unwrap();
+        expect_that!(edit.detail.coarse_previews, eq(old));
+        let preset = DevelopParams::default().with_preset(json).unwrap();
+        expect_that!(preset.detail.coarse_previews, eq(false));
     }
 
     #[rstest]

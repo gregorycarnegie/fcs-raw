@@ -409,6 +409,37 @@ impl ColorProfile {
         }))
     }
 
+    /// The profile measured for the camera a file names, of those this crate has.
+    #[cfg(feature = "edit")]
+    pub(crate) fn measured(make: &str, model: &str) -> Option<Self> {
+        let (maker, name, colours, forward) = super::measured::of(make, model)?;
+        let of = |m: &[i16; 9]| matrix(&m.map(|v| f64::from(v) / 1e4));
+        let calibrations = [17, 21].into_iter().zip(colours.iter().zip(forward));
+        let calibrations = calibrations.filter_map(|(light, (colour, forward))| {
+            let white = color::white_of(light)?;
+            Some(Calibration {
+                xy: color::xyz_to_xy(white)?,
+                kelvin: color::temperature(white),
+                cm: of(colour)?,
+                cc: IDENTITY,
+                fm: of(forward),
+                map: None,
+            })
+        });
+        Some(Self {
+            name: Some(format!("{maker} {name}, rawtoaces-data")),
+            camera: Some(model.to_owned()),
+            calibrations: calibrations.collect(),
+            analog_balance: [1.0; 3],
+            signature: String::new(),
+            shape: None,
+            look_table: None,
+            tone_curve: None,
+            exposure_offset: 0.0,
+            gains: None,
+        })
+    }
+
     /// The camera profile in a DCP file.
     pub fn from_dcp(bytes: &[u8]) -> Result<Self> {
         let not = || Error::Unrecognized("not a DCP camera profile".into());
@@ -431,6 +462,29 @@ impl ColorProfile {
     /// The one camera model it is for, as a DNG's UniqueCameraModel names it.
     pub fn camera(&self) -> Option<&str> {
         self.camera.as_deref()
+    }
+
+    /// A hash of what its file says, and of nothing worked out from that, which may improve.
+    #[cfg(feature = "edit")]
+    pub(crate) fn fingerprint(&self) -> String {
+        let mut hash = crate::edit::Fingerprint::default();
+        hash.text(self.name().unwrap_or_default());
+        hash.text(self.camera().unwrap_or_default());
+        hash.text(&self.signature);
+        hash.floats(&self.analog_balance);
+        hash.floats(&[self.exposure_offset]);
+        for c in &self.calibrations {
+            hash.floats(&c.xy);
+            hash.matrix(Some(&c.cm));
+            hash.matrix(Some(&c.cc));
+            hash.matrix(c.fm.as_ref());
+            hash.floats(c.map.as_deref().unwrap_or_default().as_flattened());
+        }
+        hash.text(&format!("{:?}", self.shape));
+        hash.map(self.look_table());
+        hash.floats(self.tone_curve().unwrap_or_default().as_flattened());
+        hash.bytes(&self.gains.as_ref().map_or(Vec::new(), |g| g.written().1));
+        hash.done()
     }
 
     /// Its look table, which gives the picture a style rather than true colour.
@@ -1023,6 +1077,21 @@ pub(crate) mod tests {
             let offset = Field(BASELINE_EXPOSURE_OFFSET, 10, vec![n, d]);
             let profile = read([d65_identity(), vec![offset]].concat());
             assert_eq!(profile.exposure_offset, want, "{n}/{d}");
+        }
+    }
+
+    /// White of the camera is D50's by a ForwardMatrix, which is what tells its scale.
+    #[cfg(feature = "edit")]
+    #[gtest]
+    fn measured_colours_have_a_white() {
+        for (make, model) in [("Canon", "EOS R5"), ("FUJIFILM", "X-T4"), ("ARRI", "D21")] {
+            let profile = ColorProfile::measured(make, model).unwrap();
+            expect_that!(profile.calibrations, len(eq(2)));
+            for calibration in &profile.calibrations {
+                let white = color::apply(&calibration.fm.unwrap(), [1.0; 3]);
+                let near = |v| near(v, 2e-3);
+                expect_that!(white, elements_are![near(0.9642), near(1.0), near(0.8251)]);
+            }
         }
     }
 }

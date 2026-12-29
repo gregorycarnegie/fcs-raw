@@ -34,11 +34,13 @@ pub fn run(photo: &Path, out: &Path, stops: f32) -> Result<(), Box<dyn Error>> {
         eprintln!("the file is damaged: part of the picture is black");
     }
 
+    let editor = Editor::new(raw);
     let sidecar = sync(photo, |xmp| {
         // An error for a recipe of a later release, which is not to be written over.
         let mut params = xmp.recipe()?.unwrap_or_default();
         params.exposure = (params.exposure + stops).clamp(-5.0, 5.0);
-        xmp.set_recipe(&params);
+        // With what it was made with, for another computer to give the same picture.
+        xmp.set_recipe(&editor.recorded(&params)?);
         let mut said = Editorial::from_xmp(xmp);
         if said.number(Field::Rating).is_none() {
             said.set(Field::Rating, 3);
@@ -58,12 +60,11 @@ pub fn run(photo: &Path, out: &Path, stops: f32) -> Result<(), Box<dyn Error>> {
         "jxl" => Codec::JpegXl,
         "dng" => {
             // The sensor's own samples: edits are not in it, but in its metadata.
-            std::fs::write(out, Dng::new().metadata(&about).encode(&raw)?)?;
+            std::fs::write(out, Dng::new().metadata(&about).encode(editor.raw())?)?;
             return Ok(());
         }
         other => return Err(format!("cannot write .{other}").into()),
     };
-    let editor = Editor::new(raw);
     let export = Export::new(codec).metadata(&about);
     let file = match codec {
         // As deep as the file can be.

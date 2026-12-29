@@ -1,0 +1,34 @@
+name: Photos
+
+# What a release candidate does with real photographs, against the last release. It needs a computer
+# that has them: a self-hosted runner with the label `raw-photos`, and FCS_RAW_CORPUS,
+# FCS_RAW_SAMPLES and FCS_RAW_BASELINE (what `release.ps1 -Record` wrote for the last release) in the
+# runner's environment. Never on pull requests: those would run a stranger's code there.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  photos:
+    name: Compare with the last release
+    runs-on: [self-hosted, raw-photos]
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check every photo
+        shell: pwsh
+        run: ./tools/corpus/release.ps1 -Baseline "$env:FCS_RAW_BASELINE"
+      # The summary alone: the other files name every photo and hold its average colours.
+      - name: Attach the comparison
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: photos-${{ github.sha }}
+          path: target/release-check/summary.md
+          if-no-files-found: error
+          retention-days: 90

@@ -14,6 +14,17 @@ fn short(tag: u16, v: u32) -> Entry {
     Entry(tag, 3, vec![v])
 }
 
+/// A program tells a folder's photos from its other files by this.
+#[rstest::rstest]
+#[case::nothing(b"")]
+#[case::text(b"not a photo")]
+#[case::a_png(b"\x89PNG\r\n\x1A\n\0\0\0\rIHDR")]
+fn what_is_no_photo_is_refused(#[case] bytes: &[u8]) {
+    assert!(matches!(read(bytes), Err(crate::Error::Unrecognized(_))));
+    let streamed = read_from(std::io::Cursor::new(bytes));
+    assert!(matches!(streamed, Err(crate::Error::Unrecognized(_))));
+}
+
 /// What a file of those tags says.
 fn says(main: &[Entry], exif: &[Entry], gps: &[Entry]) -> Metadata {
     read(&tiff(main, exif, gps)).unwrap()

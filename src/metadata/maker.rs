@@ -4,12 +4,12 @@ mod keys;
 mod lenses;
 #[cfg(test)]
 #[cfg(feature = "metadata")]
-mod tests;
+pub(in crate::metadata) mod tests;
 
-use super::tags::{Directory, Role, Vendor, latin};
+use super::tags::{CANON_STATE, Directory, Role, Vendor, latin};
 use super::{Fields, words};
 use crate::LensProfile;
-use crate::tiff::reads;
+use crate::tiff::{Tiff, reads};
 use std::fmt;
 
 /// What only a camera's maker note says. The makers publish none of it, so each field was
@@ -120,12 +120,13 @@ pub struct LensId {
 }
 
 impl LensId {
-    /// The names cameras have written beside this number in the files this crate is checked on:
-    /// more than one where lenses share it, and none where it was not seen. That one name was
+    /// The names cameras have written beside this number in the files this crate is checked on, or
+    /// where they wrote none the one that ExifTool lists, if a file's focal length is one of that
+    /// lens's: more than one where lenses share it, and none where it was not seen. That one name was
     /// seen does not mean that no other lens has the number; [`Shot::lens`](crate::Shot::lens),
     /// where a file has it, is the surer of the two.
     pub fn names(&self) -> &'static [&'static str] {
-        let mut known = lenses::NAMES.iter();
+        let mut known = lenses::NAMES.iter().chain(&lenses::LISTED);
         let found = known.find(|(system, numbers, _)| {
             *system == self.system && *numbers == self.numbers.as_slice()
         });
@@ -432,6 +433,26 @@ impl<'a> Note<'a> {
             ToneSetting::HighlightTonePriority(level(v, &levels))
         }));
         notes.focus.areas = self.canon_areas().unwrap_or_default();
+        notes.shutter_count = self.canon_count();
+    }
+
+    /// How many photos the camera had taken, electronic shutter and all.
+    fn canon_count(&self) -> Option<u32> {
+        let model = self.fields.text(Role::Main, crate::camera::MODEL)?;
+        let count = match keys::canon_counter(&model)? {
+            keys::Counter::Number => {
+                // The first cameras count where others number the file: its upper half first.
+                let file = self.numbers(0x93)?;
+                (*file.get(1)? as u32) << 16 | *file.get(2)? as u32 & 0xFFFF
+            }
+            keys::Counter::State(at) => {
+                let role = Role::MakerSub(Vendor::Canon, CANON_STATE);
+                let state = self.fields.bytes(role, CANON_STATE)?;
+                u32::from_le_bytes(*state.get(at..)?.first_chunk()?)
+            }
+        };
+        // Pictures made of several have none of these.
+        (!matches!(count, 0 | 0xFFFF | u32::MAX)).then_some(count)
     }
 
     /// Canon's focus areas: placed from the picture's middle, in units of a picture whose size
@@ -683,10 +704,46 @@ impl<'a> Note<'a> {
             let d = keys::sony(b.get(..at + 4)?);
             Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
         });
+        notes.shutter_count = notes.shutter_count.or_else(|| self.sony_old_count(&model));
         notes.firmware = self
             .fields
             .text(Role::Main, 0x0131)
             .and_then(|s| Some(s.rsplit_once(" v")?.1.to_owned()));
+    }
+
+    /// The count of the DSLRs, and of the first SLTs and NEXes, in what they were set to.
+    fn sony_old_count(&self, model: &str) -> Option<u32> {
+        let settings = self.bytes(0x20)?;
+        let long = |at: usize| Some(u32::from_le_bytes(*settings.get(at..)?.first_chunk()?));
+        let count = match settings.len() {
+            19154 | 19148 => {
+                // The others of this size have something else there.
+                let known = ["A230", "A290", "A330", "A380", "A390", "A850"];
+                let is = model
+                    .strip_prefix("DSLR-")
+                    .is_some_and(|m| known.contains(&m));
+                // The A900 keeps something else in the top byte.
+                match model {
+                    "DSLR-A900" => long(2118).map(|n| n & 0xFF_FFFF),
+                    _ => is.then(|| long(2118))?,
+                }
+            }
+            20480 => {
+                // How many parts there are, their length, and each one's number and place.
+                let short = |at: usize| {
+                    Some(usize::from(u16::from_le_bytes(
+                        *settings.get(at..)?.first_chunk()?,
+                    )))
+                };
+                let mut parts =
+                    (0..short(0)?).map_while(|i| Some((short(4 + 4 * i)?, short(6 + 4 * i)?)));
+                let (_, at) = parts.find(|p| p.0 == 0x0201)?;
+                let first = ["DSLR-A450", "DSLR-A500", "DSLR-A550"].contains(&model);
+                long(at + if first { 330 } else { 293 })
+            }
+            _ => None,
+        };
+        count.filter(|&n| n != 0 && n != u32::MAX)
     }
 
     fn fujifilm(&self, notes: &mut CameraNotes) {
@@ -1030,8 +1087,100 @@ impl<'a> Note<'a> {
     }
 }
 
-/// The lens corrections beside the raw image: Sony's, or Fujifilm's.
-pub(super) fn correction(fields: &Fields) -> Correction {
+/// The lens corrections beside the raw image, in whichever form the camera has them.
+fn correction(fields: &Fields) -> Correction {
+    let tables = tables(fields);
+    match tables.is_empty() {
+        true => polynomials(fields),
+        false => tables,
+    }
+}
+
+/// Those of Olympus, Panasonic and Nikon's Z: numbers of a polynomial in the radius. Each form was
+/// found by measuring how far the cameras' own JPEGs had moved their raw images' detail: see
+/// `docs/METADATA.md`.
+pub(super) fn polynomials(fields: &Fields) -> Correction {
+    const STEPS: usize = 64;
+    let table = |of: &dyn Fn(f64) -> f64| -> Vec<(f64, f64)> {
+        let at = (0..=STEPS).map(|i| i as f64 / STEPS as f64);
+        at.map(|r| (r, of(r))).collect()
+    };
+    let olympus = |tag, n: usize| {
+        let v = fields.numbers(Role::MakerSub(Vendor::Olympus, 0x2040), tag)?;
+        // All zeros is what a lens without a chip leaves.
+        (v.len() == n && v[..3].iter().any(|&v| v != 0.0)).then_some(v)
+    };
+    let mut out = Correction::default();
+    if let Some(k) = olympus(0x150A, 4) {
+        out.distortion = table(&|r| {
+            let r2 = r * r;
+            k[3] * (1.0 + r2 * (k[0] + r2 * (k[1] + r2 * k[2])))
+        });
+    }
+    if let Some(k) = olympus(0x150C, 6) {
+        let side = |k: &[f64]| table(&|r| 1.0 + k[0] + r * r * (k[1] + r * r * k[2]));
+        (out.red, out.blue) = (side(&k[..3]), side(&k[3..]));
+    }
+    if let Some(bent) = panasonic_distortion(fields) {
+        out.distortion = table(&bent);
+    }
+    if let Some([a, b, c, less]) = nikon_distortion(fields) {
+        out.distortion = table(&|r| (1.0 - less) * (1.0 + r * (a + r * (b + r * c))));
+    }
+    out
+}
+
+/// Panasonic's says where the lens's `r` should be; what is asked is where a place's light is.
+fn panasonic_distortion(fields: &Fields) -> Option<impl Fn(f64) -> f64> {
+    let data = fields.bytes(Role::Main, 0x0119)?;
+    let v: Vec<f64> = reads::words(data, 0, 2, 16, true)?
+        .into_iter()
+        .map(|v| f64::from(v as u16 as i16))
+        .collect();
+    let edge = |tag| fields.number(Role::Main, tag);
+    let (high, wide) = (edge(6)? - edge(4)?, edge(7)? - edge(5)?);
+    // The correction was on, and its radius is of the whole sensor, however the picture is cut.
+    let on = v[7] as i16 & 15 == 1 && v[12] > 0.0 && high > 0.0 && wide > 0.0;
+    let corner = wide.hypot(high) / 2.0 / v[12];
+    let [a, b, c, scale] = [v[8], v[4], v[11], v[5]].map(|v| v / 32768.0);
+    let some = [a, b, c, scale].iter().any(|&v| v != 0.0);
+    (on && some).then_some(move |r: f64| {
+        let wanted = r * corner;
+        let grown = |r: f64| {
+            let r2 = r * r;
+            1.0 + r2 * (a + r2 * (b + r2 * c))
+        };
+        let from = (0..50).fold(wanted, |from, _| wanted / grown(from));
+        (1.0 + scale) / grown(from)
+    })
+}
+
+/// Three numbers of Nikon's Z cameras, and how much smaller all is shown. The block has two more
+/// parts, for vignetting and lateral colour, which measurements did not bear out in any reading.
+fn nikon_distortion(fields: &Fields) -> Option<[f64; 4]> {
+    let sizes = fields.numbers(Role::Maker(Vendor::Nikon), 0x1B)?;
+    // shortcut: only of the whole sensor, no file with a crop being at hand; when one is.
+    if sizes.len() < 5 || sizes[1..3] != sizes[3..5] {
+        return None;
+    }
+    let info = fields.bytes(Role::Image, 0xC7D5)?;
+    let tiff = Tiff::new(info.strip_prefix(b"Nikon\0")?.get(4..)?)?;
+    let directory = tiff.ifd(tiff.first_ifd).ok()?;
+    let data = tiff.bytes_of(&directory, 5).ok()??;
+    if !data.starts_with(b"0100") || data.get(16..20)? != [4, 0, 0, 0] {
+        return None;
+    }
+    let ratio = |at: usize| {
+        let v = reads::words(data, at, 4, 2, true)?;
+        let v = [v[0], v[1]].map(|v| f64::from(v as i32));
+        (v[1] != 0.0).then(|| v[0] / v[1])
+    };
+    let k = [ratio(20)?, ratio(28)?, ratio(36)?, ratio(64)?];
+    k.iter().any(|&v| v != 0.0).then_some(k)
+}
+
+/// Those of Sony and Fujifilm: values by place.
+pub(super) fn tables(fields: &Fields) -> Correction {
     let numbers = |tag| fields.numbers(Role::Image, tag);
     // How many values, then they, halfway between steps from the centre to the corner.
     let sony = |tag, lists: usize| {

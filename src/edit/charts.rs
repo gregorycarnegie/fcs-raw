@@ -2,6 +2,9 @@
 //! ColorChecker charts, which no matrix here was fitted to, under the lights they were taken in.
 //! docs/COLOR.md has the results.
 
+#[path = "../../tests/required/mod.rs"]
+mod required;
+
 use super::*;
 use crate::develop::color;
 
@@ -82,78 +85,92 @@ fn middle(corners: &[[f64; 2]; 4], n: usize) -> [f64; 2] {
 
 #[test]
 fn charts_come_out_in_their_published_colours() {
-    let Some(dir) = std::env::var_os("FCS_RAW_CORPUS") else {
-        eprintln!("FCS_RAW_CORPUS is not set: skipped");
+    let Some(dir) = required::folder("FCS_RAW_CORPUS") else {
         return;
     };
-    let mut medians = Vec::new();
+    // By the maker's typical colours, then by the camera's own where they were measured.
+    let (mut medians, mut own) = (Vec::new(), Vec::new());
     for (name, corners) in PHOTOS {
-        let raw = crate::decode(&std::fs::read(std::path::Path::new(&dir).join(name)).unwrap());
-        let raw = raw.unwrap();
-        let mut params = DevelopParams {
-            rendering: Rendering::Neutral,
-            ..Default::default()
-        };
-        // A third of a patch about its middle.
-        let across = [0, 1].map(|k| corners[1][k] - corners[0][k]);
-        let half = across[0].hypot(across[1]) / 5.0 * 0.15;
-        let frame = Frame::new(&raw, &params.frame, Some(1000));
-        // White balance from the grey of N6.5, on the sensor.
-        let [x, y] = middle(corners, 20);
-        let one = frame.corrected(frame.upright(x - half, y - half));
-        let two = frame.corrected(frame.upright(x + half, y + half));
-        let low = [0, 1].map(|k| one[k].min(two[k]) as u32);
-        let size = [0, 1].map(|k| (one[k] - two[k]).abs() as u32);
-        params.white_balance = grey_card(&raw, (low[0], low[1], size[0], size[1])).unwrap();
-        let light = white::balance(
-            &raw,
-            raw.profile.as_ref(),
-            raw.xyz_to_cam,
-            params.white_balance,
-        )
-        .unwrap()
-        .xy
-        .map(white::temperature_and_tint);
-        let view = View::fit(1000).space(ColorSpace::LinearProPhoto);
-        let editor = Editor::new(&raw);
-        let picture = editor
-            .render_linear(&params, &view, &Control::default())
-            .unwrap();
-        let patch = |n: usize| {
-            let [x, y] = middle(corners, n);
-            let (mut sum, mut count) = ([0.0f32; 3], 0.0);
-            for y in (y - half) as usize..=(y + half) as usize {
-                for x in (x - half) as usize..=(x + half) as usize {
-                    let at = (y * picture.width + x) * 3;
-                    for c in 0..3 {
-                        sum[c] += picture.pixels[at + c];
-                    }
-                    count += 1.0;
-                }
+        for measured_colors in [0, 1] {
+            let raw = crate::decode(&std::fs::read(dir.join(name)).unwrap());
+            let raw = raw.unwrap();
+            let mut params = DevelopParams {
+                rendering: Rendering::Neutral,
+                measured_colors,
+                ..Default::default()
+            };
+            // A third of a patch about its middle.
+            let across = [0, 1].map(|k| corners[1][k] - corners[0][k]);
+            let half = across[0].hypot(across[1]) / 5.0 * 0.15;
+            let frame = Frame::new(&raw, &params.frame, Some(1000));
+            // White balance from the grey of N6.5, on the sensor.
+            let [x, y] = middle(corners, 20);
+            let one = frame.corrected(frame.upright(x - half, y - half));
+            let two = frame.corrected(frame.upright(x + half, y + half));
+            let low = [0, 1].map(|k| one[k].min(two[k]) as u32);
+            let size = [0, 1].map(|k| (one[k] - two[k]).abs() as u32);
+            params.white_balance = grey_card(&raw, (low[0], low[1], size[0], size[1])).unwrap();
+            let light = white::balance(
+                &raw,
+                raw.profile.as_ref(),
+                raw.xyz_to_cam,
+                params.white_balance,
+            )
+            .unwrap()
+            .xy
+            .map(white::temperature_and_tint);
+            let editor = Editor::new(&raw);
+            let used = editor.profile_used(&params).unwrap().source;
+            if measured_colors == 1 && used != crate::ColorSource::Measured {
+                continue;
             }
-            color::apply(&color::XYZ_D50_FROM_PROPHOTO, sum.map(|v| v / count))
-        };
-        // N5 as bright as it should be.
-        let gain = ((CHART[21][0] + 16.0) / 116.0).powi(3) / patch(21)[1];
-        let off: Vec<f32> = (0..24)
-            .map(|n| {
-                let lab = color::lab(patch(n).map(|v| v * gain), color::D50);
-                color::delta_e(lab, CHART[n])
-            })
-            .collect();
-        let mut sorted = off.clone();
-        sorted.sort_by(f32::total_cmp);
-        let (median, worst) = ((sorted[11] + sorted[12]) / 2.0, sorted[23]);
-        assert!(median < 5.5 && worst < 16.0, "{name}: {median} {worst}");
-        let worst_at = off.iter().position(|v| *v == worst).unwrap() + 1;
-        let (kelvin, tint) = light.unwrap();
-        let used = editor.profile_used(&params).unwrap().source;
-        let camera = raw.shot.model.clone().unwrap_or_default();
-        println!(
-            "| {camera} | {used:?} | {kelvin:.0} K, {tint:+.0} | {median:.1} | {worst:.1} ({worst_at}) |"
-        );
-        medians.push(median);
+            let view = View::fit(1000).space(ColorSpace::LinearProPhoto);
+            let picture = editor
+                .render_linear(&params, &view, &Control::default())
+                .unwrap();
+            let patch = |n: usize| {
+                let [x, y] = middle(corners, n);
+                let (mut sum, mut count) = ([0.0f32; 3], 0.0);
+                for y in (y - half) as usize..=(y + half) as usize {
+                    for x in (x - half) as usize..=(x + half) as usize {
+                        let at = (y * picture.width + x) * 3;
+                        for c in 0..3 {
+                            sum[c] += picture.pixels[at + c];
+                        }
+                        count += 1.0;
+                    }
+                }
+                color::apply(&color::XYZ_D50_FROM_PROPHOTO, sum.map(|v| v / count))
+            };
+            // N5 as bright as it should be.
+            let gain = ((CHART[21][0] + 16.0) / 116.0).powi(3) / patch(21)[1];
+            let off: Vec<f32> = (0..24)
+                .map(|n| {
+                    let lab = color::lab(patch(n).map(|v| v * gain), color::D50);
+                    color::delta_e(lab, CHART[n])
+                })
+                .collect();
+            let mut sorted = off.clone();
+            sorted.sort_by(f32::total_cmp);
+            let (median, worst) = ((sorted[11] + sorted[12]) / 2.0, sorted[23]);
+            let limits = [(5.5, 16.0), (3.0, 8.0)][measured_colors as usize];
+            assert!(
+                median < limits.0 && worst < limits.1,
+                "{name}: {median} {worst}"
+            );
+            let worst_at = off.iter().position(|v| *v == worst).unwrap() + 1;
+            let (kelvin, tint) = light.unwrap();
+            let skin = (off[0] + off[1]) / 2.0;
+            let camera = raw.shot.model.clone().unwrap_or_default();
+            println!(
+                "| {camera} | {used:?} | {kelvin:.0} K, {tint:+.0} | {median:.1} | {worst:.1} ({worst_at}) | {skin:.1} |"
+            );
+            [&mut medians, &mut own][measured_colors as usize].push(median);
+        }
     }
-    medians.sort_by(f32::total_cmp);
-    assert!(medians[medians.len() / 2] < 3.2, "{medians:?}");
+    for (all, most) in [(medians, 3.2), (own, 2.0)] {
+        let mut all = all;
+        all.sort_by(f32::total_cmp);
+        assert!(all[all.len() / 2] < most, "{all:?}");
+    }
 }

@@ -65,6 +65,24 @@ impl Mixer {
         !self.mixes && !self.grades && self.params.saturation == 0.0 && self.params.vibrance == 0.0
     }
 
+    /// Its numbers by name, for [`super::stage`].
+    pub fn numbers(&self, mut put: impl FnMut(&str, &[f32])) {
+        let (p, g) = (&self.params, &self.params.grading);
+        put("MIXES", &[f32::from(u8::from(self.mixes))]);
+        put("GRADES", &[f32::from(u8::from(self.grades))]);
+        put("SATURATION", &[p.saturation]);
+        put("VIBRANCE", &[p.vibrance]);
+        let mixer = p
+            .mixer
+            .each_ref()
+            .map(|m| [m.hue, m.saturation, m.luminance]);
+        put("MIXER", mixer.as_flattened());
+        let tints = [&g.shadows, &g.midtones, &g.highlights, &g.global];
+        let tints = tints.map(|t| [t.hue, t.saturation, t.luminance]);
+        put("GRADING", tints.as_flattened());
+        put("BALANCE", &[g.balance]);
+    }
+
     /// Linear sRGB with its colour changed, by `saturation` besides.
     pub fn apply(&self, own: [f32; 3], saturation: f32) -> [f32; 3] {
         let [mut l, a, b] = lab(own);

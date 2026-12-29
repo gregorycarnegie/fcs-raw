@@ -133,8 +133,17 @@ impl Shot {
             && let Ok(Some(packet)) = tiff.bytes_of(&ifd0, XMP_PACKET)
             && let Ok(xmp) = Xmp::parse(packet)
         {
-            // Leaf's MOS has nothing in its directories.
-            shot = Self::of_xmp(&xmp);
+            // Leaf's MOS has nothing in its directories; other files lack only the maker.
+            let said = Self::of_xmp(&xmp);
+            shot = Self {
+                make: said.make,
+                model: shot.model.or(said.model),
+                lens: shot.lens.or(said.lens),
+                iso: shot.iso.or(said.iso),
+                shutter: shot.shutter.or(said.shutter),
+                aperture: shot.aperture.or(said.aperture),
+                taken: shot.taken.or(said.taken),
+            };
         }
         let make = shot
             .make

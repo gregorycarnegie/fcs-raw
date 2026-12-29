@@ -1,7 +1,7 @@
 use super::*;
 use crate::codecs::inflate;
 use crate::metadata::{self, Editorial, Field, FieldValue, Xmp, xmp::ns};
-use crate::{RgbF32, tiff::Tiff};
+use crate::{RgbF32, jpeg_file, tiff::Tiff};
 use googletest::prelude::*;
 use rstest::rstest;
 
@@ -247,6 +247,24 @@ fn photo() -> Metadata {
     photo
 }
 
+#[gtest]
+fn xmp_too_long_for_a_segment_goes_in_a_jpeg_whole() {
+    let mut photo = photo();
+    let long = "x".repeat(150_000);
+    let mut xmp = photo.xmp.take().unwrap();
+    xmp.set(metadata::xmp::Property::text(ns::DC, "source", &long));
+    photo.xmp = Some(xmp);
+    let image = Rgb8 {
+        width: 2,
+        height: 1,
+        pixels: vec![9; 6],
+    };
+    let export = Export::new(Codec::Jpeg { quality: 80 }).metadata(&photo);
+    let file = export.encode(&Picture::rgb8(&image, ColorSpace::Srgb));
+    let xmp = about(&file.unwrap()).xmp.unwrap();
+    expect_that!(xmp.text(ns::DC, "source"), some(eq(long.as_str())));
+}
+
 /// The EXIF and XMP in a file of any kind, as those of a TIFF.
 fn about(file: &[u8]) -> Metadata {
     if file.starts_with(b"\x89PNG") {
@@ -377,6 +395,12 @@ fn only_what_is_asked_for_is_kept() {
         .unwrap();
     expect_eq!(jpeg_file::named(&bare, jpeg_file::APP1, b"").len(), 0);
     expect_eq!(jpeg_file::icc(&bare), None);
+
+    let bare = Export::new(Codec::Tiff { compress: false }).encode(&picture);
+    let bare = bare.unwrap();
+    let tiff = Tiff::new(&bare).unwrap();
+    let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+    expect_eq!(tiff.need(&ifd, 0x0128).unwrap(), [2.0], "resolution");
 }
 
 /// The names JPEG XL has for colours mean what this crate's do: `jxl-oxide` makes the same sRGB
@@ -574,6 +598,27 @@ fn a_flat_picture_stays_what_it_is() {
     expect_that!(tiff.need(&ifd, 262).unwrap(), eq(&vec![2.0]));
 }
 
+/// A tenth of white's light is as bright in the thumbnail, whatever counts it in the picture.
+#[rstest]
+#[case(ColorSpace::Rec2100Pq)]
+#[case(ColorSpace::Rec2100Hlg)]
+#[case(ColorSpace::LinearRec2020)]
+fn a_thumbnail_has_the_pictures_light(#[case] space: ColorSpace) {
+    let light = RgbF32 {
+        width: 16,
+        height: 16,
+        pixels: vec![0.1; 16 * 16 * 3],
+        space,
+    };
+    let image = light.to_rgb16();
+    let picture = turned(&Picture::rgb16(&image, space), 3).unwrap();
+    let (jpeg, _, _) = super::small(&picture, 160, 98).unwrap();
+    let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&jpeg));
+    // sRGB's 89 of 255 is a tenth of the light.
+    let near = |v: &u8| v.abs_diff(89) <= 1;
+    assert!(decoder.decode().unwrap().iter().all(near));
+}
+
 #[googletest::test]
 fn nothing_has_no_thumbnail() {
     for (width, height) in [(0, 2), (2, 0), (0, 0)] {
@@ -586,4 +631,228 @@ fn nothing_has_no_thumbnail() {
         };
         expect_that!(super::small(&nothing, 160, 80), none(), "{width}x{height}");
     }
+}
+
+/// A tenth of the picture four times as bright as white, coloured, and the rest as it was.
+fn brighter(picture: &Rgb8, space: ColorSpace) -> RgbF32 {
+    let light = picture
+        .pixels
+        .iter()
+        .map(|&v| space.decode(f32::from(v) / 255.0));
+    let mut hdr = RgbF32 {
+        width: picture.width,
+        height: picture.height,
+        pixels: light.collect(),
+        space,
+    };
+    for row in hdr.pixels.chunks_mut(picture.width * 3) {
+        for p in row[..picture.width / 10 * 3].as_chunks_mut::<3>().0 {
+            *p = [4.0, 3.0, 2.0];
+        }
+    }
+    hdr
+}
+
+/// What an HDR display shows of a JPEG with a gain map, by ISO 21496-1's own reading of it: light
+/// of `space`, for a display with all the headroom the map wants, and that in stops.
+fn shown(file: &[u8], space: ColorSpace) -> (Vec<f32>, usize, f32) {
+    let iso = b"urn:iso:std:iso:ts:21496:-1\0";
+    let mpf = jpeg_file::named(file, jpeg_file::APP2, b"MPF\0")[0];
+    let tiff = crate::tiff::Tiff::new(mpf).unwrap();
+    let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+    let entries = tiff.bytes_of(&ifd, 0xB002).unwrap().unwrap();
+    let word = |i: usize| u32::from_le_bytes(entries[i..i + 4].try_into().unwrap()) as usize;
+    let from = file.windows(4).position(|w| w == b"MPF\0").unwrap() + 4;
+    assert_eq!((word(4), word(24)), (from + word(24), word(4) - from));
+    let (first, second) = file.split_at(word(4));
+    assert_eq!(second.len(), word(20));
+    // Older readers go by XMP, where changed metadata has elements for attributes.
+    let says = |file: &[u8], what: &str| file.windows(what.len()).any(|w| w == what.as_bytes());
+    let long = second.len();
+    let lengths = [format!("Length=\"{long}\""), format!("Length>{long}<")];
+    assert!(lengths.iter().any(|v| says(first, v)));
+    assert!(says(second, r#"hdrgm:OffsetSDR="0.015625""#));
+    assert_eq!(jpeg_file::named(first, jpeg_file::APP2, iso), [&[0; 4]]);
+    let said = jpeg_file::named(second, jpeg_file::APP2, iso)[0];
+    assert_eq!(said[..5], [0, 0, 0, 0, 0xC0]);
+    let numbers: Vec<f32> = said[5..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| {
+            let [above, below] =
+                [0, 4].map(|i| i32::from_be_bytes(b[i..i + 4].try_into().unwrap()));
+            above as f32 / below as f32
+        })
+        .collect();
+    let decode = |file: &[u8]| {
+        let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(file));
+        let pixels = decoder.decode().unwrap();
+        (pixels, decoder.dimensions().unwrap())
+    };
+    let ((base, (w, h)), (map, (mw, _))) = (decode(first), decode(second));
+    let mut out = Vec::new();
+    for (i, v) in base.iter().enumerate() {
+        let (x, y, c) = (i / 3 % w, i / 3 / w, i % 3);
+        let [least, most, gamma, below, above] = numbers[2 + c * 5..][..5].try_into().unwrap();
+        let level = f32::from(map[(y / 2 * mw + x / 2) * 3 + c]) / 255.0;
+        let stops = least + (most - least) * level.powf(1.0 / gamma);
+        out.push((space.decode(f32::from(*v) / 255.0) + below) * stops.exp2() - above);
+    }
+    assert_eq!(out.len(), w * h * 3);
+    (out, w, numbers[1])
+}
+
+#[rstest]
+#[case::plain(1, ColorSpace::Srgb)]
+#[case::sideways(6, ColorSpace::DisplayP3)]
+#[googletest::test]
+fn a_gain_map_gives_the_bright_picture_back(#[case] orientation: u16, #[case] space: ColorSpace) {
+    let image = eight(301, 200);
+    // In other colours than the picture, which the map is for.
+    let hdr = brighter(&image, space).into_space(ColorSpace::LinearRec2020);
+    let picture = Picture::rgb8(&image, space)
+        .orientation(orientation)
+        .hdr(&hdr);
+    let codec = Codec::Jpeg { quality: 98 };
+    let about = photo();
+    let file = Export::new(codec)
+        .metadata(&about)
+        .encode(&picture)
+        .unwrap();
+    let (light, width, headroom) = shown(&file, space);
+    expect_that!(headroom, near(2.0, 0.02));
+    let want = hdr.into_space(space);
+    let want = orient::upright(301, 200, 3, want.pixels, orientation);
+    expect_that!(width, eq(want.0));
+    // Small steps apart to the eye: by the cube root, as lightness goes.
+    let off = |(a, b): (&f32, &f32)| (a.max(0.0).cbrt() - b.max(0.0).cbrt()).abs();
+    let mean = light.iter().zip(&want.2).map(off).sum::<f32>() / light.len() as f32;
+    expect_that!(mean, lt(0.02));
+
+    // As it opens without HDR, but for what says there is more.
+    let plain = Picture::rgb8(&image, space).orientation(orientation);
+    let plain = Export::new(codec).encode(&plain).unwrap();
+    let pixels = |file: &[u8]| zune_jpeg::JpegDecoder::new(std::io::Cursor::new(file)).decode();
+    expect_true!(pixels(&file).unwrap() == pixels(&plain).unwrap());
+    let said = metadata::read(&file).unwrap();
+    expect_that!(said.shot.iso, some(eq(400)));
+
+    // Its places stay right when the metadata is changed.
+    let change = |xmp: &mut Xmp| {
+        xmp.set(metadata::xmp::Property::text(ns::DC, "source", "Elsewhere"));
+        Ok(())
+    };
+    let changed = metadata::updated(&file, change, Redact::default());
+    expect_true!(shown(&changed.unwrap(), space).0 == light);
+    // A redacted copy is the ordinary picture, and says nothing of another.
+    let bare = metadata::updated(&file, |_| Ok(()), Redact::ALL).unwrap();
+    expect_true!(pixels(&bare).unwrap() == pixels(&plain).unwrap());
+    for gone in ["hdrgm", "GainMap", "21496", "MPF"] {
+        let there = bare.windows(gone.len()).any(|w| w == gone.as_bytes());
+        expect_false!(there, "{gone}");
+    }
+}
+
+/// A picture no brighter than the other has a map too, which does nothing.
+#[googletest::test]
+fn a_gain_map_of_nothing_is_nothing() {
+    let image = eight(40, 30);
+    let mut same = brighter(&image, ColorSpace::Srgb);
+    let light = image.pixels.iter();
+    same.pixels = light
+        .map(|&v| ColorSpace::Srgb.decode(f32::from(v) / 255.0))
+        .collect();
+    let picture = Picture::rgb8(&image, ColorSpace::Srgb).hdr(&same);
+    let file = Export::new(Codec::Jpeg { quality: 100 })
+        .encode(&picture)
+        .unwrap();
+    let (light, _, headroom) = shown(&file, ColorSpace::Srgb);
+    expect_that!(headroom, eq(0.0625));
+    for (got, want) in light.iter().zip(&same.pixels) {
+        expect_that!(*got, near(*want, 0.05));
+    }
+    // Numbers that are none do no harm.
+    same.pixels.fill(f32::NAN);
+    let picture = Picture::rgb8(&image, ColorSpace::Srgb).hdr(&same);
+    expect_that!(Export::new(JPEG).encode(&picture), ok(anything()));
+}
+
+#[googletest::test]
+fn what_a_gain_map_cannot_go_with_is_refused() {
+    let (image, small, fine) = (eight(16, 16), eight(16, 8), sixteen(16, 16));
+    let hdr = brighter(&image, ColorSpace::Srgb);
+    let short = brighter(&small, ColorSpace::Srgb);
+    let refused = |codec, picture: Picture| Export::new(codec).encode(&picture).is_err();
+    let srgb = Picture::rgb8(&image, ColorSpace::Srgb);
+    expect_false!(refused(JPEG, srgb.clone().hdr(&hdr)));
+    expect_true!(refused(JPEG, srgb.clone().hdr(&short)));
+    expect_true!(refused(Codec::Png, srgb.hdr(&hdr)));
+    expect_true!(refused(
+        JPEG,
+        Picture::rgb16(&fine, ColorSpace::Srgb).hdr(&hdr)
+    ));
+    let profile = IccProfile::of(ColorSpace::Srgb);
+    let device = Picture::device(16, 16, Samples::Eight(&image.pixels), &profile);
+    expect_true!(refused(JPEG, device.hdr(&hdr)));
+}
+
+/// PQ and HLG say what they are in every format that has 16 bits, which 8 are too few for.
+#[rstest]
+#[case(ColorSpace::Rec2100Pq, 16)]
+#[case(ColorSpace::Rec2100Hlg, 18)]
+#[googletest::test]
+fn hdr_files_name_their_curve(#[case] space: ColorSpace, #[case] curve: u8) {
+    let light = RgbF32 {
+        width: 2,
+        height: 2,
+        pixels: [[1.0; 3], [4.0, 4.0, 4.0], [0.2, 0.1, 0.05], [2.0, 1.0, 0.5]].concat(),
+        space,
+    };
+    let image = light.to_rgb16();
+    let picture = Picture::rgb16(&image, space);
+    let file = |codec| Export::new(codec).encode(&picture).unwrap();
+    let png = file(Codec::Png);
+    let after = |name: &[u8; 4]| {
+        let at = png.windows(4).position(|w| w == name)?;
+        Some(&png[at + 4..at + 12])
+    };
+    expect_that!(after(b"cICP").unwrap()[..4], eq([9, curve, 0, 1]));
+    match space {
+        ColorSpace::Rec2100Pq => {
+            let word = |at: usize| {
+                u32::from_be_bytes(*after(b"cLLI").unwrap()[at..].first_chunk().unwrap())
+            };
+            // 4 times 203, and the mean of 1, 4, 0.2 and 2 times.
+            expect_that!(f64::from(word(0)) / 1e4, near(812.0, 0.2));
+            expect_that!(f64::from(word(4)) / 1e4, near(365.4, 0.2));
+        }
+        _ => expect_that!(after(b"cLLI"), none()),
+    }
+    let tiff = file(Codec::Tiff { compress: false });
+    let cicp = [b"cicp\0\0\0\0", &[9, curve, 0, 1][..]].concat();
+    expect_true!(tiff.windows(12).any(|w| w == cicp));
+
+    let decoded = jxl_oxide::JxlImage::builder()
+        .read(&file(Codec::JpegXl)[..])
+        .unwrap();
+    let header = &decoded.image_header().metadata;
+    let want = if curve == 16 { 10_000.0 } else { 1000.0 };
+    expect_that!(header.tone_mapping.intensity_target, eq(want));
+    use jxl_oxide::color::{ColourEncoding, TransferFunction};
+    let ColourEncoding::Enum(named) = &header.colour_encoding else {
+        panic!("{:?}", header.colour_encoding);
+    };
+    let is = match space {
+        ColorSpace::Rec2100Pq => matches!(named.tf, TransferFunction::Pq),
+        _ => matches!(named.tf, TransferFunction::Hlg),
+    };
+    expect_true!(is, "{:?}", named.tf);
+    let samples = decoded.render_frame(0).unwrap().image_all_channels();
+    for (got, wanted) in samples.buf().iter().zip(&image.pixels) {
+        expect_that!(*got, near(f32::from(*wanted) / 65535.0, 1e-4));
+    }
+    let coarse = light.to_rgb8();
+    let coarse = Picture::rgb8(&coarse, space);
+    expect_that!(Export::new(Codec::Png).encode(&coarse).is_err(), eq(true));
 }

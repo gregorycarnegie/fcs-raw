@@ -22,6 +22,8 @@ mod containers;
 #[cfg(feature = "metadata")]
 mod editorial;
 #[cfg(feature = "metadata")]
+pub(crate) mod extended;
+#[cfg(feature = "metadata")]
 mod iptc;
 #[cfg(feature = "metadata")]
 mod iptc_places;
@@ -82,13 +84,19 @@ pub(crate) fn ratio(text: &str) -> Option<f64> {
     Some(a / b).filter(|v| v.is_finite())
 }
 
+/// The name of a profile made of lens data that version 0.2 could not read. Edits made with that
+/// go without: `OpticsParams::lens_data`.
+pub(crate) const LENS_DATA_2: &str = "camera's lens data";
+
 /// The corrections a camera's own raw file holds for its lens, as a profile.
 pub(crate) fn lens(bytes: &[u8], format: Format) -> Option<LensProfile> {
     if !matches!(format, Format::Tiff | Format::Raf) {
         return None;
     }
     let directories = tags::directories(bytes, format);
-    maker::correction(&Fields(&directories)).profile("")
+    let fields = Fields(&directories);
+    let tables = maker::tables(&fields).profile("");
+    tables.or_else(|| maker::polynomials(&fields).profile(LENS_DATA_2))
 }
 
 /// A file's directories, asked by what they are for.

@@ -8,9 +8,9 @@
 use crate::develop::color::{self, Matrix};
 use crate::{ColorSpace, Error, Result, RgbF32};
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, LocalizableString, LutWarehouse, ProfileClass,
-    ProfileText, ProfileVersion, RenderingIntent, ToneReprCurve, TransformF32Executor,
-    TransformOptions, XyY, Xyzd,
+    ColorProfile, DataColorSpace, Layout, LocalizableString, LutWarehouse, MatrixCoefficients,
+    ProfileClass, ProfileText, ProfileVersion, RenderingIntent, ToneReprCurve,
+    TransformF32Executor, TransformOptions, XyY, Xyzd,
 };
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -183,6 +183,8 @@ fn space_profile(space: ColorSpace) -> ColorProfile {
     const SRGB: [f32; 5] = [2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045];
     let mut profile = match space {
         ColorSpace::DisplayP3 => ColorProfile::new_display_p3(),
+        ColorSpace::Rec2100Pq => ColorProfile::new_bt2020_pq(),
+        ColorSpace::Rec2100Hlg => ColorProfile::new_bt2020_hlg(),
         _ => ColorProfile::new_srgb(),
     };
     let curve = match space {
@@ -200,9 +202,11 @@ fn space_profile(space: ColorSpace) -> ColorProfile {
         ColorSpace::LinearRec2020 => "Linear Rec. 2020",
         ColorSpace::AcesCg => "ACEScg",
         ColorSpace::Aces2065_1 => "ACES2065-1",
+        ColorSpace::Rec2100Pq => "Rec. 2100 PQ",
+        ColorSpace::Rec2100Hlg => "Rec. 2100 HLG",
     };
-    // `moxcms` has these two's to the digit their own profiles have.
-    if !matches!(space, ColorSpace::Srgb | ColorSpace::DisplayP3) {
+    // `moxcms` has these to the digit their own profiles have.
+    if !matches!(space, ColorSpace::Srgb | ColorSpace::DisplayP3) && !space.is_hdr() {
         let [x, y] = space.white().map(f64::from);
         let xyz = space.primaries().map(|p| {
             let [x, y] = p.map(f64::from);
@@ -215,10 +219,16 @@ fn space_profile(space: ColorSpace) -> ColorProfile {
         let white = XyY { x, y, yb: 1.0 };
         profile.update_rgb_colorimetry_triplet(white, xyz[0], xyz[1], xyz[2]);
     }
-    let curve = Some(ToneReprCurve::Parametric(curve));
-    profile.red_trc = curve.clone();
-    profile.green_trc = curve.clone();
-    profile.blue_trc = curve;
+    if let Some(cicp) = &mut profile.cicp {
+        // `moxcms` has these as video does; pictures are RGB, from 0 to the highest number.
+        (cicp.matrix_coefficients, cicp.full_range) = (MatrixCoefficients::Identity, true);
+    }
+    if !space.is_hdr() {
+        let curve = Some(ToneReprCurve::Parametric(curve));
+        profile.red_trc = curve.clone();
+        profile.green_trc = curve.clone();
+        profile.blue_trc = curve;
+    }
     let text = |s: &str| {
         let one = LocalizableString::new("en".into(), "US".into(), s.into());
         Some(ProfileText::Localizable(vec![one]))

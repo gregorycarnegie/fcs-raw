@@ -1,0 +1,1732 @@
+# Photos of raw.pixls.us (December 2026) that a release is checked on, version 1.
+# Name, bytes, what its samples are, state, marks. After a change that is meant, raise the version.
+# chart: src/edit/charts.rs; large: tests/corpus.rs; timed: tools/libraw/files.txt.
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - 16bit 16bit Lossless JPEG compression (3_2).DNG	23206642	sensor	whole	
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - 16bit 16bit uncompressed (3_2).DNG	48382640	sensor	whole	
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - Lossless JPEG compression, rgb (3_2).DNG	24103910	linear raw	whole	
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - Lossy JPEG compression (3_2).DNG	6193902	linear raw	whole	
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - Lossy JPEG compression, rgb (3_2).DNG	2484836	linear raw	whole	
+Adobe DNG Converter/Canon EOS 5D Mark III/Adobe DNG Converter - Canon EOS 5D Mark III - uncompressed, rgb (3_2).DNG	63674890	linear raw	whole	
+Apple/iPhone 12 Pro/Apple - iPhone 12 Pro - 8bit (4_3).DNG	29195592	linear raw	whole	
+Apple/iPhone 6s Plus/Apple - iPhone 6s Plus - 16bit (4_3).DNG	10227467	sensor	whole	
+Apple/iPhone 7 Plus/Apple - iPhone 7 Plus - 16bit (4_3).DNG	10550105	sensor	whole	
+Apple/iPhone 8/Apple - iPhone 8 - 16bit (4_3).dng	10533870	sensor	whole	
+Apple/iPhone SE/Apple - iPhone SE - 16bit (4_3).dng	11115746	sensor	whole	
+Apple/iPhone XS/Apple - iPhone XS - 16bit (4_3).dng	10290665	sensor	whole	
+Arashi Vision/Insta360 One X/Arashi Vision - Insta360 One X - 16bit 16bit (2).dng	36967459	sensor	whole	
+Arri/Alexa Mini/Arri - Alexa Mini.ari	11529396	sensor	whole	
+Autel Robotics/XB015/Autel Robotics - XB015 - 16bit (16_9).DNG	18413642	sensor	whole	
+Autel/Model 323/Autel - Model 323 - 16bit (4_3).DNG	24130901	sensor	whole	
+Blackmagic Design/Pocket Cinema Camera 6k Pro/Blackmagic Design - Pocket Cinema Camera 6k Pro - 12bit (16_9).dng	31860736	sensor	whole	
+Blackmagic/Blackmagic Pocket Cinema Camera 4k/Blackmagic - Blackmagic Pocket Cinema Camera 4k - 12bit (16_9).dng	13500416	sensor	whole	
+Blackmagic/Micro Cinema Camera/Blackmagic - Micro Cinema Camera - 12bit (16_9).dng	2264512	sensor	whole	
+Blackmagic/Pocket Cinema Camera/Blackmagic - Pocket Cinema Camera - 12bit (16_9).dng	2302016	sensor	whole	
+Blackmagic/URSA 4K/Blackmagic - URSA 4K - 12bit (16_9).dng	9081024	sensor	whole	
+Canon/A570 IS/Canon - A570 IS.CRW	9219600	sensor	whole	
+Canon/Canon DIGITAL IXUS 60/Canon - Canon DIGITAL IXUS 60 - 10bit 10bit CHDK ver. 1.4.1 (4_3).DNG	7749360	sensor	whole	
+Canon/Canon DIGITAL IXUS 95 IS/Canon - Canon DIGITAL IXUS 95 IS - 12bit 12bit CHDK_DE ver. 1.5.0 (4_3).DNG	15506160	sensor	whole	
+Canon/Canon IXUS900Ti/Canon - Canon IXUS900Ti - CHDK.CRW	12945240	sensor	whole	
+Canon/Canon PowerShot A3100 IS/Canon - Canon PowerShot A3100 IS - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	18701814	sensor	whole	
+Canon/Canon PowerShot A3300 IS/Canon - Canon PowerShot A3300 IS - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	24762624	sensor	whole	
+Canon/Canon PowerShot A410/Canon - Canon PowerShot A410 - 10bit 10bit CHDK ver. 1.5.0 (4_3).DNG	4219200	sensor	whole	
+Canon/Canon PowerShot A480/Canon - Canon PowerShot A480 - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	15506160	sensor	whole	
+Canon/Canon PowerShot A540/Canon - Canon PowerShot A540 - 10bit 10bit CHDK ver. 1.5.0 (4_3).DNG	7749360	sensor	whole	
+Canon/Canon PowerShot A540/Canon - Canon PowerShot A540.CRW	7710960	sensor	whole	
+Canon/Canon PowerShot A550/Canon - Canon PowerShot A550 - 10bit 10bit CHDK ver. 1.5.0 (4_3).DNG	9258000	sensor	whole	
+Canon/Canon PowerShot A560/Canon - Canon PowerShot A560 - 10bit 10bit CHDK ver. 1.4.1 (4_3).DNG	9258000	sensor	whole	
+Canon/Canon PowerShot A570 IS/Canon - Canon PowerShot A570 IS - 10bit 10bit CHDK ver. 1.1.0-2488 (4_3).DNG	9258000	sensor	whole	
+Canon/Canon PowerShot A610/Canon - Canon PowerShot A610 - 10bit 10bit CHDK ver. 1.5.1 (4_3).CRW	6611520	sensor	whole	
+Canon/Canon PowerShot A620/Canon - Canon PowerShot A620.CRW	9219600	sensor	whole	
+Canon/Canon PowerShot A630/Canon - Canon PowerShot A630 - CHDK.CRW	10383120	sensor	whole	
+Canon/Canon PowerShot A640/Canon - Canon PowerShot A640 - 10bit 10bit CHDK DNG (4_3).DNG	12983640	sensor	whole	
+Canon/Canon PowerShot A710 IS/Canon - Canon PowerShot A710 IS.CRW	9219600	sensor	whole	
+Canon/Canon PowerShot ELPH 130 IS/Canon - Canon PowerShot ELPH 130 IS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	24762624	sensor	whole	
+Canon/Canon PowerShot ELPH 130 IS/Canon - Canon PowerShot ELPH 130 IS.CRW	24724224	sensor	whole	
+Canon/Canon PowerShot ELPH 160/Canon - Canon PowerShot ELPH 160 - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	30896640	sensor	whole	
+Canon/Canon PowerShot ELPH 180/Canon - Canon PowerShot ELPH 180 - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	30896640	sensor	whole	
+Canon/Canon PowerShot ELPH 180/Canon - Canon PowerShot ELPH 180 - 12bit 12bit CHDK ver. 1.6.0 (4_3).DNG	30896640	sensor	whole	
+Canon/Canon PowerShot ELPH 180/Canon - Canon PowerShot ELPH 180 - CHDK ver. 1.5.0.CRW	30858240	sensor	whole	
+Canon/Canon PowerShot ELPH 310 HS/Canon - Canon PowerShot ELPH 310 HS - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	19169520	sensor	whole	
+Canon/Canon PowerShot S3IS/Canon - Canon PowerShot S3IS - 16bit (4_3).DNG	12511358	sensor	whole	
+Canon/Canon PowerShot S3IS/Canon - Canon PowerShot S3IS.CRW	7710960	sensor	whole	
+Canon/Canon PowerShot S5 IS/Canon - Canon PowerShot S5 IS.CRW	10341600	sensor	whole	
+Canon/Canon PowerShot SD750/Canon - Canon PowerShot SD750.CRW	9219600	sensor	whole	
+Canon/Canon Powershot A650/Canon - Canon Powershot A650 - CHDK.CRW	15636240	sensor	whole	
+Canon/EOS 1000D/Canon - EOS 1000D - RAW (3_2).CR2	10994015	sensor	whole	
+Canon/EOS 100D/Canon - EOS 100D - RAW (3_2).CR2	27612929	sensor	whole	
+Canon/EOS 10D/Canon - EOS 10D - RAW (3_2).CRW	7787330	sensor	whole	
+Canon/EOS 1100D/Canon - EOS 1100D - RAW (3_2).CR2	15716187	sensor	whole	
+Canon/EOS 1200D/Canon - EOS 1200D - RAW (3_2).CR2	26347058	sensor	whole	
+Canon/EOS 1300D/Canon - EOS 1300D - RAW (3_2).CR2	22246213	sensor	whole	
+Canon/EOS 2000D/Canon - EOS 2000D - RAW (3_2).CR2	40128682	sensor	whole	
+Canon/EOS 200D Mark II/Canon - EOS 200D Mark II - 3_2.CR3	39134372	sensor	whole	timed
+Canon/EOS 200D/Canon - EOS 200D - RAW (3_2).CR2	29379265	sensor	whole	
+Canon/EOS 20D/Canon - EOS 20D - RAW (3_2).CR2	7489116	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - C-RAW (16_9).CR3	14449571	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - C-RAW (1_1).CR3	14070011	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - C-RAW (3_2).CR3	14783176	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - C-RAW (4_3).CR3	14926795	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - RAW (16_9).CR3	27026682	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - RAW (1_1).CR3	27148678	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - RAW (3_2).CR3	26886282	sensor	whole	
+Canon/EOS 250D/Canon - EOS 250D - RAW (4_3).CR3	26670966	sensor	whole	
+Canon/EOS 300D/Canon - EOS 300D - RAW (3_2).crw	9056348	sensor	whole	
+Canon/EOS 30D/Canon - EOS 30D - RAW (3_2).CR2	9254110	sensor	whole	
+Canon/EOS 350D/Canon - EOS 350D - RAW (3_2).CR2	10586467	sensor	whole	
+Canon/EOS 4000D/Canon - EOS 4000D - RAW (3_2).CR2	26616327	sensor	whole	
+Canon/EOS 400D/Canon - EOS 400D - RAW (3_2).CR2	10968989	sensor	whole	
+Canon/EOS 40D/Canon - EOS 40D - RAW (3_2).CR2	10931826	sensor	whole	
+Canon/EOS 40D/Canon - EOS 40D - sRAW2 (sRAW) (3_2).CR2	5805950	linear raw	whole	
+Canon/EOS 450D/Canon - EOS 450D - RAW (3_2).CR2	17582091	sensor	whole	
+Canon/EOS 500D/Canon - EOS 500D - RAW (3_2).CR2	19156997	sensor	whole	
+Canon/EOS 50D/Canon - EOS 50D - RAW (3_2).CR2	21949953	sensor	whole	
+Canon/EOS 50D/Canon - EOS 50D - sRAW1 (mRAW) (3_2).CR2	13124350	linear raw	whole	
+Canon/EOS 50D/Canon - EOS 50D - sRAW2 (sRAW) (3_2).CR2	9705243	linear raw	whole	
+Canon/EOS 550D/Canon - EOS 550D - RAW (3_2).CR2	22447269	sensor	whole	
+Canon/EOS 5D Mark II/Canon - EOS 5D Mark II - RAW (3_2).CR2	29077314	sensor	whole	timed
+Canon/EOS 5D Mark II/Canon - EOS 5D Mark II - sRAW1 (mRAW) (3_2).cr2	15445115	linear raw	whole	
+Canon/EOS 5D Mark II/Canon - EOS 5D Mark II - sRAW2 (sRAW) (3_2).cr2	11425647	linear raw	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 14bit 14bit (2.3471882640587).dng	1538165	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 16bit (16_9).dng	1831164	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 16bit 16bit RAW (3_2).dng	48846956	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 16bit 16bit RAW.dng	20460092	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 24bit 24bit RAW (3_2).dng	73613206	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 24bit 24bit RAW.dng	35431526	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 32bit 32bit RAW (3_2).dng	98506430	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - 32bit 32bit RAW.dng	56793214	sensor	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - sRAW1 (mRAW).CR2	15573918	linear raw	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III - sRAW2 (sRAW).CR2	12343414	linear raw	whole	
+Canon/EOS 5D Mark III/Canon - EOS 5D Mark III.CR2	25965009	sensor	whole	
+Canon/EOS 5D Mark IV/Canon - EOS 5D Mark IV - RAW (3_2).CR2	42875300	sensor	whole	
+Canon/EOS 5D Mark IV/Canon - EOS 5D Mark IV - sRAW1 (mRAW) (3_2).CR2	22152195	linear raw	whole	
+Canon/EOS 5D Mark IV/Canon - EOS 5D Mark IV - sRAW2 (sRAW) (3_2).CR2	15217883	linear raw	whole	
+Canon/EOS 5D/Canon - EOS 5D - RAW (3_2).CR2	12841893	sensor	whole	chart
+Canon/EOS 5DS R/Canon - EOS 5DS R - RAW (3_2).CR2	60629932	sensor	whole	
+Canon/EOS 5DS R/Canon - EOS 5DS R - sRAW1 (mRAW) (3_2).CR2	44726139	linear raw	whole	
+Canon/EOS 5DS R/Canon - EOS 5DS R - sRAW2 (sRAW) (3_2).CR2	30622065	linear raw	whole	
+Canon/EOS 5DS/Canon - EOS 5DS - RAW (3_2).CR2	60894096	sensor	whole	
+Canon/EOS 5DS/Canon - EOS 5DS - sRAW1 (mRAW) (3_2).CR2	43000282	linear raw	whole	
+Canon/EOS 5DS/Canon - EOS 5DS - sRAW2 (sRAW) (3_2).CR2	29092088	linear raw	whole	
+Canon/EOS 600D/Canon - EOS 600D - RAW (3_2).CR2	23715742	sensor	whole	
+Canon/EOS 60D/Canon - EOS 60D - 14bit (16_9).dng	471476	sensor	whole	
+Canon/EOS 60D/Canon - EOS 60D - RAW (3_2).CR2	25912198	sensor	whole	timed
+Canon/EOS 60D/Canon - EOS 60D - sRAW1 (mRAW) (3_2).CR2	17619487	linear raw	whole	
+Canon/EOS 60D/Canon - EOS 60D - sRAW2 (sRAW) (3_2).CR2	11955913	linear raw	whole	
+Canon/EOS 650D/Canon - EOS 650D - RAW (3_2).CR2	21269745	sensor	whole	
+Canon/EOS 6D Mark II/Canon - EOS 6D Mark II - RAW (3_2).CR2	37892396	sensor	whole	
+Canon/EOS 6D Mark II/Canon - EOS 6D Mark II - sRAW1 (mRAW) (3_2).CR2	28971919	linear raw	whole	
+Canon/EOS 6D Mark II/Canon - EOS 6D Mark II - sRAW2 (sRAW) (3_2).CR2	20556842	linear raw	whole	
+Canon/EOS 6D/Canon - EOS 6D - RAW (3_2).CR2	23683600	sensor	whole	
+Canon/EOS 6D/Canon - EOS 6D - RAW.CR2	23207438	sensor	whole	
+Canon/EOS 6D/Canon - EOS 6D - sRAW1 (mRAW).CR2	17373532	linear raw	whole	
+Canon/EOS 6D/Canon - EOS 6D - sRAW2 (sRAW).CR2	11605858	linear raw	whole	
+Canon/EOS 700D/Canon - EOS 700D - RAW (3_2).CR2	22775472	sensor	whole	
+Canon/EOS 70D/Canon - EOS 70D - RAW.CR2	24646050	sensor	whole	
+Canon/EOS 70D/Canon - EOS 70D - sRAW1 (mRAW).CR2	17753935	linear raw	whole	
+Canon/EOS 70D/Canon - EOS 70D - sRAW2 (sRAW).CR2	12068759	linear raw	whole	
+Canon/EOS 750D/Canon - EOS 750D - RAW (3_2).CR2	29541881	sensor	whole	
+Canon/EOS 760D/Canon - EOS 760D - RAW (3_2).cr2	25935108	sensor	whole	
+Canon/EOS 77D/Canon - EOS 77D - RAW (3_2).CR2	36249925	sensor	whole	
+Canon/EOS 7D Mark II/Canon - EOS 7D Mark II - 16bit (3_2).dng	38265824	sensor	whole	
+Canon/EOS 7D Mark II/Canon - EOS 7D Mark II - RAW (3_2).cr2	22079066	sensor	whole	
+Canon/EOS 7D Mark II/Canon - EOS 7D Mark II - sRAW1 (mRAW) (3_2).cr2	14774007	linear raw	whole	
+Canon/EOS 7D Mark II/Canon - EOS 7D Mark II - sRAW2 (sRAW) (3_2).cr2	9857862	linear raw	whole	
+Canon/EOS 7D/Canon - EOS 7D - RAW (3_2).CR2	25155690	sensor	whole	
+Canon/EOS 7D/Canon - EOS 7D - sRAW1 (mRAW) (3_2).CR2	16253693	linear raw	whole	
+Canon/EOS 7D/Canon - EOS 7D - sRAW2 (sRAW) (3_2).CR2	11062629	linear raw	whole	
+Canon/EOS 800D/Canon - EOS 800D - RAW (3_2).CR2	26798010	sensor	whole	
+Canon/EOS 80D/Canon - EOS 80D - RAW (3_2).CR2	36489482	sensor	whole	
+Canon/EOS 80D/Canon - EOS 80D - sRAW1 (mRAW) (3_2).CR2	29507192	linear raw	whole	
+Canon/EOS 80D/Canon - EOS 80D - sRAW2 (sRAW) (3_2).CR2	20220625	linear raw	whole	
+Canon/EOS 850D/Canon - EOS 850D - 3_2.CR3	27601954	sensor	whole	
+Canon/EOS 90D/Canon - EOS 90D - 3_2.CR3	35391595	sensor	whole	
+Canon/EOS D2000C/Canon - EOS D2000C.TIF	2133572	sensor	whole	
+Canon/EOS D30/Canon - EOS D30 - RAW (3_2).CRW	2993260	sensor	whole	
+Canon/EOS D60/Canon - EOS D60 - RAW (3_2).CRW	8591234	sensor	whole	
+Canon/EOS Digital Rebel XS/Canon - EOS Digital Rebel XS - RAW (3_2).CR2	11679288	sensor	whole	
+Canon/EOS Digital Rebel XSi/Canon - EOS Digital Rebel XSi - RAW (3_2).CR2	15200326	sensor	whole	
+Canon/EOS Digital Rebel XT/Canon - EOS Digital Rebel XT - RAW (3_2).CR2	7456886	sensor	whole	
+Canon/EOS Digital Rebel XTi/Canon - EOS Digital Rebel XTi - RAW (3_2).cr2	13058514	sensor	whole	
+Canon/EOS Digital Rebel/Canon - EOS Digital Rebel - RAW (3_2).CRW	10153786	sensor	whole	
+Canon/EOS Kiss Digital N/Canon - EOS Kiss Digital N - RAW (3_2).CR2	7548200	sensor	whole	
+Canon/EOS Kiss F/Canon - EOS Kiss F - RAW (3_2).CR2	9436887	sensor	whole	
+Canon/EOS Kiss M/Canon - EOS Kiss M - 3_2.CR3	27575430	sensor	whole	
+Canon/EOS Kiss X3/Canon - EOS Kiss X3 - RAW (3_2).CR2	22438430	sensor	whole	
+Canon/EOS Kiss X4/Canon - EOS Kiss X4 - RAW (3_2).CR2	25462514	sensor	whole	timed
+Canon/EOS Kiss X80/Canon - EOS Kiss X80 - RAW (3_2).CR2	27436569	sensor	whole	
+Canon/EOS Kiss X9/Canon - EOS Kiss X9 - RAW (3_2).CR2	38437278	sensor	whole	
+Canon/EOS M/Canon - EOS M - RAW (3_2).CR2	24979055	sensor	whole	
+Canon/EOS M10/Canon - EOS M10 - RAW (3_2).CR2	22894868	sensor	whole	
+Canon/EOS M100/Canon - EOS M100 - RAW (3_2).CR2	34798284	sensor	whole	
+Canon/EOS M2/Canon - EOS M2 - RAW (3_2).cr2	23505202	sensor	whole	
+Canon/EOS M200/Canon - EOS M200 - CRAW (3_2).CR3	17606963	sensor	whole	
+Canon/EOS M200/Canon - EOS M200 - RAW (3_2).CR3	28778121	sensor	whole	
+Canon/EOS M3/Canon - EOS M3 - RAW (3_2).CR2	40945952	sensor	whole	
+Canon/EOS M5/Canon - EOS M5 - RAW (3_2).CR2	39597931	sensor	whole	
+Canon/EOS M50 Mark II/Canon - EOS M50 Mark II - 3_2.CR3	34348711	sensor	whole	
+Canon/EOS M50/Canon - EOS M50 - 3_2.CR3	14851567	sensor	whole	
+Canon/EOS M50/Canon - EOS M50 - CRAW (3_2).CR3	20948692	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - C-RAW (16_9).CR3	32353543	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - C-RAW (1_1).CR3	33583655	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - C-RAW (3_2).CR3	31581690	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - C-RAW (4_3).CR3	34007395	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - RAW (16_9).CR3	48359711	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - RAW (1_1).CR3	47936567	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - RAW (3_2).CR3	48407090	sensor	whole	
+Canon/EOS M6 Mark II/Canon - EOS M6 Mark II - RAW (4_3).CR3	49498655	sensor	whole	
+Canon/EOS M6/Canon - EOS M6 - RAW (3_2).CR2	36522435	sensor	whole	
+Canon/EOS R/Canon - EOS R - 3_2.CR3	31606200	sensor	whole	
+Canon/EOS R10/Canon - EOS R10 - 3_2.CR3	31010650	sensor	whole	
+Canon/EOS R10/Canon - EOS R10 - RAW (3_2).CR3	34663258	sensor	whole	
+Canon/EOS R100/Canon - EOS R100 - CRAW (3_2).CR3	15714631	sensor	whole	
+Canon/EOS R100/Canon - EOS R100 - RAW (3_2).CR3	28173253	sensor	whole	
+Canon/EOS R3/Canon - EOS R3 - 3_2.CR3	32291078	sensor	whole	
+Canon/EOS R5 Mark II/Canon - EOS R5 Mark II - CRAW (3_2).CR3	27527840	sensor	whole	timed
+Canon/EOS R5 Mark II/Canon - EOS R5 Mark II - RAW (3_2).CR3	54439072	sensor	whole	
+Canon/EOS R5/Canon - EOS R5 - 3_2.CR3	17391702	sensor	whole	
+Canon/EOS R5/Canon - EOS R5 - RAW, 1.6 crop, dual-pixel (3_2).CR3	30435672	sensor	whole	
+Canon/EOS R50 V/Canon - EOS R50 V - RAW (3_2).CR3	29026726	sensor	whole	
+Canon/EOS R50/Canon - EOS R50 - CRAW (3_2).CR3	21818220	sensor	whole	timed
+Canon/EOS R50/Canon - EOS R50 - RAW (3_2).CR3	33155436	sensor	whole	
+Canon/EOS R6 Mark II/Canon - EOS R6 Mark II - 3_2.cr3	29395090	sensor	whole	
+Canon/EOS R6 Mark III/Canon - EOS R6 Mark III - CRAW (3_2).CR3	17103572	sensor	whole	
+Canon/EOS R6 Mark III/Canon - EOS R6 Mark III - RAW (3_2).CR3	34608340	none	refused, damaged	
+Canon/EOS R6/Canon - EOS R6 - 3_2.CR3	5273174	sensor	whole	
+Canon/EOS R7/Canon - EOS R7 - 3_2.CR3	59550416	sensor	whole	
+Canon/EOS R8/Canon - EOS R8 - 3_2.CR3	28784786	sensor	whole	timed
+Canon/EOS RP/Canon - EOS RP - 3_2.CR3	7395184	sensor	whole	
+Canon/EOS Rebel SL1/Canon - EOS Rebel SL1 - RAW (3_2).CR2	22665686	sensor	whole	
+Canon/EOS Rebel SL2/Canon - EOS Rebel SL2 - RAW (3_2).CR2	31431938	sensor	whole	
+Canon/EOS Rebel SL3/Canon - EOS Rebel SL3 - 3_2.CR3	15640012	sensor	whole	
+Canon/EOS Rebel T100/Canon - EOS Rebel T100 - RAW (3_2).CR2	23142953	sensor	whole	
+Canon/EOS Rebel T1i/Canon - EOS Rebel T1i - RAW (3_2).CR2	23440801	sensor	whole	
+Canon/EOS Rebel T2i/Canon - EOS Rebel T2i - RAW (3_2).CR2	24642233	sensor	whole	
+Canon/EOS Rebel T3/Canon - EOS Rebel T3 - RAW (3_2).CR2	15816830	sensor	whole	
+Canon/EOS Rebel T3i/Canon - EOS Rebel T3i - RAW (3_2).CR2	20467665	sensor	whole	
+Canon/EOS Rebel T4i/Canon - EOS Rebel T4i - RAW (3_2).CR2	24480015	sensor	whole	
+Canon/EOS Rebel T5/Canon - EOS Rebel T5 - RAW (3_2).CR2	23874060	sensor	whole	timed
+Canon/EOS Rebel T5i/Canon - EOS Rebel T5i - RAW (3_2).CR2	22336066	sensor	whole	
+Canon/EOS Rebel T6/Canon - EOS Rebel T6 - RAW (3_2).CR2	24114551	sensor	whole	
+Canon/EOS Rebel T6i/Canon - EOS Rebel T6i - RAW (3_2).CR2	32361309	sensor	whole	
+Canon/EOS Rebel T6s/Canon - EOS Rebel T6s - RAW (3_2).CR2	27004467	sensor	whole	
+Canon/EOS Rebel T7/Canon - EOS Rebel T7 - RAW (3_2).CR2	39002329	sensor	whole	
+Canon/EOS Rebel T7i/Canon - EOS Rebel T7i - RAW (3_2).cr2	32529768	sensor	whole	
+Canon/EOS-1D Mark II N/Canon - EOS-1D Mark II N - RAW (3_2).CR2	10529524	sensor	whole	
+Canon/EOS-1D Mark II/Canon - EOS-1D Mark II - RAW (3_2).CR2	6953301	sensor	whole	
+Canon/EOS-1D Mark III/Canon - EOS-1D Mark III - RAW (3_2).CR2	14312777	sensor	whole	
+Canon/EOS-1D Mark IV/Canon - EOS-1D Mark IV - RAW (3_2).CR2	24723169	sensor	whole	
+Canon/EOS-1D Mark IV/Canon - EOS-1D Mark IV - sRAW1 (mRAW) (3_2).CR2	17389621	linear raw	whole	
+Canon/EOS-1D Mark IV/Canon - EOS-1D Mark IV - sRAW2 (sRAW) (3_2).CR2	11923978	linear raw	whole	
+Canon/EOS-1D X Mark II/Canon - EOS-1D X Mark II - RAW (3_2).CR2	24703756	sensor	whole	
+Canon/EOS-1D X Mark II/Canon - EOS-1D X Mark II - sRAW1 (mRAW) (3_2).CR2	18236074	linear raw	whole	
+Canon/EOS-1D X Mark II/Canon - EOS-1D X Mark II - sRAW2 (sRAW) (3_2).CR2	12294856	linear raw	whole	
+Canon/EOS-1D X Mark III/Canon - EOS-1D X Mark III - 3_2.CR3	10173528	sensor	whole	timed
+Canon/EOS-1D X/Canon - EOS-1D X - 1_1.dng	2689240	linear raw	whole	
+Canon/EOS-1D X/Canon - EOS-1D X - RAW (3_2).CR2	26105707	sensor	whole	chart
+Canon/EOS-1D/Canon - EOS-1D - RAW (3_2).TIF	4440160	sensor	whole	
+Canon/EOS-1Ds Mark II/Canon - EOS-1Ds Mark II - RAW (3_2).CR2	14914910	sensor	whole	
+Canon/EOS-1Ds Mark III/Canon - EOS-1Ds Mark III - RAW (3_2).CR2	20859768	sensor	whole	
+Canon/EOS-1Ds/Canon - EOS-1Ds - RAW (3_2).TIF	10002608	sensor	whole	
+Canon/IXY 220F/Canon - IXY 220F - 12bit 12bit CHDK ver. 1.6.1 (4_3).DNG	25269216	sensor	whole	
+Canon/IXY 220F/Canon - IXY 220F.CRW	25230816	sensor	whole	
+Canon/PowerShot A3200 IS/Canon - PowerShot A3200 IS - CHDK.DNG	21871104	sensor	whole	
+Canon/PowerShot A480/Canon - PowerShot A480.CR2	15467760	sensor	whole	
+Canon/PowerShot A550/Canon - PowerShot A550.CRW	9219600	sensor	whole	
+Canon/PowerShot A720 IS/Canon - PowerShot A720 IS - 10bit 10bit CHDK ver. 1.1.0-2020 (4_3).DNG	10380000	sensor	whole	
+Canon/PowerShot D10/Canon - PowerShot D10 - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	18801888	sensor	whole	
+Canon/PowerShot D10/Canon - PowerShot D10.CRW	18763488	sensor	whole	
+Canon/PowerShot G1 X Mark II/Canon - PowerShot G1 X Mark II - RAW (3_2).CR2	21002016	sensor	whole	
+Canon/PowerShot G1 X Mark III/Canon - PowerShot G1 X Mark III - RAW (3_2).CR2	36403731	sensor	whole	
+Canon/PowerShot G1 X/Canon - PowerShot G1 X - 14bit 14bit CHDK_DE ver. 1.5.0 (4_3).DNG	26522600	sensor	whole	
+Canon/PowerShot G1 X/Canon - PowerShot G1 X - RAW (4_3).CR2	20882638	sensor	whole	
+Canon/PowerShot G1/Canon - PowerShot G1 - RAW (4_3).crw	2300702	sensor	whole	
+Canon/PowerShot G10/Canon - PowerShot G10 - RAW (4_3).CR2	20092969	sensor	whole	
+Canon/PowerShot G11/Canon - PowerShot G11 - RAW (4_3).CR2	12322820	sensor	whole	
+Canon/PowerShot G12/Canon - PowerShot G12 - RAW (4_3).cr2	10663261	sensor	whole	
+Canon/PowerShot G15/Canon - PowerShot G15 - RAW (4_3).CR2	15529953	sensor	whole	
+Canon/PowerShot G16/Canon - PowerShot G16 - RAW (4_3).CR2	14191364	sensor	whole	
+Canon/PowerShot G2/Canon - PowerShot G2.CRW	3350332	sensor	whole	
+Canon/PowerShot G3 X/Canon - PowerShot G3 X - RAW (3_2).CR2	23554414	sensor	whole	
+Canon/PowerShot G3/Canon - PowerShot G3.CRW	4008482	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - C-RAW (16_9).CR3	15358076	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - C-RAW (1_1).CR3	16898925	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - C-RAW (3_2).CR3	16665658	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - C-RAW (4_3).CR3	16384966	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - RAW (16_9).CR3	25352735	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - RAW (1_1).CR3	26978748	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - RAW (3_2).CR3	28097932	sensor	whole	
+Canon/PowerShot G5 X Mark II/Canon - PowerShot G5 X Mark II - RAW (4_3).CR3	26430442	sensor	whole	
+Canon/PowerShot G5 X/Canon - PowerShot G5 X - RAW (3_2).CR2	26683051	sensor	whole	
+Canon/PowerShot G5/Canon - PowerShot G5 - RAW (4_3).CRW	4894440	sensor	whole	
+Canon/PowerShot G6/Canon - PowerShot G6 - RAW (4_3).CRW	8052032	sensor	whole	chart
+Canon/PowerShot G7 X Mark II/Canon - PowerShot G7 X Mark II - RAW (3_2).CR2	26490612	sensor	whole	
+Canon/PowerShot G7 X Mark III/Canon - PowerShot G7 X Mark III - 3_2.CR3	31329912	sensor	whole	
+Canon/PowerShot G7 X/Canon - PowerShot G7 X - 12bit 12bit CHDK ver. 1.5.0 (3_2).DNG	31380992	sensor	whole	
+Canon/PowerShot G7 X/Canon - PowerShot G7 X - RAW (3_2).CR2	18057432	sensor	whole	
+Canon/PowerShot G7 X/Canon - PowerShot G7 X.CRW	31342080	sensor	whole	
+Canon/PowerShot G9 X Mark II/Canon - PowerShot G9 X Mark II - RAW (3_2).CR2	31758844	sensor	whole	timed
+Canon/PowerShot G9 X/Canon - PowerShot G9 X - RAW (3_2).CR2	26429048	sensor	whole	
+Canon/PowerShot G9/Canon - PowerShot G9 - RAW (4_3).CR2	12586055	sensor	whole	
+Canon/PowerShot Pro1/Canon - PowerShot Pro1.CRW	8163966	sensor	whole	
+Canon/PowerShot Pro70/Canon - PowerShot Pro70.CRW	1987400	linear raw	whole	
+Canon/PowerShot S100/Canon - PowerShot S100 - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	19532672	sensor	whole	
+Canon/PowerShot S100/Canon - PowerShot S100 - RAW (4_3).CR2	13473038	sensor	whole	
+Canon/PowerShot S100/Canon - PowerShot S100.CRW	19493760	sensor	whole	
+Canon/PowerShot S100V/Canon - PowerShot S100V - RAW (4_3).CR2	16009242	sensor	whole	
+Canon/PowerShot S110/Canon - PowerShot S110 - RAW (4_3).CR2	14657627	sensor	whole	
+Canon/PowerShot S120/Canon - PowerShot S120 - RAW (4_3).CR2	14752560	sensor	whole	
+Canon/PowerShot S2 IS/Canon - PowerShot S2 IS - 10bit 10bit DNG, CHDK ver. 1.0.0-1504 (4_3).CR2	6611520	sensor	whole	
+Canon/PowerShot S2 IS/Canon - PowerShot S2 IS - 10bit 10bit DNG, CHDK ver. 1.4.1 (4_3).DNG	6611520	sensor	whole	
+Canon/PowerShot S2 IS/Canon - PowerShot S2 IS - CHDK.CRW	6573120	sensor	whole	
+Canon/PowerShot S30/Canon - PowerShot S30.CRW	2795766	sensor	whole	
+Canon/PowerShot S40/Canon - PowerShot S40.CRW	3461768	sensor	whole	
+Canon/PowerShot S45/Canon - PowerShot S45.CRW	4518302	sensor	whole	
+Canon/PowerShot S50/Canon - PowerShot S50.CRW	5615228	sensor	whole	
+Canon/PowerShot S60/Canon - PowerShot S60.CRW	4857494	sensor	whole	
+Canon/PowerShot S70/Canon - PowerShot S70.CRW	9136404	sensor	whole	
+Canon/PowerShot S90/Canon - PowerShot S90 - RAW (4_3).CR2	13287537	sensor	whole	
+Canon/PowerShot S95/Canon - PowerShot S95 - RAW (4_3).cr2	11779660	sensor	whole	
+Canon/PowerShot SD450/Canon - PowerShot SD450 - CHDK.DNG	6611520	sensor	whole	
+Canon/PowerShot SX1 IS/Canon - PowerShot SX1 IS - RAW (4_3).CR2	12304199	sensor	whole	timed
+Canon/PowerShot SX10 IS/Canon - PowerShot SX10 IS - 12bit 12bit CHDK ver. 0.9.8-760 (4_3).DNG	15506160	sensor	whole	
+Canon/PowerShot SX100 IS/Canon - PowerShot SX100 IS - 10bit 10bit CHDK ver. 1.4.1 (4_3).DNG	10380000	sensor	whole	
+Canon/PowerShot SX110 IS/Canon - PowerShot SX110 IS.CRW	15467760	sensor	whole	
+Canon/PowerShot SX130 IS/Canon - PowerShot SX130 IS - 12bit 12bit CHDK ver. 1.5.1 (4_3).DNG	18692160	sensor	whole	
+Canon/PowerShot SX160 IS/Canon - PowerShot SX160 IS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	24762624	sensor	whole	
+Canon/PowerShot SX160 IS/Canon - PowerShot SX160 IS.CRW	24724224	sensor	whole	
+Canon/PowerShot SX20 IS/Canon - PowerShot SX20 IS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	18692160	sensor	whole	
+Canon/PowerShot SX20 IS/Canon - PowerShot SX20 IS.CRW	18653760	sensor	whole	
+Canon/PowerShot SX220 HS/Canon - PowerShot SX220 HS - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	19169520	sensor	whole	
+Canon/PowerShot SX220 HS/Canon - PowerShot SX220 HS - CRW.CRW	19131120	sensor	whole	
+Canon/PowerShot SX230 HS/Canon - PowerShot SX230 HS - 12bit 12bit CHDK ver. 1.4.1 (4_3).DNG	19170032	sensor	whole	
+Canon/PowerShot SX240 HS/Canon - PowerShot SX240 HS - 12bit 12bit CHDK_DE ver. 1.5.0 (4_3).DNG	19206240	sensor	whole	
+Canon/PowerShot SX260 HS/Canon - PowerShot SX260 HS - 12bit (4_3).CRW	19167840	sensor	whole	
+Canon/PowerShot SX260 HS/Canon - PowerShot SX260 HS - 12bit 12bit CHDK ver. 1.2.0 (4_3).DNG	19206752	sensor	whole	
+Canon/PowerShot SX30 IS/Canon - PowerShot SX30 IS - 12bit 12bit CHDK ver. 1.3.0 (4_3).DNG	21974496	sensor	whole	
+Canon/PowerShot SX40 HS/Canon - PowerShot SX40 HS - 12bit 12bit CHDK ver. 1.0.0-1925 (4_3).DNG	19206240	sensor	whole	
+Canon/PowerShot SX40 HS/Canon - PowerShot SX40 HS.CR2	19167840	sensor	whole	
+Canon/PowerShot SX50 HS/Canon - PowerShot SX50 HS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	19219280	sensor	whole	
+Canon/PowerShot SX50 HS/Canon - PowerShot SX50 HS - RAW (4_3).CR2	13804693	sensor	whole	
+Canon/PowerShot SX510 HS/Canon - PowerShot SX510 HS.DNG	19182024	sensor	whole	
+Canon/PowerShot SX530 HS/Canon - PowerShot SX530 HS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	25184832	sensor	whole	
+Canon/PowerShot SX60 HS/Canon - PowerShot SX60 HS - 12bit 12bit CHDK_DE ver. 1.5.1 (4_3).DNG	25185344	sensor	whole	
+Canon/PowerShot SX60 HS/Canon - PowerShot SX60 HS - RAW (4_3).CR2	24341230	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - C-RAW, 16_9 (16_9).CR3	20837074	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - C-RAW, 1_1 (1_1).CR3	20341620	sensor	whole	timed
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - C-RAW, 3_2 (3_2).CR3	20852807	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - C-RAW, 4_3 (4_3).CR3	20542208	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - RAW, 16_9 (16_9).CR3	30284737	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - RAW, 1_1 (1_1).CR3	30041184	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - RAW, 3_2 (3_2).CR3	29330229	sensor	whole	
+Canon/PowerShot SX70 HS/Canon - PowerShot SX70 HS - RAW, 4_3 (4_3).CR3	29747672	sensor	whole	
+Canon/PowerShot SX710 HS/Canon - PowerShot SX710 HS - 12bit 12bit CHDK ver. 1.5.0 (4_3).DNG	31702112	sensor	whole	
+Canon/PowerShot SX710 HS/Canon - PowerShot SX710 HS - CHDK ver. 1.5.0.CRW	31663200	sensor	whole	
+Canon/PowerShot V1/Canon - PowerShot V1 - CRAW (3_2).CR3	11423648	sensor	whole	
+Canon/Powershot A620/Canon - Powershot A620.CRW	6299901	sensor	whole	
+Canon/Powershot A640/Canon - Powershot A640 - 10bit 10bit CHDK raw dump (4_3).CRW	12945240	sensor	whole	
+Canon/Powershot A720IS/Canon - Powershot A720IS.CRW	10341600	sensor	whole	
+Canon/Poweshot S3IS/Canon - Poweshot S3IS - CHDK.CRW	7710960	sensor	whole	
+Canon/SX150IS/Canon - SX150IS.CR2	21936096	sensor	whole	
+Canon/ixus 75/Canon - ixus 75.CRW	9219600	sensor	whole	
+Casio/QV-11/Casio - QV-11.cam	25433	finished picture	whole	
+Casio/QV-5000SX/Casio - QV-5000SX - 4_3.cam	320569	finished picture	whole	
+DJI/DJI Osmo Action/DJI - DJI Osmo Action - 16bit (4_3).DNG	24692969	sensor	whole	timed
+DJI/FC220/DJI - FC220 - 16bit (4_3).DNG	24331468	sensor	whole	
+DJI/FC350/DJI - FC350 - 16bit (16_9).DNG	18312678	sensor	whole	
+DJI/FC4382/DJI - FC4382 - 16bit (4_3).DNG	14884352	sensor	whole	
+DJI/FC6310/DJI - FC6310 - 16bit (3_2).DNG	40196555	sensor	whole	
+DJI/FC7303/DJI - FC7303 - 16bit (16_9).DNG	18524288	sensor	whole	
+DJI/FC7303/DJI - FC7303 - 16bit (4_3).DNG	24524288	sensor	whole	
+DJI/FC9287/DJI - FC9287 - 16bit (16_9).DNG	52084736	sensor	whole	
+Epson/R-D1/Epson - R-D1 - 12bit (3_2).ERF	9958994	sensor	whole	
+Epson/R-D1s/Epson - R-D1s - 12bit (3_2).ERF	10092985	sensor	whole	
+Epson/R-D1x/Epson - R-D1x - 12bit (3_2).ERF	9986661	sensor	whole	
+Eyedeas/E1/Eyedeas - E1 - 16bit (4_3).DNG	32302562	sensor	whole	
+FIMI/X8SE/FIMI - X8SE - 16bit (16_9).DNG	16589760	sensor	whole	
+Fujifilm/DBP for GX680/Fujifilm - DBP for GX680 - 4_3.RAF	42714152	linear raw	whole	
+Fujifilm/FinePix E550/Fujifilm - FinePix E550 - 4_3.RAF	13285512	linear raw	whole	
+Fujifilm/FinePix E900/Fujifilm - FinePix E900 - 4_3.RAF	19161008	linear raw	whole	
+Fujifilm/FinePix F550EXR/Fujifilm - FinePix F550EXR - 12bit 12bit uncompressed (4_3).RAF	25320656	sensor	whole	
+Fujifilm/FinePix F600EXR/Fujifilm - FinePix F600EXR - 12bit 12bit uncompressed (4_3).RAF	25439728	sensor	whole	
+Fujifilm/FinePix F700/Fujifilm - FinePix F700 - double width 16-bit unpacked little-endian (4_3).RAF	13252480	linear raw	whole	
+Fujifilm/FinePix F770EXR/Fujifilm - FinePix F770EXR - 12bit 12bit uncompressed (4_3).RAF	25447984	sensor	whole	
+Fujifilm/FinePix F900EXR/Fujifilm - FinePix F900EXR - 12bit 12bit uncompressed (4_3).RAF	25753088	sensor	whole	
+Fujifilm/FinePix HS10 HS11/Fujifilm - FinePix HS10 HS11 - 12bit 12bit uncompressed (4_3).RAF	15915200	sensor	whole	
+Fujifilm/FinePix HS20EXR/Fujifilm - FinePix HS20EXR - 12bit 12bit uncompressed (4_3).RAF	25397168	sensor	whole	
+Fujifilm/FinePix HS30EXR/Fujifilm - FinePix HS30EXR - 12bit 12bit uncompressed (4_3).RAF	25435632	sensor	whole	
+Fujifilm/FinePix HS33EXR/Fujifilm - FinePix HS33EXR - 12bit 12bit uncompressed (4_3).RAF	25421824	sensor	whole	
+Fujifilm/FinePix HS50EXR/Fujifilm - FinePix HS50EXR - 12bit 12bit uncompressed (4_3).RAF	25694720	sensor	whole	
+Fujifilm/FinePix S1/Fujifilm - FinePix S1 - 12bit 12bit uncompressed (4_3).RAF	24789424	sensor	whole	
+Fujifilm/FinePix S100FS/Fujifilm - FinePix S100FS - 4_3.RAF	23714912	linear raw	whole	
+Fujifilm/FinePix S200EXR/Fujifilm - FinePix S200EXR - 4_3.RAF	25326928	sensor	whole	
+Fujifilm/FinePix S2Pro/Fujifilm - FinePix S2Pro - 3_2.RAF	13211656	linear raw	whole	
+Fujifilm/FinePix S3Pro/Fujifilm - FinePix S3Pro - 3_2.RAF	25760952	linear raw	whole	
+Fujifilm/FinePix S5000/Fujifilm - FinePix S5000 - 4_3.RAF	6851240	linear raw	whole	
+Fujifilm/FinePix S5200/Fujifilm - FinePix S5200 - 4_3.RAF	11230736	linear raw	whole	
+Fujifilm/FinePix S5500/Fujifilm - FinePix S5500 - 4_3.RAF	8498640	sensor	whole	
+Fujifilm/FinePix S5600/Fujifilm - FinePix S5600 - 4_3.RAF	11214560	linear raw	whole	
+Fujifilm/FinePix S5Pro/Fujifilm - FinePix S5Pro - 3_2.RAF	25616736	linear raw	whole	
+Fujifilm/FinePix S6000fd/Fujifilm - FinePix S6000fd - 4_3.RAF	13660864	linear raw	whole	
+Fujifilm/FinePix S6500fd/Fujifilm - FinePix S6500fd - 4_3.RAF	13698640	linear raw	whole	
+Fujifilm/FinePix S7000/Fujifilm - FinePix S7000 - 4_3.raf	13096536	linear raw	whole	
+Fujifilm/FinePix S9500/Fujifilm - FinePix S9500 - 4_3.RAF	19163072	linear raw	whole	
+Fujifilm/FinePix S9600/Fujifilm - FinePix S9600 - 4_3.raf	19118528	linear raw	whole	
+Fujifilm/FinePix SL1000/Fujifilm - FinePix SL1000 - 12bit 12bit uncompressed (4_3).RAF	24816408	sensor	whole	
+Fujifilm/FinePix X10/Fujifilm - FinePix X10 - 12bit 12bit uncompressed (4_3).RAF	19768592	sensor	whole	
+Fujifilm/FinePix X100/Fujifilm - FinePix X100 - 12bit 12bit uncompressed (3_2).RAF	19940464	sensor	whole	
+Fujifilm/GFX 100/Fujifilm - GFX 100 - 14bit 14bit compressed (4_3).RAF	105414880	sensor	whole	chart
+Fujifilm/GFX 100/Fujifilm - GFX 100 - 14bit 14bit uncompressed (4_3).RAF	209920128	sensor	whole	
+Fujifilm/GFX 100/Fujifilm - GFX 100 - 16bit 16bit compressed (4_3).RAF	130375648	sensor	whole	
+Fujifilm/GFX 100/Fujifilm - GFX 100 - 16bit 16bit uncompressed (4_3).RAF	209881728	sensor	whole	chart
+Fujifilm/GFX 50R/Fujifilm - GFX 50R - 14bit 14bit compressed (3_2).raf	52148704	sensor	whole	
+Fujifilm/GFX 50R/Fujifilm - GFX 50R - 14bit 14bit uncompressed (3_2).raf	117050880	sensor	whole	
+Fujifilm/GFX 50S/Fujifilm - GFX 50S - 14bit 14bit compressed (3_2).RAF	50106976	sensor	whole	
+Fujifilm/GFX 50S/Fujifilm - GFX 50S - 14bit 14bit uncompressed (3_2).RAF	116445184	sensor	whole	
+Fujifilm/GFX100 II/Fujifilm - GFX100 II - 14bit 14bit compressed (4_3).RAF	86824848	sensor	whole	chart
+Fujifilm/GFX100 II/Fujifilm - GFX100 II - 14bit 14bit uncompressed (4_3).RAF	208086656	sensor	whole	large
+Fujifilm/GFX100 II/Fujifilm - GFX100 II - 16bit 16bit compressed (4_3).RAF	70874736	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 14bit compressed (4_3).RAF	64051072	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 14bit lossless compressed (4_3).RAF	111171968	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 14bit uncompressed (4_3).RAF	209902720	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 16bit compressed (4_3).RAF	72752736	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 16bit lossless compressed (4_3).RAF	133299088	sensor	whole	
+Fujifilm/GFX100RF/Fujifilm - GFX100RF - 16bit uncompressed (4_3).RAF	210001024	sensor	whole	
+Fujifilm/GFX100S II/Fujifilm - GFX100S II - 14bit compressed (4_3).RAF	90040336	sensor	whole	
+Fujifilm/GFX100S II/Fujifilm - GFX100S II - 14bit uncompressed (4_3).RAF	209316480	sensor	whole	
+Fujifilm/GFX100S II/Fujifilm - GFX100S II - 16bit compressed (4_3).RAF	115649744	sensor	partial	
+Fujifilm/GFX100S II/Fujifilm - GFX100S II - 16bit uncompressed (4_3).RAF	209327744	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 14bit 14bit compressed (4_3).RAF	64267568	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 14bit 14bit lossless compressed (4_3).RAF	109853392	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 14bit 14bit uncompressed (4_3).RAF	210059904	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 16bit 16bit compressed (4_3).RAF	73013616	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 16bit 16bit lossless compressed (4_3).RAF	135619152	sensor	whole	
+Fujifilm/GFX100S/Fujifilm - GFX100S - 16bit 16bit uncompressed (4_3).RAF	210160256	sensor	whole	
+Fujifilm/GFX50S II/Fujifilm - GFX50S II - 14bit 14bit compressed (4_3).RAF	34522544	sensor	whole	
+Fujifilm/GFX50S II/Fujifilm - GFX50S II - 14bit 14bit compressed lossless (4_3).RAF	56710368	sensor	whole	
+Fujifilm/GFX50S II/Fujifilm - GFX50S II - 14bit 14bit uncompressed (4_3).RAF	108485728	sensor	whole	
+Fujifilm/X-A1/Fujifilm - X-A1 - 12bit 12bit uncompressed (3_2).RAF	26160640	sensor	whole	
+Fujifilm/X-A10/Fujifilm - X-A10 - 12bit 12bit uncompressed (3_2).RAF	24745392	sensor	whole	
+Fujifilm/X-A2/Fujifilm - X-A2 - 12bit 12bit uncompressed (3_2).RAF	26158592	sensor	whole	timed
+Fujifilm/X-A3/Fujifilm - X-A3 - 14bit 14bit uncompressed (3_2).RAF	43159264	sensor	whole	
+Fujifilm/X-A5/Fujifilm - X-A5 - 14bit 14bit uncompressed (3_2).RAF	43150784	sensor	whole	
+Fujifilm/X-A7/Fujifilm - X-A7 - 14bit 14bit uncompressed (3_2).RAF	43043376	sensor	whole	
+Fujifilm/X-E1/Fujifilm - X-E1 - 12bit 12bit uncompressed (3_2).RAF	26146816	sensor	whole	timed
+Fujifilm/X-E2/Fujifilm - X-E2 - 14bit 14bit uncompressed (3_2).RAF	33800704	sensor	whole	
+Fujifilm/X-E2S/Fujifilm - X-E2S - 14bit 14bit uncompressed (3_2).RAF	33786880	sensor	whole	
+Fujifilm/X-E3/Fujifilm - X-E3 - 14bit 14bit compressed (3_2).RAF	27799280	sensor	whole	
+Fujifilm/X-E3/Fujifilm - X-E3 - 14bit 14bit uncompressed (3_2).RAF	50543616	sensor	whole	
+Fujifilm/X-E4/Fujifilm - X-E4 - 14bit 14bit compressed (3_2).RAF	19919344	sensor	whole	
+Fujifilm/X-E4/Fujifilm - X-E4 - 14bit 14bit compressed lossless (3_2).RAF	30801968	sensor	whole	
+Fujifilm/X-E4/Fujifilm - X-E4 - 14bit 14bit uncompressed (3_2).RAF	57504064	sensor	whole	
+Fujifilm/X-E5/Fujifilm - X-E5 - 14bit lossless compressed (3_2).RAF	40819024	sensor	whole	
+Fujifilm/X-E5/Fujifilm - X-E5 - 14bit lossy compressed (3_2).RAF	29752800	sensor	whole	
+Fujifilm/X-E5/Fujifilm - X-E5 - 14bit uncompressed (3_2).RAF	87500800	sensor	whole	
+Fujifilm/X-H1/Fujifilm - X-H1 - 14bit 14bit compressed (3_2).RAF	28640656	sensor	whole	
+Fujifilm/X-H1/Fujifilm - X-H1 - 14bit 14bit uncompressed (3_2).RAF	50612224	sensor	whole	
+Fujifilm/X-H2/Fujifilm - X-H2 - 14bit 14bit compressed (3_2).RAF	40083440	sensor	partial	
+Fujifilm/X-H2/Fujifilm - X-H2 - 14bit 14bit uncompressed (3_2).RAF	86717440	sensor	whole	large
+Fujifilm/X-H2S/Fujifilm - X-H2S - 14bit 14bit compressed (3_2).raf	30812112	sensor	whole	
+Fujifilm/X-H2S/Fujifilm - X-H2S - 14bit 14bit uncompressed (3_2).raf	58363392	sensor	whole	
+Fujifilm/X-M1/Fujifilm - X-M1 - 12bit 12bit uncompressed (3_2).RAF	26089324	sensor	whole	
+Fujifilm/X-M5/Fujifilm - X-M5 - 14bit compressed (16_9).RAF	25609232	sensor	whole	
+Fujifilm/X-M5/Fujifilm - X-M5 - 14bit compressed (3_2).RAF	35941776	sensor	whole	
+Fujifilm/X-M5/Fujifilm - X-M5 - 14bit uncompressed (3_2).RAF	58776320	sensor	whole	
+Fujifilm/X-Pro1/Fujifilm - X-Pro1 - 12bit 12bit uncompressed (3_2).RAF	26146816	sensor	whole	
+Fujifilm/X-Pro2/Fujifilm - X-Pro2 - 14bit 14bit compressed (3_2).RAF	26801696	sensor	whole	
+Fujifilm/X-Pro2/Fujifilm - X-Pro2 - 14bit 14bit uncompressed (3_2).RAF	50622976	sensor	whole	
+Fujifilm/X-Pro3/Fujifilm - X-Pro3 - 14bit 14bit compressed (3_2).RAF	30529744	sensor	whole	
+Fujifilm/X-Pro3/Fujifilm - X-Pro3 - 14bit 14bit uncompressed (3_2).RAF	56568128	sensor	whole	
+Fujifilm/X-S1/Fujifilm - X-S1 - 12bit 12bit uncompressed (4_3).RAF	19752160	sensor	whole	
+Fujifilm/X-S10/Fujifilm - X-S10 - 14bit 14bit compressed (3_2).RAF	25812976	sensor	whole	
+Fujifilm/X-S10/Fujifilm - X-S10 - 14bit 14bit uncompressed (3_2).RAF	56230208	sensor	whole	
+Fujifilm/X-S20/Fujifilm - X-S20 - 14bit 14bit compressed (3_2).RAF	33868160	sensor	whole	
+Fujifilm/X-S20/Fujifilm - X-S20 - 14bit 14bit uncompressed (3_2).RAF	58515200	sensor	whole	
+Fujifilm/X-T1/Fujifilm - X-T1 - 14bit 14bit uncompressed (3_2).RAF	33806336	sensor	whole	
+Fujifilm/X-T10/Fujifilm - X-T10 - 14bit 14bit uncompressed (3_2).RAF	33801216	sensor	whole	
+Fujifilm/X-T100/Fujifilm - X-T100 - 14bit 14bit uncompressed (3_2).RAF	43227440	sensor	whole	
+Fujifilm/X-T2/Fujifilm - X-T2 - 14bit 14bit compressed (3_2).RAF	23346352	sensor	whole	
+Fujifilm/X-T2/Fujifilm - X-T2 - 14bit 14bit uncompressed (3_2).RAF	50569728	sensor	whole	
+Fujifilm/X-T20/Fujifilm - X-T20 - 14bit 14bit compressed (3_2).RAF	25017216	sensor	whole	timed
+Fujifilm/X-T20/Fujifilm - X-T20 - 14bit 14bit uncompressed (3_2).RAF	50404864	sensor	whole	
+Fujifilm/X-T200/Fujifilm - X-T200 - 14bit 14bit uncompressed (3_2).RAF	43072512	sensor	whole	
+Fujifilm/X-T3/Fujifilm - X-T3 - 14bit 14bit compressed (3_2).RAF	27313968	sensor	whole	
+Fujifilm/X-T3/Fujifilm - X-T3 - 14bit 14bit uncompressed (3_2).RAF	56087360	sensor	whole	
+Fujifilm/X-T30 II/Fujifilm - X-T30 II - 14bit 14bit compressed (3_2).RAF	27355248	sensor	whole	
+Fujifilm/X-T30 II/Fujifilm - X-T30 II - 14bit 14bit uncompressed (3_2).RAF	57112384	sensor	whole	
+Fujifilm/X-T30 III/Fujifilm - X-T30 III - 14bit compressed (3_2).RAF	30052480	sensor	whole	
+Fujifilm/X-T30 III/Fujifilm - X-T30 III - 14bit uncompressed (3_2).RAF	58483968	sensor	whole	timed
+Fujifilm/X-T30/Fujifilm - X-T30 - 14bit 14bit compressed (3_2).RAF	31558464	sensor	whole	timed
+Fujifilm/X-T30/Fujifilm - X-T30 - 14bit 14bit uncompressed (3_2).RAF	57007936	sensor	whole	
+Fujifilm/X-T4/Fujifilm - X-T4 - 14bit 14bit compressed (3_2).RAF	26971008	sensor	whole	chart
+Fujifilm/X-T4/Fujifilm - X-T4 - 14bit 14bit lossless compressed (3_2).RAF	27949104	sensor	whole	
+Fujifilm/X-T4/Fujifilm - X-T4 - 14bit 14bit uncompressed (3_2).RAF	57594176	sensor	whole	
+Fujifilm/X-T5/Fujifilm - X-T5 - 14bit 14bit compressed (16_9).RAF	25732448	sensor	whole	
+Fujifilm/X-T5/Fujifilm - X-T5 - 14bit 14bit compressed (3_2).RAF	43113376	sensor	whole	
+Fujifilm/X-T5/Fujifilm - X-T5 - 14bit 14bit uncompressed (3_2).RAF	85705728	sensor	whole	
+Fujifilm/X-T50/Fujifilm - X-T50 - 14bit compressed (3_2).RAF	29651152	sensor	whole	
+Fujifilm/X-T50/Fujifilm - X-T50 - 14bit lossless compressed (3_2).RAF	47235856	sensor	whole	
+Fujifilm/X-T50/Fujifilm - X-T50 - 14bit uncompressed (3_2).RAF	87559168	sensor	whole	
+Fujifilm/X100F/Fujifilm - X100F - 14bit 14bit compressed (3_2).RAF	26861536	sensor	whole	
+Fujifilm/X100F/Fujifilm - X100F - 14bit 14bit uncompressed (3_2).RAF	50558464	sensor	whole	
+Fujifilm/X100S/Fujifilm - X100S - 14bit 14bit uncompressed (3_2).RAF	33799680	sensor	whole	chart,timed
+Fujifilm/X100S/Fujifilm - X100S - NAN.dng	20729906	sensor	whole	
+Fujifilm/X100T/Fujifilm - X100T - 14bit 14bit uncompressed (3_2).RAF	33589760	sensor	whole	
+Fujifilm/X100V/Fujifilm - X100V - 14bit 14bit compressed (3_2).RAF	32295360	sensor	whole	
+Fujifilm/X100V/Fujifilm - X100V - 14bit 14bit uncompressed (3_2).RAF	59201344	sensor	whole	
+Fujifilm/X100VI/Fujifilm - X100VI - 14bit 14bit compressed (3_2).RAF	29851616	sensor	whole	
+Fujifilm/X100VI/Fujifilm - X100VI - 14bit 14bit lossless compressed (3_2).RAF	49374720	sensor	whole	
+Fujifilm/X100VI/Fujifilm - X100VI - 14bit 14bit uncompressed (3_2).RAF	87583744	sensor	whole	
+Fujifilm/X20/Fujifilm - X20 - 12bit 12bit uncompressed (4_3).RAF	19453440	sensor	whole	
+Fujifilm/X30/Fujifilm - X30 - 12bit 12bit uncompressed (4_3).RAF	19278336	sensor	whole	
+Fujifilm/X70/Fujifilm - X70 - 14bit 14bit uncompressed (3_2).RAF	33852416	sensor	whole	
+Fujifilm/XF1/Fujifilm - XF1 - 12bit 12bit uncompressed (4_3).RAF	19774416	sensor	whole	
+Fujifilm/XF10/Fujifilm - XF10 - 14bit 14bit uncompressed (3_2).RAF	42982912	sensor	whole	
+Fujifilm/XQ1/Fujifilm - XQ1 - 12bit 12bit uncompressed (4_3).RAF	19420160	sensor	whole	
+Fujifilm/XQ2/Fujifilm - XQ2 - 12bit 12bit uncompressed (4_3).RAF	19430400	sensor	whole	
+GITUP/G3 Duo 170°/Gitup - G3 Duo 170°.RAW	24000000	sensor	whole	
+GITUP/GIT2/GITUP - GIT2 - 16_9.RAW	23887872	sensor	whole	
+GITUP/GIT2/GITUP - GIT2 - 4_3.RAW	31850496	sensor	whole	
+GITUP/GIT2P/GITUP - GIT2P - 16_9.raw	24192768	sensor	whole	
+GITUP/GIT2P/GITUP - GIT2P - 4_3.raw	32257024	sensor	whole	
+GoPro/FUSION/GoPro - FUSION - 16bit (1_1).GPR	4965234	sensor	whole	
+GoPro/HERO10 Black/GoPro - HERO10 Black - 16bit (4_3).GPR	6069216	sensor	whole	
+GoPro/HERO11 Black/GoPro - HERO11 Black - 16bit (5_4).GPR	13920706	sensor	whole	
+GoPro/HERO5 Black/GoPro - HERO5 Black - 16bit (4_3).GPR	3701646	sensor	whole	
+GoPro/HERO6 Black/GoPro - HERO6 Black - 16bit (4_3).GPR	3835682	sensor	whole	
+GoPro/HERO7 Black/GoPro - HERO7 Black - 16bit (4_3).GPR	4153712	sensor	whole	
+GoPro/HERO8 Black/GoPro - HERO8 Black - 16bit (4_3).GPR	4073376	sensor	whole	
+GoPro/HERO9 Black/GoPro - HERO9 Black - 16bit (4_3).GPR	8055720	sensor	whole	
+Google/Pixel 2 XL/Google - Pixel 2 XL - 16bit (4_3).dng	24479668	sensor	whole	
+Google/Pixel 3a/Google - Pixel 3a - 16bit (4_3).dng	12413696	sensor	whole	
+Google/Pixel 4 XL/Google - Pixel 4 XL - 16bit (4_3).dng	11402436	sensor	whole	
+Google/Pixel 4a/Google - Pixel 4a - 16bit (4_3).dng	13586704	sensor	whole	
+Google/Pixel 6 Pro/Google - Pixel 6 Pro - 16bit (4_3).dng	11932956	sensor	whole	
+Google/Pixel 7 Pro/Google - Pixel 7 Pro - 16bit (4_3).dng	12243982	sensor	whole	
+Google/Pixel 8 Pro/Google - Pixel 8 Pro - 16bit (4_3).dng	45101750	sensor	whole	
+HMD Global/Nokia 7 plus/HMD Global - Nokia 7 plus - 16bit (4_3).dng	24415108	sensor	whole	
+HTC/HTC 10/HTC - HTC 10 - 16bit (4_3).dng	25031480	sensor	whole	
+HUAWEI/ANE-LX1/HUAWEI - ANE-LX1 - 16bit (4_3).dng	31880156	sensor	whole	
+HUAWEI/AUM-L29/HUAWEI - AUM-L29 - 16bit (4_3).dng	26286776	sensor	whole	timed
+HUAWEI/BLA-L29/HUAWEI - BLA-L29 - 16bit (4_3).dng	23643356	sensor	whole	
+HUAWEI/CLT-L09/HUAWEI - CLT-L09 - 16bit (4_3).dng	79893204	sensor	whole	
+HUAWEI/DLI-L22/HUAWEI - DLI-L22 - 16bit (4_3).dng	26286756	sensor	whole	
+HUAWEI/EML-L09/HUAWEI - EML-L09 - 16bit (4_3).dng	23643352	sensor	whole	
+HUAWEI/EML-L29/HUAWEI - EML-L29 - 16bit (4_3).dng	23643352	sensor	whole	
+HUAWEI/EVA-AL00/HUAWEI - EVA-AL00 - 16bit (4_3).dng	23643336	sensor	whole	
+HUAWEI/EVA-L09/HUAWEI - EVA-L09 - 16bit (4_3).dng	23643316	sensor	whole	
+HUAWEI/FRD-L09/HUAWEI - FRD-L09 - 16bit (4_3).dng	23643332	sensor	whole	
+HUAWEI/HRY-LX1/HUAWEI - HRY-LX1 - 16bit (4_3).dng	25985368	sensor	whole	
+HUAWEI/HUAWEI NXT-L29/HUAWEI - HUAWEI NXT-L29 - 16bit (4_3).dng	31880148	sensor	whole	
+HUAWEI/PRA-LX1/HUAWEI - PRA-LX1 - 16bit (4_3).dng	23643520	sensor	whole	
+HUAWEI/SNE-LX1/HUAWEI - SNE-LX1 - 16bit (4_3).dng	39354324	sensor	whole	
+HUAWEI/VKY-L09/HUAWEI - VKY-L09 - 16bit (4_3).dng	23643356	sensor	whole	timed
+HUAWEI/VOG-L29/HUAWEI - VOG-L29 - 16bit (4_3).dng	16002136	sensor	whole	
+HUAWEI/VTR-L09/HUAWEI - VTR-L09 - 16bit (4_3).dng	23643332	sensor	whole	
+HUAWEI/WAS-LX1A/HUAWEI - WAS-LX1A - 16bit (4_3).dng	23643340	sensor	whole	
+Hasselblad/CF132/Hasselblad - CF132.3FR	33503232	sensor	whole	
+Hasselblad/CFV 100C/Hasselblad - CFV 100C - 16bit (4_3).3FR	211857408	sensor	whole	
+Hasselblad/CFV-50/Hasselblad - CFV-50 - 16bit (4_3).fff	79439514	sensor	whole	
+Hasselblad/CFV-50c/Hasselblad - CFV-50c - 16bit (4_3).3FR	72417280	sensor	whole	
+Hasselblad/CFV-50c/Hasselblad - CFV-50c - 16bit (4_3).fff	88050502	sensor	whole	
+Hasselblad/CFV/Hasselblad - CFV.3FR	22810624	sensor	whole	timed
+Hasselblad/H3D/Hasselblad - H3D - 16bit (4_3).3FR	53594112	sensor	whole	timed
+Hasselblad/H4D-40/Hasselblad - H4D-40 - 16bit (4_3).fff	73144108	sensor	whole	
+Hasselblad/H4D-50/Hasselblad - H4D-50 - 16bit (4_3).fff	85449414	sensor	whole	
+Hasselblad/H5D-40/Hasselblad - H5D-40 - 16bit (4_3).fff	69826305	sensor	whole	
+Hasselblad/H5D-50c/Hasselblad - H5D-50c - 16bit (4_3).fff	80127010	sensor	whole	
+Hasselblad/H6D-100c/Hasselblad - H6D-100c - 16bit (4_3).fff	140252758	sensor	whole	chart,large
+Hasselblad/Hasselblad H4D/Hasselblad - Hasselblad H4D - 16bit (4_3).3FR	81199104	sensor	whole	
+Hasselblad/L1D-20c/Hasselblad - L1D-20c - 16bit (3_2).DNG	41369400	sensor	whole	
+Hasselblad/L2D-20c/Hasselblad - L2D-20c - 16bit (4_3).DNG	43571200	sensor	whole	
+Hasselblad/Lunar/Hasselblad - Lunar - 12bit (3_2).ARW	24870912	sensor	whole	
+Hasselblad/X1D II 50C/Hasselblad - X1D II 50C - 16bit (4_3).3FR	108399104	sensor	whole	
+Hasselblad/X1D II 50C/Hasselblad - X1D II 50C - 16bit (4_3).fff	78154938	sensor	whole	
+Hasselblad/X1D/Hasselblad - X1D - 16bit (4_3).3FR	110379008	sensor	whole	
+Hasselblad/X2D 100C/Hasselblad - X2D 100C - 16bit (4_3).3FR	213311488	sensor	whole	
+Hasselblad/X2D 100C/Hasselblad - X2D 100C - 16bit (4_3).fff	160894518	sensor	whole	
+Hasselblad/cfv 50C II/Hasselblad - cfv 50C II - 16bit (4_3).3FR	109569536	sensor	whole	
+ImBack/ImB35mm/ImBack - ImB35mm.raw	15335424	sensor	whole	
+KanDao/QooCam 8K/Kandao - QooCam 8K - 16bit 16bit (2).DNG	59367176	sensor	whole	
+KanDao/QooCam/KanDao - QooCam - 16bit 16bit (2).dng	11259334	sensor	whole	
+Kodak/DC120/Kodak - DC120 - 8bit (4_3).kdc	843328	sensor	whole	
+Kodak/DC120/Kodak - DC120.KDC	843328	sensor	whole	
+Kodak/DC50/Kodak - DC50.KDC	92675	sensor	whole	
+Kodak/DCS Pro 14n/Kodak - DCS Pro 14n - 12bit (3_2).DCR	15913984	sensor	whole	
+Kodak/DCS Pro 14nx/Kodak - DCS Pro 14nx - 12bit (3_2).DCR	13881344	sensor	whole	
+Kodak/DCS Pro SLR_c/Kodak - DCS Pro SLR_c - 12bit (3_2).DCR	14920832	sensor	whole	
+Kodak/DCS Pro SLR_n/Kodak - DCS Pro SLR_n - 12bit (3_2).DCR	12880896	sensor	whole	
+Kodak/DCS460D/Kodak - DCS460D.TIF	6367232	sensor	whole	
+Kodak/DCS520C/Kodak - DCS520C - 12bit (3_2).TIF	1970973	sensor	whole	
+Kodak/DCS560C/Kodak - DCS560C.TIF	5544738	sensor	whole	
+Kodak/DCS760C/Kodak - DCS760C - 12bit (3_2).DCR	7547392	sensor	whole	
+Kodak/EOS DCS 1/Kodak - EOS DCS 1.TIF	6367232	sensor	whole	
+Kodak/EOS DCS 3/Kodak - EOS DCS 3 - 8bit (4_3).TIF	1374208	sensor	whole	
+Kodak/EasyShare Z981/Kodak - EasyShare Z981.KDC	25702448	sensor	whole	
+Kodak/EasyShare Z990/Kodak - EasyShare Z990 - NAN.KDC	22483665	sensor	whole	
+Kodak/KODAK P712 ZOOM DIGITAL CAMERA/Kodak - KODAK P712 ZOOM DIGITAL CAMERA - NAN.KDC	12245402	sensor	whole	
+Kodak/Kodak C330/Kodak - Kodak C330 - Format 4_2_0 YRGB (4_2).RAW	3370752	linear raw	whole	
+Kodak/Kodak C330/Kodak - Kodak C330 - Format 4_2_2 YRGB (4_2).RAW	2247168	linear raw	whole	
+Kodak/Kodak C330/Kodak - Kodak C330 - Format NONE YRGB.RAW	2247168	linear raw	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format 4_2_0 CCDI0001 (4_2).RAW	6163328	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format 4_2_0 CFAI0001 (4_2).RAW	6166488	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format 4_2_0 YRGB0001 (4_2).RAW	9116448	linear raw	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format 4_2_2 CCDI0001 (4_2).RAW	6163328	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format 4_2_2 CFAI0001 (4_2).RAW	6166488	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format NONE CCDI0001.RAW	6163328	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format NONE CFAI0001.RAW	6166488	sensor	whole	
+Kodak/Kodak C603 _ Kodak C643/Kodak - Kodak C603 _ Kodak C643 - Format NONE YRGB0001.RAW	9116448	linear raw	whole	
+Kodak/P880/Kodak - P880 - NAN.KDC	13828802	sensor	whole	
+Kodak/Z1015 IS/Kodak - Z1015 IS.KDC	19869916	sensor	whole	
+LG/D855/LG - D855 - 16bit (4_3).dng	25985244	sensor	whole	
+LG/H815/LG - H815 - 10bit (16_9).dng	20027632	sensor	whole	
+LG/LG-F800K/LG - LG-F800K - 10bit (4_3).dng	23374012	sensor	whole	
+LG/LG-H850/LG - LG-H850 - 16bit (4_3).dng	16005440	sensor	whole	
+LG/LG-H870/LG - LG-H870 - 10bit (4_3).dng	18659656	sensor	whole	timed
+LG/LG-H910/LG - LG-H910 - 16bit (4_3).dng	32550972	sensor	whole	
+LG/Nexus 5X/LG - Nexus 5X - 16bit (4_3).dng	24738024	sensor	whole	
+LG/US996/LG - US996 - 16bit (4_3).dng	32550760	sensor	whole	
+LG/VS995/LG - VS995 - 10bit (4_3).dng	23374012	sensor	whole	
+Leaf/AFi-II 12/Leaf - AFi-II 12 - 16bit (4_3).mos	84007412	sensor	whole	
+Leaf/Aptus 22/Leaf - Aptus 22 - 16bit (4_3).mos	43365202	sensor	whole	
+Leaf/Aptus 75/Leaf - Aptus 75.MOS	42520458	sensor	whole	
+Leaf/Credo 40/Leaf - Credo 40 - IIQ L (4_3).IIQ	35092025	sensor	whole	
+Leaf/Credo 40/Leaf - Credo 40 - IIQ Sv2 (4_3).IIQ	22168633	sensor	whole	
+Leica/C (Typ 112)/Leica - C (Typ 112) - 3_2.RWL	13082112	sensor	whole	
+Leica/C (Typ 112)/Leica - C (Typ 112) - 4_3.RWL	14836224	sensor	whole	
+Leica/C-Lux/Leica - C-Lux - 4_3.RWL	23526912	sensor	whole	
+Leica/CL/Leica - CL - 14bit 14bit uncompressed (3_2).DNG	44546560	sensor	whole	
+Leica/D-LUX (Typ 109)/Leica - D-LUX (Typ 109) - 16_9.RWL	13897216	sensor	whole	
+Leica/D-LUX (Typ 109)/Leica - D-LUX (Typ 109) - 1_1.RWL	12553216	sensor	whole	
+Leica/D-LUX (Typ 109)/Leica - D-LUX (Typ 109) - 3_2.RWL	14994944	sensor	whole	
+Leica/D-LUX (Typ 109)/Leica - D-LUX (Typ 109) - 4_3.RWL	15418880	sensor	whole	
+Leica/D-LUX 4/Leica - D-LUX 4 - 3_2.RWL	11673600	sensor	whole	
+Leica/D-LUX 5/Leica - D-LUX 5 - 16_9.RWL	11066368	sensor	whole	
+Leica/D-LUX 5/Leica - D-LUX 5 - 1_1.RWL	10355200	sensor	whole	
+Leica/D-LUX 5/Leica - D-LUX 5 - 3_2.RWL	11871232	sensor	whole	
+Leica/D-LUX 5/Leica - D-LUX 5 - 4_3.RWL	12904448	sensor	whole	
+Leica/D-LUX 6/Leica - D-LUX 6 - 16_9.RWL	11177472	sensor	whole	
+Leica/D-Lux 7/Leica - D-Lux 7 - 4_3.RWL	20421632	sensor	whole	
+Leica/Digilux 3/Leica - Digilux 3 - 4_3.RAW	15041536	sensor	whole	
+Leica/Leica D-LUX 3/Leica - Leica D-LUX 3.RAW	21123276	sensor	whole	
+Leica/Leica Digilux 2/Leica - Leica Digilux 2.RAW	9903232	sensor	whole	
+Leica/M (Typ 240)/Leica - M (Typ 240) - 16bit 16bit compressed (3_2).DNG	30146560	sensor	whole	
+Leica/M (Typ 240)/Leica - M (Typ 240) - 16bit 16bit uncompressed (3_2).DNG	48505856	sensor	whole	
+Leica/M Monochrom (Typ 246)/Leica - M Monochrom (Typ 246) - 12bit (3_2).DNG	21700096	sensor	whole	
+Leica/M Monochrom/Leica - M Monochrom - 16bit (3_2).DNG	36433408	sensor	whole	
+Leica/M10-R/Leica - M10-R - 16bit compressed (3_2).DNG	54857728	sensor	whole	
+Leica/M10/Leica - M10 - 16bit 16bit uncompressed (3_2).dng	34209792	sensor	whole	
+Leica/M8/Leica - M8 - 8bit 8bit uncompressed (3_2).DNG	10575296	sensor	whole	
+Leica/M9 Digital Camera/Leica - M9 Digital Camera - 16bit.DNG	36433920	sensor	whole	
+Leica/M9/Leica - M9 - 8bit 8bit compressed (3_2).DNG	18324480	sensor	whole	
+Leica/Q (Typ 116)/Leica - Q (Typ 116) - 14bit (3_2).DNG	45100032	sensor	whole	
+Leica/Q2/Leica - Q2 - 14bit 14bit uncompressed (3_2).DNG	87194624	sensor	whole	
+Leica/SL (Typ 601)/Leica - SL (Typ 601) - 14bit (3_2).DNG	44691968	sensor	whole	
+Leica/SL2/Leica - SL2 - 14bit uncompressed (3_2).DNG	88964096	sensor	whole	
+Leica/V-LUX (Typ 114)/Leica - V-LUX (Typ 114) - 16_9.RWL	19961856	sensor	whole	
+Leica/V-LUX (Typ 114)/Leica - V-LUX (Typ 114) - 1_1.RWL	16405504	sensor	whole	
+Leica/V-LUX (Typ 114)/Leica - V-LUX (Typ 114) - 3_2.RWL	23589376	sensor	whole	
+Leica/V-LUX (Typ 114)/Leica - V-LUX (Typ 114) - 4_3.RWL	21804544	sensor	whole	
+Leica/V-LUX 1/Leica - V-LUX 1 - RAW.RAW	18001356	sensor	whole	
+Leica/V-Lux 4/Leica - V-Lux 4 - RWL (4_3).RWL	14968832	sensor	whole	
+Leica/V-Lux 5/Leica - V-Lux 5 - 3_2.RWL	23108096	sensor	whole	
+Leica/X2/Leica - X2 - 12bit (3_2).DNG	24453726	sensor	whole	
+Light/L16/Light - L16 - 4_3.dng	401909178	linear raw	whole	
+Light/L16/Light - L16.lri	170190147	sensor	whole	
+MADV/QJXJ01FJ/MADV - QJXJ01FJ - 16bit 16bit (2).DNG	48602476	sensor	whole	
+Mamiya/ZD/Mamiya - ZD.MEF	36575308	sensor	whole	
+Microsoft/Lumia 950 XL Dual SIM/Microsoft - Lumia 950 XL Dual SIM - 10bit (4_3).dng	26871684	sensor	whole	
+Minolta/ALPHA-7 DIGITAL/Minolta - ALPHA-7 DIGITAL - 3_2.MRW	9182496	sensor	whole	
+Minolta/Alpha Sweet Digital/Minolta - Alpha Sweet Digital - 3_2.MRW	9182496	sensor	whole	
+Minolta/DYNAX 5D/MINOLTA - DYNAX 5D - 3_2.MRW	9190688	sensor	whole	
+Minolta/DiMAGE 5/Minolta - DiMAGE 5 - 4_3.MRW	6422144	sensor	whole	
+Minolta/DiMAGE 7/Minolta - DiMAGE 7.MRW	9990272	sensor	whole	
+Minolta/DiMAGE 7Hi/Minolta - DiMAGE 7Hi.MRW	9965184	sensor	whole	
+Minolta/DiMAGE 7i/Minolta - DiMAGE 7i.MRW	9972352	sensor	whole	
+Minolta/DiMAGE A1/Minolta - DiMAGE A1.MRW	7513184	sensor	whole	
+Minolta/DiMAGE A2/Minolta - DiMAGE A2 - 4_3.MRW	12150304	sensor	whole	
+Minolta/DiMAGE A200/Minolta - DiMAGE A200.MRW	12139540	sensor	whole	
+Minolta/Dimage Z2/Minolta - Dimage Z2.MRW	5869568	sensor	whole	
+Minolta/Dynax 7D/Minolta - Dynax 7D - 3_2.MRW	9182496	sensor	whole	
+Minolta/Maxxum 7D/Minolta - Maxxum 7D - 3_2.MRW	9207072	sensor	whole	
+Minolta/RD 175/Minolta - RD 175.MDC	1138688	sensor	whole	
+Nikon/1 AW1/Nikon - 1 AW1 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	12781061	sensor	whole	
+Nikon/1 J1/Nikon - 1 J1 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	9624896	sensor	whole	
+Nikon/1 J2/Nikon - 1 J2 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	8499294	sensor	whole	
+Nikon/1 J3/Nikon - 1 J3 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	14609971	sensor	whole	
+Nikon/1 J4/Nikon - 1 J4 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	19020297	sensor	whole	
+Nikon/1 J5/Nikon - 1 J5 - 12bit 12bit compressed (Lossy (type 2)) (3_2).nef	25810541	sensor	whole	
+Nikon/1 S1/Nikon - 1 S1 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	8896909	sensor	whole	
+Nikon/1 S2/Nikon - 1 S2 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	13953441	sensor	whole	
+Nikon/1 V1/Nikon - 1 V1 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	9953580	sensor	partial	
+Nikon/1 V2/Nikon - 1 V2 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	12710843	sensor	whole	
+Nikon/1 V3/Nikon - 1 V3 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	16947644	sensor	whole	chart
+Nikon/COOLPIX B700/Nikon - COOLPIX B700 - 12bit 12bit uncompressed (4_3).NRW	33056896	sensor	whole	
+Nikon/COOLPIX P1000/Nikon - COOLPIX P1000 - 12bit 12bit uncompressed (4_3).NRW	26472704	sensor	whole	
+Nikon/COOLPIX P950/Nikon - COOLPIX P950 - 12bit 12bit uncompressed (4_3).NRW	26472704	sensor	whole	
+Nikon/Coolpix A/Nikon - Coolpix A - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	18027123	sensor	whole	
+Nikon/Coolpix A1000/Nikon - Coolpix A1000 - 12bit 12bit uncompressed (4_3).NRW	35241855	sensor	whole	
+Nikon/Coolpix E8800/Nikon - Coolpix E8800 - 12bit 12bit uncompressed (4_3).NEF	12671168	sensor	whole	
+Nikon/Coolpix P1100/Nikon - Coolpix P1100 - 12bit uncompressed (4_3).NRW	26472704	sensor	whole	
+Nikon/Coolpix P330/Nikon - Coolpix P330 - 12bit 12bit compressed ((7)) (4_3).NRW	27085934	sensor	whole	
+Nikon/Coolpix P340/Nikon - Coolpix P340 - 12bit 12bit-compressed ((9)).NRW	20936781	sensor	whole	
+Nikon/Coolpix P6000/Nikon - Coolpix P6000 - 12bit 12bit-uncompressed.NRW	21646458	sensor	whole	
+Nikon/Coolpix P7000/Nikon - Coolpix P7000 - 12bit 12bit-uncompressed.NRW	16058749	sensor	whole	
+Nikon/Coolpix P7100/Nikon - Coolpix P7100 - 12bit 12bit-uncompressed.NRW	16455479	sensor	whole	
+Nikon/Coolpix P7700/Nikon - Coolpix P7700 - 12bit 12bit compressed ((7)) (4_3).NRW	26985636	sensor	whole	
+Nikon/Coolpix P7800/Nikon - Coolpix P7800 - 12bit 12bit compressed ((7)) (4_3).NRW	26992101	sensor	whole	
+Nikon/D1/Nikon - D1 - 12bit 12bit uncompressed (3_2).NEF	4055474	sensor	whole	
+Nikon/D100/Nikon - D100 - 12bit 12bit compressed (Uncompressed) (3_2).NEF	10016512	sensor	whole	
+Nikon/D1H/Nikon - D1H - 12bit 12bit uncompressed (3_2).NEF	4082468	sensor	whole	
+Nikon/D1X/Nikon - D1X - 12bit 12bit compressed (3.0422960725076).NEF	3886374	sensor	whole	
+Nikon/D1X/Nikon - D1X - 12bit 12bit uncompressed (3.0422960725076).NEF	8089188	sensor	whole	
+Nikon/D200/Nikon - D200 - 12bit 12bit uncompressed (3_2).nef	16106536	sensor	whole	
+Nikon/D200/Nikon - D200 - 12bit compressed (Lossy (type 1)) (3_2).nef	8949599	sensor	whole	
+Nikon/D2H/Nikon - D2H - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	3236017	sensor	whole	chart
+Nikon/D2H/Nikon - D2H - 12bit 12bit uncompressed (3_2).NEF	6351288	sensor	whole	
+Nikon/D2Hs/Nikon - D2Hs - 12bit 12bit uncompressed (3_2).NEF	6829084	sensor	whole	
+Nikon/D2X/Nikon - D2X - 12bit compressed (Lossy (type 1)) (3_2).NEF	12605404	sensor	whole	
+Nikon/D2X/Nikon - D2X - 12bit uncompressed (3_2).NEF	20297620	sensor	whole	
+Nikon/D2Xs/Nikon - D2Xs - 12bit 12bit uncompressed (3_2).NEF	20484108	sensor	whole	
+Nikon/D2Xs/Nikon - D2Xs - 12bit compressed (Lossy (type 1)) (3_2).NEF	10496828	sensor	whole	
+Nikon/D3/Nikon - D3 - 12bit 12bit compressed (Lossless) (3_2).NEF	10835773	sensor	whole	
+Nikon/D3/Nikon - D3 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	8891234	sensor	whole	
+Nikon/D3/Nikon - D3 - 12bit 12bit uncompressed (3_2).NEF	19043968	sensor	whole	
+Nikon/D3/Nikon - D3 - 14bit 14bit compressed (Lossless) (3_2).NEF	13768679	sensor	whole	
+Nikon/D3/Nikon - D3 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	11334958	sensor	whole	
+Nikon/D3/Nikon - D3 - 14bit 14bit uncompressed (3_2).NEF	25146048	sensor	whole	
+Nikon/D300/Nikon - D300 - 12bit 12bit compressed (Lossless) (3_2).NEF	11555672	sensor	whole	
+Nikon/D300/Nikon - D300 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	9132977	sensor	whole	
+Nikon/D300/Nikon - D300 - 12bit 12bit uncompressed (3_2).NEF	19432800	sensor	whole	
+Nikon/D300/Nikon - D300 - 14bit 14bit compressed (Lossless) (3_2).NEF	14662949	sensor	whole	
+Nikon/D300/Nikon - D300 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	11547263	sensor	whole	
+Nikon/D300/Nikon - D300 - 14bit 14bit uncompressed (3_2).NEF	25667904	sensor	whole	
+Nikon/D3000/Nikon - D3000 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	8861227	sensor	whole	
+Nikon/D300S/Nikon - D300S - 12bit 12bit compressed (Lossless) (3_2).NEF	12064037	sensor	whole	
+Nikon/D300S/Nikon - D300S - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	10391867	sensor	whole	
+Nikon/D300S/Nikon - D300S - 12bit 12bit uncompressed (3_2).NEF	19986176	sensor	whole	
+Nikon/D300S/Nikon - D300S - 14bit 14bit compressed (Lossless) (3_2).NEF	15142984	sensor	whole	
+Nikon/D300S/Nikon - D300S - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	12911448	sensor	whole	
+Nikon/D300S/Nikon - D300S - 14bit 14bit uncompressed (3_2).NEF	26248448	sensor	whole	
+Nikon/D3100/Nikon - D3100 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	11388395	sensor	whole	
+Nikon/D3200/Nikon - D3200 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	22582799	sensor	whole	
+Nikon/D3300/Nikon - D3300 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	18927766	sensor	whole	
+Nikon/D3400/Nikon - D3400 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	23097688	sensor	whole	
+Nikon/D3500/Nikon - D3500 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	23911706	sensor	whole	
+Nikon/D3S/Nikon - D3S - 12bit 12bit compressed (Lossless) (3_2).NEF	13947970	sensor	whole	
+Nikon/D3S/Nikon - D3S - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	11593381	sensor	whole	timed
+Nikon/D3S/Nikon - D3S - 12bit 12bit uncompressed (3_2).NEF	19986368	sensor	whole	
+Nikon/D3S/Nikon - D3S - 14bit 14bit compressed (Lossless) (3_2).NEF	16241419	sensor	whole	
+Nikon/D3S/Nikon - D3S - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	14534253	sensor	whole	
+Nikon/D3S/Nikon - D3S - 14bit 14bit uncompressed (3_2).NEF	26075296	sensor	whole	
+Nikon/D3X/Nikon - D3X - 14bit 14bit compressed (Lossless) (3_2).NEF	28592354	sensor	whole	
+Nikon/D3X/Nikon - D3X - 14bit 14bit uncompressed (3_2).NEF	49918144	sensor	whole	
+Nikon/D4/Nikon - D4 - 12bit 12bit compressed (Lossless) (3_2).NEF	17360501	sensor	whole	
+Nikon/D4/Nikon - D4 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	15419789	sensor	whole	
+Nikon/D4/Nikon - D4 - 12bit 12bit uncompressed (3_2).NEF	27665152	sensor	whole	
+Nikon/D4/Nikon - D4 - 14bit 14bit compressed (Lossless) (3_2).NEF	21463323	sensor	whole	
+Nikon/D4/Nikon - D4 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	18924933	sensor	whole	
+Nikon/D4/Nikon - D4 - 14bit 14bit uncompressed (3_2).NEF	35881984	sensor	whole	
+Nikon/D40/Nikon - D40 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	5844273	sensor	whole	
+Nikon/D40X/Nikon - D40X - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	8703357	sensor	whole	
+Nikon/D4S/Nikon - D4S - 12bit 12bit compressed ((8)) (3_2).NEF	13574400	linear raw	whole	
+Nikon/D4S/Nikon - D4S - 12bit 12bit compressed (Lossless) (3_2).NEF	14501937	sensor	whole	
+Nikon/D4S/Nikon - D4S - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	13168845	sensor	whole	
+Nikon/D4S/Nikon - D4S - 12bit 12bit uncompressed (3_2).NEF	26392864	sensor	whole	
+Nikon/D4S/Nikon - D4S - 14bit 14bit compressed (Lossless) (3_2).NEF	18837331	sensor	whole	
+Nikon/D4S/Nikon - D4S - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	16880027	sensor	whole	
+Nikon/D4S/Nikon - D4S - 14bit 14bit uncompressed (3_2).NEF	34489728	sensor	whole	
+Nikon/D5/Nikon - D5 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	29971795	sensor	whole	
+Nikon/D5/Nikon - D5 - 14bit 14bit uncompressed (3_2).NEF	44304896	sensor	whole	
+Nikon/D50/Nikon - D50 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	5970470	sensor	whole	
+Nikon/D500/Nikon - D500 - 12bit 12bit compressed ((6)) (3_2).NEF	33905408	sensor	whole	
+Nikon/D500/Nikon - D500 - 12bit 12bit compressed (Lossless) (3_2).NEF	19071437	sensor	whole	
+Nikon/D500/Nikon - D500 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	16691242	sensor	whole	
+Nikon/D500/Nikon - D500 - 14bit 14bit compressed (Lossless) (3_2).NEF	26030140	sensor	whole	
+Nikon/D500/Nikon - D500 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	22017611	sensor	whole	
+Nikon/D500/Nikon - D500 - 14bit 14bit uncompressed (3_2).NEF	44490752	sensor	whole	
+Nikon/D5000/Nikon - D5000 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	10269709	sensor	whole	
+Nikon/D5100/Nikon - D5100 - 14bit 14bit compressed (Lossless) (3_2).nef	20139376	sensor	whole	
+Nikon/D5100/Nikon - D5100 - 14bit 14bit compressed (Lossy (type 2)) (3_2).nef	17383888	sensor	whole	
+Nikon/D5100/Nikon - D5100 - 14bit 14bit uncompressed (3_2).nef	34245856	sensor	whole	
+Nikon/D5200/Nikon - D5200 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	28138326	sensor	whole	
+Nikon/D5300/Nikon - D5300 - 12bit compressed (Lossy (type 2)) (3_2).NEF	24007380	sensor	whole	timed
+Nikon/D5300/Nikon - D5300 - 14bit compressed (Lossy (type 2)) (3_2).NEF	29146115	sensor	whole	
+Nikon/D5500/Nikon - D5500 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	21560478	sensor	whole	timed
+Nikon/D5500/Nikon - D5500 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	26587222	sensor	whole	
+Nikon/D5600/Nikon - D5600 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	24238719	sensor	whole	
+Nikon/D5600/Nikon - D5600 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	29531449	sensor	whole	
+Nikon/D6/Nikon - D6 - 12bit 12bit compressed ((6)) (3_2).NEF	32284672	sensor	whole	
+Nikon/D6/Nikon - D6 - 12bit 12bit compressed (Lossless) (3_2).NEF	12193479	sensor	partial	
+Nikon/D6/Nikon - D6 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	14562481	sensor	whole	
+Nikon/D6/Nikon - D6 - 14bit 14bit compressed ((10)) (3_2).NEF	37481216	sensor	whole	
+Nikon/D6/Nikon - D6 - 14bit 14bit compressed (Lossless) (3_2).NEF	22059075	sensor	whole	
+Nikon/D6/Nikon - D6 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	18600326	sensor	whole	
+Nikon/D60/Nikon - D60 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	9946094	sensor	whole	
+Nikon/D600/Nikon - D600 - 12bit 12bit compressed (Lossless) (3_2).NEF	23595540	sensor	whole	
+Nikon/D600/Nikon - D600 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	21689263	sensor	whole	
+Nikon/D600/Nikon - D600 - 14bit 14bit compressed (Lossless) (3_2).NEF	29890536	sensor	whole	
+Nikon/D600/Nikon - D600 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	26663208	sensor	whole	
+Nikon/D610/Nikon - D610 - 12bit 12bit compressed (Lossless) (3_2).NEF	23637906	sensor	whole	
+Nikon/D610/Nikon - D610 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	21496416	sensor	whole	
+Nikon/D610/Nikon - D610 - 14bit 14bit compressed (Lossless) (3_2).NEF	30050794	sensor	whole	
+Nikon/D610/Nikon - D610 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	26205223	sensor	whole	
+Nikon/D70/Nikon - D70 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	5488179	sensor	whole	
+Nikon/D700/Nikon - D700 - 12bit 12bit compressed (Lossless) (3_2).NEF	13797971	sensor	whole	
+Nikon/D700/Nikon - D700 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	11434022	sensor	whole	
+Nikon/D700/Nikon - D700 - 12bit 12bit uncompressed (3_2).NEF	20199520	sensor	whole	
+Nikon/D700/Nikon - D700 - 14bit 14bit compressed (Lossless) (3_2).NEF	16790787	sensor	whole	
+Nikon/D700/Nikon - D700 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	14125114	sensor	whole	
+Nikon/D700/Nikon - D700 - 14bit 14bit uncompressed (3_2).NEF	26328000	sensor	whole	
+Nikon/D7000/Nikon - D7000 - 12bit 12bit compressed (Lossless) (3_2).NEF	15037786	sensor	whole	
+Nikon/D7000/Nikon - D7000 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	13048000	sensor	whole	
+Nikon/D7000/Nikon - D7000 - 14bit 14bit compressed (Lossless) (3_2).NEF	19040701	sensor	whole	
+Nikon/D7000/Nikon - D7000 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	16290699	sensor	whole	
+Nikon/D70s/Nikon - D70s - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	5193213	sensor	whole	
+Nikon/D7100/Nikon - D7100 - 12bit 12bit compressed (Lossless) (3_2).NEF	23139221	sensor	whole	
+Nikon/D7100/Nikon - D7100 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	20990183	sensor	whole	
+Nikon/D7100/Nikon - D7100 - 14bit 14bit compressed (Lossless) (3_2).NEF	29240047	sensor	whole	
+Nikon/D7100/Nikon - D7100 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	25643007	sensor	whole	
+Nikon/D7200/Nikon - D7200 - 12bit 12bit compressed (Lossless) (3_2).NEF	24168621	sensor	whole	
+Nikon/D7200/Nikon - D7200 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	22743872	sensor	whole	
+Nikon/D7200/Nikon - D7200 - 14bit 14bit compressed (Lossless) (3_2).NEF	30208516	sensor	whole	
+Nikon/D7200/Nikon - D7200 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	28667768	sensor	whole	
+Nikon/D750/Nikon - D750 - 12bit 12bit compressed (Lossless) (3_2).NEF	20095707	sensor	whole	
+Nikon/D750/Nikon - D750 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	18031834	sensor	whole	
+Nikon/D750/Nikon - D750 - 14bit 14bit compressed (Lossless) (3_2).NEF	26336302	sensor	whole	
+Nikon/D750/Nikon - D750 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	22861674	sensor	whole	
+Nikon/D7500/Nikon - D7500 - 12bit 12bit compressed (Lossless) (3_2).NEF	21818816	sensor	whole	
+Nikon/D7500/Nikon - D7500 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	18601899	sensor	whole	
+Nikon/D7500/Nikon - D7500 - 14bit 14bit compressed (Lossless) (3_2).NEF	26775037	sensor	whole	
+Nikon/D7500/Nikon - D7500 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	23250611	sensor	whole	
+Nikon/D780/Nikon - D780 - 12bit 12bit compressed (Lossless) (3_2).NEF	27607767	sensor	whole	
+Nikon/D780/Nikon - D780 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	25019527	sensor	whole	
+Nikon/D780/Nikon - D780 - 14bit 14bit compressed (Lossless) (3_2).NEF	34251545	sensor	whole	
+Nikon/D780/Nikon - D780 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	30764714	sensor	whole	
+Nikon/D80/Nikon - D80 - 12bit 12bit compressed (Lossy (type 1)) (3_2).NEF	9660393	sensor	whole	
+Nikon/D80/Nikon - D80 - 16bit (3_2).dng	8283990	sensor	whole	
+Nikon/D800/Nikon - D800 - 12bit 12bit compressed (Lossless) (3_2).NEF	35209320	sensor	whole	
+Nikon/D800/Nikon - D800 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	29854659	sensor	whole	
+Nikon/D800/Nikon - D800 - 12bit 12bit uncompressed (3_2).NEF	58750976	sensor	whole	
+Nikon/D800/Nikon - D800 - 14bit 14bit compressed (Lossless) (3_2).NEF	44169458	sensor	whole	
+Nikon/D800/Nikon - D800 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	36419684	sensor	whole	
+Nikon/D800/Nikon - D800 - 14bit 14bit uncompressed (3_2).NEF	76451328	sensor	whole	
+Nikon/D800E/Nikon - D800E - 14bit 14bit compressed (Lossless) (3_2).NEF	42534422	sensor	whole	chart
+Nikon/D800E/Nikon - D800E - 14bit 14bit uncompressed (3_2).NEF	76472320	sensor	whole	
+Nikon/D810/Nikon - D810 - 12bit 12bit compressed ((6)) (3_2).NEF	57890688	sensor	whole	
+Nikon/D810/Nikon - D810 - 12bit 12bit compressed ((8)), small raw (3_2).NEF	29011200	linear raw	whole	
+Nikon/D810/Nikon - D810 - 12bit 12bit compressed (Lossless) (3_2).NEF	33037530	sensor	whole	
+Nikon/D810/Nikon - D810 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	29734746	sensor	whole	
+Nikon/D810/Nikon - D810 - 14bit 14bit compressed (Lossless) (3_2).NEF	42213897	sensor	whole	
+Nikon/D810/Nikon - D810 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	37103124	sensor	whole	
+Nikon/D810/Nikon - D810 - 14bit 14bit uncompressed (3_2).NEF	76118016	sensor	whole	
+Nikon/D850/Nikon - D850 - 12bit 12bit compressed ((6)) (3_2).NEF	75254016	sensor	whole	
+Nikon/D850/Nikon - D850 - 12bit 12bit compressed (Lossless) (3_2).NEF	23073359	sensor	whole	
+Nikon/D850/Nikon - D850 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	38427598	sensor	whole	
+Nikon/D850/Nikon - D850 - 14bit 14bit compressed (Lossless) (3_2).NEF	55196715	sensor	whole	
+Nikon/D850/Nikon - D850 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	47609342	sensor	whole	
+Nikon/D850/Nikon - D850 - 14bit 14bit uncompressed (3_2).NEF	98180608	sensor	whole	large
+Nikon/D90/Nikon - D90 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	11653767	sensor	whole	
+Nikon/Df/Nikon - Df - 12bit 12bit compressed (Lossless) (3_2).NEF	15226654	sensor	whole	
+Nikon/Df/Nikon - Df - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	12836622	sensor	whole	
+Nikon/Df/Nikon - Df - 12bit 12bit uncompressed (3_2).NEF	26422016	sensor	whole	
+Nikon/Df/Nikon - Df - 14bit 14bit compressed (Lossless) (3_2).NEF	19311770	sensor	whole	
+Nikon/Df/Nikon - Df - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	16091700	sensor	whole	
+Nikon/Df/Nikon - Df - 14bit 14bit uncompressed (3_2).NEF	34629120	sensor	whole	
+Nikon/E5400/Nikon - E5400 - 12bit 12bit uncompressed (4_3).NEF	8225904	sensor	whole	
+Nikon/E5700/Nikon - E5700 - 12bit 12bit uncompressed (4_3).NEF	8023561	linear raw	whole	
+Nikon/E8400/Nikon - E8400 - 12bit 12bit uncompressed (4_3).NEF	12671168	sensor	whole	
+Nikon/LS-5000/Nikon - LS-5000 - uncompressed (3_2).dng	116382702	linear raw	whole	
+Nikon/Nikon COOLSCAN IV ED/Nikon - Nikon COOLSCAN IV ED - uncompressed (4_3).nef	2201849	linear raw	whole	
+Nikon/Nikon COOLSCAN V ED/Nikon - Nikon COOLSCAN V ED - uncompressed (3_2).nef	3303378	linear raw	whole	
+Nikon/Z 30/Nikon - Z 30 - 12bit 12bit compressed (Lossless) (3_2).NEF	19789738	sensor	whole	
+Nikon/Z 30/Nikon - Z 30 - 14bit 14bit compressed (Lossless) (3_2).NEF	24635348	sensor	whole	
+Nikon/Z 5/Nikon - Z 5 - 12bit 12bit compressed (Lossless) (3_2).NEF	25000256	sensor	whole	
+Nikon/Z 5/Nikon - Z 5 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	22183585	sensor	whole	
+Nikon/Z 5/Nikon - Z 5 - 14bit 14bit compressed (Lossless) (3_2).NEF	30600734	sensor	whole	
+Nikon/Z 5/Nikon - Z 5 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	27265178	sensor	whole	
+Nikon/Z 50/Nikon - Z 50 - 12bit 12bit compressed (3_2).NEF	26472394	sensor	whole	
+Nikon/Z 50/Nikon - Z 50 - 14bit 14bit compressed (3_2).NEF	31261568	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 12bit 12bit compressed (3_2).NEF	21153854	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 12bit 12bit lossless compressed (3_2).NEF	23996418	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 12bit 12bit uncompressed (3_2).NEF	41366656	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 14bit 14bit compressed (3_2).NEF	25994889	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 14bit 14bit lossless compressed (3_2).NEF	30164134	sensor	whole	
+Nikon/Z 6/Nikon - Z 6 - 14bit 14bit uncompressed (3_2).NEF	47494144	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 12bit 12bit compressed ((6)) (3_2).NEF	41175680	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 12bit 12bit compressed (Lossless) (3_2).NEF	30709026	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	28905934	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 14bit 14bit compressed ((10)) (3_2).NEF	47216128	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 14bit 14bit compressed (Lossless) (3_2).NEF	36988625	sensor	whole	
+Nikon/Z 6_2/Nikon - Z 6_2 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	35015960	sensor	whole	
+Nikon/Z 7/Nikon - Z 7 - 12bit 12bit compressed (3_2).NEF	47269451	sensor	partial	
+Nikon/Z 7_2/Nikon - Z 7_2 - 12bit 12bit Uncompressed (3_2).NEF	73983744	sensor	whole	
+Nikon/Z 7_2/Nikon - Z 7_2 - 12bit 12bit compressed (Lossless) (3_2).NEF	43202131	sensor	whole	
+Nikon/Z 7_2/Nikon - Z 7_2 - 12bit 12bit compressed (Lossy (type 2)) (3_2).NEF	38448793	sensor	whole	
+Nikon/Z 7_2/Nikon - Z 7_2 - 14bit 14bit Uncompressed (3_2).NEF	85241088	sensor	whole	
+Nikon/Z 7_2/Nikon - Z 7_2 - 14bit 14bit compressed (Lossless) (3_2).NEF	54112772	sensor	whole	
+Nikon/Z 7_2/Nikon - Z 7_2 - 14bit 14bit compressed (Lossy (type 2)) (3_2).NEF	47203410	sensor	whole	timed
+Nikon/Z 8/Nikon - Z 8 - 8bit 8bit compressed (3_2).NEF	24384512	embedded JPEG	whole	
+Nikon/Z 9/Nikon - Z 9 - 8bit 8bit compressed (3_2).NEF	57580695	embedded JPEG	whole	
+Nikon/Z f/Nikon - Z f - 14bit 14bit compressed (3_2).NEF	31109991	sensor	whole	
+Nikon/Z f/Nikon - Z f - 8bit 8bit lossy compressed (3_2).NEF	19627008	embedded JPEG	whole	
+Nikon/Z fc/Nikon - Z fc - 12bit 12bit compressed (Lossless) (3_2).nef	19828842	sensor	whole	timed
+Nikon/Z fc/Nikon - Z fc - 12bit compressed ((6)) (3_2).NEF	35670784	sensor	whole	
+Nikon/Z fc/Nikon - Z fc - 12bit compressed (Lossless) (3_2).NEF	22473046	sensor	whole	
+Nikon/Z fc/Nikon - Z fc - 14bit 14bit compressed (Lossless) (3_2).nef	25565578	sensor	whole	
+Nikon/Z fc/Nikon - Z fc - 14bit compressed ((10)) (3_2).NEF	41035008	sensor	whole	
+Nikon/Z fc/Nikon - Z fc - 14bit compressed (Lossless) (3_2).NEF	27823217	sensor	whole	
+Nikon/Z50_2/Nikon - Z50_2 - 8bit compressed (16_9).NEF	23267980	embedded JPEG	whole	
+Nikon/Z50_2/Nikon - Z50_2 - 8bit compressed (1_1).NEF	18641028	embedded JPEG	whole	
+Nikon/Z50_2/Nikon - Z50_2 - 8bit compressed (3_2).NEF	27501049	embedded JPEG	whole	
+Nikon/Z5_2/Nikon - Z5_2 - 8bit compressed (16_9).NEF	11314176	embedded JPEG	whole	
+Nikon/Z5_2/Nikon - Z5_2 - 8bit compressed (1_1).NEF	8875008	embedded JPEG	whole	
+Nikon/Z5_2/Nikon - Z5_2 - 8bit compressed (3_2).NEF	6174720	embedded JPEG	whole	
+Nikon/Z6_3/Nikon - Z6_3 - 8bit compressed (16_9).NEF	11616768	embedded JPEG	whole	
+Nikon/Z6_3/Nikon - Z6_3 - 8bit compressed (1_1).NEF	9021440	embedded JPEG	whole	
+Nikon/Z6_3/Nikon - Z6_3 - 8bit compressed (3_2).NEF	6520320	embedded JPEG	whole	
+Nokia/Lumia 1020/Nokia - Lumia 1020 - 10bit (4_3).DNG	49719488	sensor	whole	
+Nokia/Lumia 930/Nokia - Lumia 930 - 10bit (16_9).dng	22394549	sensor	whole	
+OM System/OM-1 Mark II/OM System - OM-1 Mark II - 16bit (4_3).orf	87294476	sensor	whole	timed
+OM System/OM-1 Mark II/OM System - OM-1 Mark II - 16bit (4_3).ori	22510289	sensor	whole	
+OM System/OM-1/OM System - OM-1 - 16bit (4_3).ORF	65458688	sensor	whole	
+OM System/OM-1/OM System - OM-1 - 16bit (4_3).ORI	21760544	sensor	whole	
+OM System/OM-3/OM System - OM-3 - 16bit (4_3).ORF	21636473	sensor	whole	
+OM System/OM-3/OM System - OM-3 - 16bit (4_3).ORI	22095359	sensor	whole	
+OM System/OM-5 Mark II/OM System - OM-5 Mark II - 16bit (4_3).ORF	19236259	sensor	whole	
+OM System/OM-5 Mark II/OM System - OM-5 Mark II - 16bit (4_3).ORI	18907383	sensor	whole	
+OM System/OM-5/OM System - OM-5 - 16bit (4_3).ORF	66809677	sensor	whole	
+OM System/OM-5/OM System - OM-5 - 16bit (4_3).ORI	19841155	sensor	whole	
+OM System/TG-7/OM System - TG-7 - 16bit (4_3).ORF	13815196	sensor	whole	
+Olympus/C5050Z/Olympus - C5050Z - 12bit (4_3).ORF	7457792	sensor	whole	
+Olympus/C5060WZ/Olympus - C5060WZ - 12bit (4_3).ORF	7646208	sensor	whole	
+Olympus/C7070WZ/Olympus - C7070WZ - 12bit (4_3).ORF	10720132	sensor	whole	
+Olympus/C8080WZ/Olympus - C8080WZ - 12bit (4_3).ORF	12091780	sensor	whole	
+Olympus/E-1/Olympus - E-1 - 16bit (4_3).ORF	10661632	sensor	whole	
+Olympus/E-10/Olympus - E-10 - 16bit (4_3).ORF	7614592	sensor	whole	
+Olympus/E-20/Olympus - E-20.ORF	9928832	sensor	whole	
+Olympus/E-3/Olympus - E-3 - 16bit (4_3).ORF	9664842	sensor	whole	timed
+Olympus/E-30/Olympus - E-30 - 16bit (4_3).ORF	11847551	sensor	whole	
+Olympus/E-300/Olympus - E-300 - 16bit (4_3).ORF	14127616	sensor	whole	
+Olympus/E-330/Olympus - E-330 - 16bit (4_3).ORF	13510912	sensor	whole	
+Olympus/E-400/Olympus - E-400 - 16bit (4_3).ORF	22052992	sensor	whole	
+Olympus/E-410/Olympus - E-410 - 16bit (4_3).ORF	10288341	sensor	whole	
+Olympus/E-420/Olympus - E-420 - 16bit (4_3).ORF	10095047	sensor	whole	
+Olympus/E-450/Olympus - E-450 - 16bit (4_3).ORF	9746743	sensor	whole	
+Olympus/E-5/Olympus - E-5 - 16bit (4_3).ORF	12248527	sensor	whole	
+Olympus/E-500/Olympus - E-500 - 16bit (4_3).ORF	14127616	sensor	whole	
+Olympus/E-510/Olympus - E-510 - 16bit (4_3).ORF	10836304	sensor	whole	
+Olympus/E-520/Olympus - E-520 - 16bit (4_3).ORF	10075261	sensor	whole	
+Olympus/E-600/Olympus - E-600 - 16bit (4_3).ORF	12264291	sensor	whole	
+Olympus/E-620/Olympus - E-620 - 16bit (4_3).orf	12234879	sensor	whole	
+Olympus/E-M1/Olympus - E-M1 - 16bit (4_3).orf	15410600	sensor	whole	
+Olympus/E-M10 Mark II/Olympus - E-M10 Mark II - 16bit (4_3).ORF	15272242	sensor	whole	
+Olympus/E-M10 Mark III/Olympus - E-M10 Mark III - 16bit (4_3).ORF	18288097	sensor	whole	
+Olympus/E-M10 Mark IIIs/Olympus - E-M10 Mark IIIs - 16bit (4_3).ORF	16600661	sensor	whole	
+Olympus/E-M10 Mark IV/Olympus - E-M10 Mark IV - 16bit (4_3).ORF	18759058	sensor	whole	
+Olympus/E-M10/Olympus - E-M10 - 16bit (4_3).ORF	15258356	sensor	whole	timed
+Olympus/E-M1MarkII/Olympus - E-M1MarkII - 16bit (4_3).ORF	62497123	sensor	whole	
+Olympus/E-M1MarkII/Olympus - E-M1MarkII - 16bit (4_3).ORI	17268585	sensor	whole	
+Olympus/E-M1MarkIII/Olympus - E-M1MarkIII - 16bit (4_3).ORF	17985823	sensor	whole	
+Olympus/E-M1MarkIII/Olympus - E-M1MarkIII - 16bit (4_3).ORI	17909100	sensor	whole	
+Olympus/E-M1X/Olympus - E-M1X - 16bit (4_3).ORF	19949258	sensor	whole	timed
+Olympus/E-M5 Mark II/Olympus - E-M5 Mark II - 16bit 16bit _high-res_ (4_3).ORF	104427520	sensor	whole	chart
+Olympus/E-M5 Mark II/Olympus - E-M5 Mark II - 16bit 16bit _normal_ (4_3).ORI	14648489	sensor	whole	
+Olympus/E-M5 Mark III/Olympus - E-M5 Mark III - 16bit (4_3).ORF	67149293	sensor	whole	chart
+Olympus/E-M5/Olympus - E-M5 - 16bit (4_3).ORF	14779462	sensor	whole	
+Olympus/E-P1/Olympus - E-P1 - 16bit (4_3).ORF	12857149	sensor	whole	
+Olympus/E-P2/Olympus - E-P2 - 16bit (4_3).ORF	14186663	sensor	whole	
+Olympus/E-P3/Olympus - E-P3 - 16bit (4_3).ORF	11863288	sensor	whole	
+Olympus/E-P5/Olympus - E-P5 - 16bit (4_3).ORF	13857475	sensor	whole	
+Olympus/E-P7/Olympus - E-P7 - 16bit (4_3).ORF	17888688	sensor	whole	
+Olympus/E-PL1/Olympus - E-PL1 - 16bit (4_3).ORF	13984788	sensor	whole	
+Olympus/E-PL10/Olympus - E-PL10 - 16bit (4_3).ORF	16750870	sensor	whole	
+Olympus/E-PL2/Olympus - E-PL2 - 16bit (4_3).ORF	12367043	sensor	whole	
+Olympus/E-PL3/Olympus - E-PL3 - 16bit (4_3).ORF	13136709	sensor	whole	
+Olympus/E-PL5/Olympus - E-PL5 - 16bit (4_3).ORF	14606863	sensor	whole	
+Olympus/E-PL6/Olympus - E-PL6 - 16bit (4_3).orf	14852842	sensor	whole	
+Olympus/E-PL7/Olympus - E-PL7 - 16bit (4_3).orf	15884894	sensor	whole	
+Olympus/E-PL8/Olympus - E-PL8 - 16bit (4_3).ORF	14240018	sensor	whole	
+Olympus/E-PL9/Olympus - E-PL9 - 16bit (4_3).ORF	15574256	sensor	whole	
+Olympus/E-PM1/Olympus - E-PM1 - 16bit (4_3).ORF	11963293	sensor	whole	
+Olympus/E-PM2/Olympus - E-PM2 - 16bit (4_3).ORF	15308284	sensor	whole	
+Olympus/PEN-F/Olympus - PEN-F - 16bit (4_3).orf	131226624	sensor	whole	
+Olympus/SH-2/Olympus - SH-2 - 12bit (4_3).ORF	25544528	sensor	whole	
+Olympus/SP350/Olympus - SP350.ORF	12093440	sensor	whole	
+Olympus/SP500UZ/Olympus - SP500UZ - 12bit (4_3).ORF	9017344	sensor	whole	
+Olympus/SP510UZ/Olympus - SP510UZ - 12bit (4_3).ORF	10721280	sensor	whole	
+Olympus/SP550UZ/Olympus - SP550UZ - 12bit (4_3).ORF	10790095	sensor	whole	
+Olympus/SP565UZ/Olympus - SP565UZ - 12bit (4_3).ORF	15142845	sensor	whole	
+Olympus/SP570UZ/Olympus - SP570UZ - 12bit (4_3).ORF	15161544	sensor	whole	
+Olympus/STYLUS1,1s/OLYMPUS - STYLUS1,1s - 16bit (4_3).ORF	11374624	sensor	whole	
+Olympus/Stylus1/Olympus - Stylus1 - 16bit (4_3).ORF	11392085	sensor	whole	
+Olympus/TG-4/Olympus - TG-4 - 16bit (4_3).ORF	16995888	sensor	whole	
+Olympus/TG-5/Olympus - TG-5 - 16bit (4_3).ORF	12867562	sensor	whole	
+Olympus/TG-6/Olympus - TG-6 - 16bit (4_3).ORF	13511228	sensor	whole	
+Olympus/XZ-1/Olympus - XZ-1 - 16bit (4_3).orf	10811567	sensor	whole	
+Olympus/XZ-10/Olympus - XZ-10 - 12bit (4_3).ORF	19344848	sensor	whole	
+Olympus/XZ-2/Olympus - XZ-2 - 12bit (4_3).orf	19320944	sensor	whole	
+OnePlus/ONEPLUS A3003/OnePlus - ONEPLUS A3003 - 16bit (4_3).dng	32584348	sensor	whole	
+OnePlus/ONEPLUS A5000/OnePlus - ONEPLUS A5000 - 16bit (4_3).dng	32584160	sensor	whole	
+OnePlus/ONEPLUS A6003/OnePlus - ONEPLUS A6003 - 16bit (4_3).dng	32584144	sensor	whole	
+OnePlus/One/OnePlus - One - 10bit (4_3).dng	17168592	sensor	whole	
+PARROT/Anafi/Parrot - Anafi - 16bit (4_3).DNG	43001162	sensor	whole	
+PARROT/Bebop 2/PARROT - Bebop 2 - 16bit (4_3).dng	27363266	sensor	whole	
+PARROT/Bebop Drone/PARROT - Bebop Drone - 16bit (4_3).dng	27521667	sensor	whole	
+Panasonic/DC-FZ10002/Panasonic - DC-FZ10002 - 16_9.RW2	23510016	sensor	whole	
+Panasonic/DC-FZ10002/Panasonic - DC-FZ10002 - 1_1.RW2	23506432	sensor	whole	
+Panasonic/DC-FZ10002/Panasonic - DC-FZ10002 - 3_2.RW2	23517696	sensor	whole	
+Panasonic/DC-FZ10002/Panasonic - DC-FZ10002 - 4_3.RW2	23490048	sensor	whole	
+Panasonic/DC-FZ45/Panasonic - DC-FZ45 - 4_3.RW2	21934080	sensor	whole	
+Panasonic/DC-FZ80/Panasonic - DC-FZ80 - 16_9.RW2	21922816	sensor	whole	
+Panasonic/DC-FZ80/Panasonic - DC-FZ80 - 1_1.RW2	21905408	sensor	whole	
+Panasonic/DC-FZ80/Panasonic - DC-FZ80 - 3_2.RW2	21920256	sensor	whole	
+Panasonic/DC-FZ80/Panasonic - DC-FZ80 - 4_3.RW2	21909504	sensor	whole	
+Panasonic/DC-FZ82/Panasonic - DC-FZ82 - 16_9.RW2	21899776	sensor	whole	
+Panasonic/DC-FZ82/Panasonic - DC-FZ82 - 1_1.RW2	21934592	sensor	whole	
+Panasonic/DC-FZ82/Panasonic - DC-FZ82 - 3_2.RW2	21915136	sensor	whole	
+Panasonic/DC-FZ82/Panasonic - DC-FZ82 - 4_3.RW2	21902336	sensor	whole	
+Panasonic/DC-FZ83/Panasonic - DC-FZ83 - 16_9.RW2	21911040	sensor	whole	
+Panasonic/DC-FZ83/Panasonic - DC-FZ83 - 1_1.RW2	21916672	sensor	whole	
+Panasonic/DC-FZ83/Panasonic - DC-FZ83 - 3_2.RW2	21897728	sensor	whole	
+Panasonic/DC-FZ83/Panasonic - DC-FZ83 - 4_3.RW2	21896192	sensor	whole	
+Panasonic/DC-G100/Panasonic - DC-G100 - 16_9.RW2	24174080	sensor	whole	
+Panasonic/DC-G100/Panasonic - DC-G100 - 1_1.RW2	24164864	sensor	whole	
+Panasonic/DC-G100/Panasonic - DC-G100 - 3_2.RW2	24181760	sensor	whole	
+Panasonic/DC-G100/Panasonic - DC-G100 - 4_3.RW2	24162304	sensor	whole	
+Panasonic/DC-G100D/Panasonic - DC-G100D - 4_3.RW2	24184320	sensor	whole	
+Panasonic/DC-G110/Panasonic - DC-G110 - 16_9.RW2	24173568	sensor	whole	
+Panasonic/DC-G110/Panasonic - DC-G110 - 1_1.RW2	24172032	sensor	whole	
+Panasonic/DC-G110/Panasonic - DC-G110 - 3_2.RW2	24172544	sensor	whole	
+Panasonic/DC-G110/Panasonic - DC-G110 - 4_3.RW2	24172544	sensor	whole	
+Panasonic/DC-G9/Panasonic - DC-G9 - 16_9.RW2	24274944	sensor	whole	chart
+Panasonic/DC-G9/Panasonic - DC-G9 - 1_1.RW2	24268800	sensor	whole	
+Panasonic/DC-G9/Panasonic - DC-G9 - 3_2.RW2	24215552	sensor	whole	
+Panasonic/DC-G9/Panasonic - DC-G9 - 4_3.RW2	24256000	sensor	whole	
+Panasonic/DC-G90/Panasonic - DC-G90 - 4_3.RW2	24072704	sensor	whole	
+Panasonic/DC-G91/Panasonic - DC-G91 - 4_3.RW2	24260608	sensor	whole	
+Panasonic/DC-G95/Panasonic - DC-G95 - 16_9.RW2	24253440	sensor	whole	
+Panasonic/DC-G95/Panasonic - DC-G95 - 1_1.RW2	24210432	sensor	whole	
+Panasonic/DC-G95/Panasonic - DC-G95 - 3_2.RW2	24230912	sensor	whole	
+Panasonic/DC-G95/Panasonic - DC-G95 - 4_3.RW2	24163328	sensor	whole	
+Panasonic/DC-G95D/Panasonic - DC-G95D - 4_3.RW2	24153088	sensor	whole	
+Panasonic/DC-G97/Panasonic - DC-G97 - 4_3.RW2	24209408	sensor	whole	
+Panasonic/DC-G9M2/Panasonic - DC-G9M2 - 16_9.RW2	40384512	sensor	whole	
+Panasonic/DC-G9M2/Panasonic - DC-G9M2 - 1_1.RW2	41239552	sensor	whole	
+Panasonic/DC-G9M2/Panasonic - DC-G9M2 - 3_2.RW2	41086976	sensor	whole	
+Panasonic/DC-G9M2/Panasonic - DC-G9M2 - 4_3.RW2	146310656	sensor	whole	
+Panasonic/DC-GF10/Panasonic - DC-GF10 - 16_9.RW2	19591680	sensor	whole	
+Panasonic/DC-GF10/Panasonic - DC-GF10 - 1_1.RW2	19612160	sensor	whole	
+Panasonic/DC-GF10/Panasonic - DC-GF10 - 3_2.RW2	19633664	sensor	whole	
+Panasonic/DC-GF10/Panasonic - DC-GF10 - 4_3.RW2	19804672	sensor	whole	
+Panasonic/DC-GH5/Panasonic - DC-GH5 - 16_9.RW2	24209920	sensor	whole	
+Panasonic/DC-GH5/Panasonic - DC-GH5 - 1_1.RW2	24212992	sensor	whole	
+Panasonic/DC-GH5/Panasonic - DC-GH5 - 3_2.RW2	24204288	sensor	whole	
+Panasonic/DC-GH5/Panasonic - DC-GH5 - 4_3.RW2	24197632	sensor	whole	
+Panasonic/DC-GH5M2/Panasonic - DC-GH5M2 - 16_9.RW2	24216064	sensor	whole	
+Panasonic/DC-GH5M2/Panasonic - DC-GH5M2 - 1_1.RW2	24226304	sensor	whole	
+Panasonic/DC-GH5M2/Panasonic - DC-GH5M2 - 3_2.RW2	24217088	sensor	whole	
+Panasonic/DC-GH5M2/Panasonic - DC-GH5M2 - 4_3.RW2	24210944	sensor	whole	
+Panasonic/DC-GH5S/Panasonic - DC-GH5S - 16_9.RW2	17096192	sensor	whole	
+Panasonic/DC-GH5S/Panasonic - DC-GH5S - 1_1.RW2	14774784	sensor	whole	
+Panasonic/DC-GH5S/Panasonic - DC-GH5S - 3_2.RW2	18414080	sensor	whole	
+Panasonic/DC-GH5S/Panasonic - DC-GH5S - 4_3.RW2	19191296	sensor	whole	
+Panasonic/DC-GH6/Panasonic - DC-GH6 - 16_9.RW2	45076480	sensor	whole	
+Panasonic/DC-GH6/Panasonic - DC-GH6 - 1_1.RW2	156252672	sensor	whole	
+Panasonic/DC-GH6/Panasonic - DC-GH6 - 3_2.RW2	44981760	sensor	whole	
+Panasonic/DC-GH6/Panasonic - DC-GH6 - 4_3.RW2	44727296	sensor	whole	
+Panasonic/DC-GH7/Panasonic - DC-GH7 - 16_9.RW2	40136704	sensor	whole	
+Panasonic/DC-GH7/Panasonic - DC-GH7 - 1_1.RW2	40741376	sensor	whole	
+Panasonic/DC-GH7/Panasonic - DC-GH7 - 3_2.RW2	40740864	sensor	whole	
+Panasonic/DC-GH7/Panasonic - DC-GH7 - 4_3.RW2	40815104	sensor	whole	
+Panasonic/DC-GX7MK3/Panasonic - DC-GX7MK3 - 16_9.RW2	24161792	sensor	whole	
+Panasonic/DC-GX7MK3/Panasonic - DC-GX7MK3 - 1_1.RW2	24101888	sensor	whole	
+Panasonic/DC-GX7MK3/Panasonic - DC-GX7MK3 - 3_2.RW2	24149504	sensor	whole	
+Panasonic/DC-GX7MK3/Panasonic - DC-GX7MK3 - 4_3.RW2	24156672	sensor	whole	
+Panasonic/DC-GX800/Panasonic - DC-GX800 - 16_9.RW2	19852800	sensor	whole	
+Panasonic/DC-GX800/Panasonic - DC-GX800 - 1_1.RW2	19816448	sensor	whole	
+Panasonic/DC-GX800/Panasonic - DC-GX800 - 3_2.RW2	19819520	sensor	whole	
+Panasonic/DC-GX800/Panasonic - DC-GX800 - 4_3.RW2	19819520	sensor	whole	
+Panasonic/DC-GX850/Panasonic - DC-GX850 - 16_9.RW2	19796992	sensor	whole	
+Panasonic/DC-GX850/Panasonic - DC-GX850 - 1_1.RW2	19807232	sensor	whole	
+Panasonic/DC-GX850/Panasonic - DC-GX850 - 3_2.RW2	19789312	sensor	whole	
+Panasonic/DC-GX850/Panasonic - DC-GX850 - 4_3.RW2	19785728	sensor	whole	
+Panasonic/DC-GX880/Panasonic - DC-GX880 - 16_9.RW2	19833344	sensor	whole	
+Panasonic/DC-GX880/Panasonic - DC-GX880 - 1_1.RW2	19831296	sensor	whole	
+Panasonic/DC-GX880/Panasonic - DC-GX880 - 3_2.RW2	19845632	sensor	whole	
+Panasonic/DC-GX880/Panasonic - DC-GX880 - 4_3.RW2	19830784	sensor	whole	
+Panasonic/DC-GX9/Panasonic - DC-GX9 - 16_9.RW2	23973888	sensor	whole	
+Panasonic/DC-GX9/Panasonic - DC-GX9 - 1_1.RW2	23990784	sensor	whole	
+Panasonic/DC-GX9/Panasonic - DC-GX9 - 3_2.RW2	24035328	sensor	whole	
+Panasonic/DC-GX9/Panasonic - DC-GX9 - 4_3.RW2	24039424	sensor	whole	
+Panasonic/DC-LX100M2/Panasonic - DC-LX100M2 - 16_9.RW2	18159104	sensor	whole	
+Panasonic/DC-LX100M2/Panasonic - DC-LX100M2 - 1_1.RW2	16056832	sensor	whole	
+Panasonic/DC-LX100M2/Panasonic - DC-LX100M2 - 3_2.RW2	19668992	sensor	whole	
+Panasonic/DC-LX100M2/Panasonic - DC-LX100M2 - 4_3.RW2	20277248	sensor	whole	
+Panasonic/DC-S1/Panasonic - DC-S1 - 3_2.RW2	35988480	sensor	whole	
+Panasonic/DC-S1H/Panasonic - DC-S1H - 4_3.RW2	35834368	sensor	whole	
+Panasonic/DC-S1M2/Panasonic - DC-S1M2 - 3_2.RW2	32839680	sensor	whole	
+Panasonic/DC-S1M2ES/Panasonic - DC-S1M2ES - 3_2.RW2	34869248	sensor	whole	
+Panasonic/DC-S1R/Panasonic - DC-S1R - 3_2.RW2	69873664	sensor	whole	
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 16_9.RW2	63169024	sensor	whole	
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 1_1.RW2	63830016	sensor	whole	timed
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 2.00.RW2	63503360	sensor	whole	
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 2.71.RW2	63840256	sensor	whole	
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 3_2.RW2	62853120	none	refused, damaged	
+Panasonic/DC-S1RM2/Panasonic - DC-S1RM2 - 4_3.RW2	63058944	sensor	whole	
+Panasonic/DC-S5/Panasonic - DC-S5 - 3_2.RW2	173061632	sensor	whole	
+Panasonic/DC-S5M2/Panasonic - DC-S5M2 - 12bit (3_2).RW2	37205504	sensor	whole	
+Panasonic/DC-S5M2/Panasonic - DC-S5M2 - 14bit (3_2).RW2	37309952	sensor	whole	
+Panasonic/DC-S5M2X/Panasonic - DC-S5M2X - 3_2.RW2	144002048	sensor	partial	
+Panasonic/DC-S9/Panasonic - DC-S9 - 3_2.RW2	98888192	sensor	whole	
+Panasonic/DC-TZ200/Panasonic - DC-TZ200 - 16_9.RW2	23621120	sensor	whole	
+Panasonic/DC-TZ200/Panasonic - DC-TZ200 - 1_1.RW2	23665152	sensor	whole	
+Panasonic/DC-TZ200/Panasonic - DC-TZ200 - 4_3.RW2	23641600	sensor	whole	timed
+Panasonic/DC-TZ200D/Panasonic - DC-TZ200D - 16_9.RW2	23639040	sensor	whole	
+Panasonic/DC-TZ200D/Panasonic - DC-TZ200D - 1_1.RW2	23654912	sensor	whole	
+Panasonic/DC-TZ200D/Panasonic - DC-TZ200D - 3_2.RW2	23639552	sensor	whole	
+Panasonic/DC-TZ200D/Panasonic - DC-TZ200D - 4_3.RW2	23643648	sensor	whole	
+Panasonic/DC-TZ202/Panasonic - DC-TZ202 - 16_9.RW2	23477760	sensor	whole	
+Panasonic/DC-TZ202/Panasonic - DC-TZ202 - 1_1.RW2	23480320	sensor	whole	
+Panasonic/DC-TZ202/Panasonic - DC-TZ202 - 3_2.RW2	23462912	sensor	whole	
+Panasonic/DC-TZ202/Panasonic - DC-TZ202 - 4_3.RW2	23413248	sensor	whole	
+Panasonic/DC-TZ90/Panasonic - DC-TZ90 - 16_9.RW2	24161792	sensor	whole	
+Panasonic/DC-TZ90/Panasonic - DC-TZ90 - 1_1.RW2	24123904	sensor	whole	
+Panasonic/DC-TZ90/Panasonic - DC-TZ90 - 3_2.RW2	24105984	sensor	whole	
+Panasonic/DC-TZ90/Panasonic - DC-TZ90 - 4_3.RW2	24098304	sensor	whole	
+Panasonic/DC-TZ91/Panasonic - DC-TZ91 - 4_3.RW2	24242176	sensor	whole	
+Panasonic/DC-TZ95/Panasonic - DC-TZ95 - 4_3.RW2	24188416	sensor	whole	
+Panasonic/DC-TZ95D/Panasonic - DC-TZ95D - 4_3.RW2	24236032	sensor	whole	
+Panasonic/DC-TZ96/Panasonic - DC-TZ96 - 16_9.RW2	24214016	sensor	whole	
+Panasonic/DC-TZ96/Panasonic - DC-TZ96 - 1_1.RW2	24206848	sensor	whole	
+Panasonic/DC-TZ96/Panasonic - DC-TZ96 - 3_2.RW2	24206336	sensor	whole	
+Panasonic/DC-TZ96/Panasonic - DC-TZ96 - 4_3.RW2	24216064	sensor	whole	
+Panasonic/DC-ZS200D/Panasonic - DC-ZS200D - 16_9.RW2	23611904	sensor	whole	
+Panasonic/DC-ZS200D/Panasonic - DC-ZS200D - 1_1.RW2	23610880	sensor	whole	
+Panasonic/DC-ZS200D/Panasonic - DC-ZS200D - 3_2.RW2	23602688	sensor	whole	
+Panasonic/DC-ZS200D/Panasonic - DC-ZS200D - 4_3.RW2	23618048	sensor	whole	
+Panasonic/DMC-CM1/Panasonic - DMC-CM1 - 16_9.RW2	19916800	sensor	whole	
+Panasonic/DMC-CM1/Panasonic - DMC-CM1 - 1_1.RW2	16337408	sensor	whole	
+Panasonic/DMC-CM1/Panasonic - DMC-CM1 - 3_2.RW2	23556608	sensor	whole	
+Panasonic/DMC-CM1/Panasonic - DMC-CM1 - 4_3.RW2	21763072	sensor	whole	
+Panasonic/DMC-FX150/Panasonic - DMC-FX150 - 16_9.RW2	13307904	sensor	whole	
+Panasonic/DMC-FX150/Panasonic - DMC-FX150 - 3_2.RW2	15763968	sensor	whole	
+Panasonic/DMC-FX150/Panasonic - DMC-FX150 - 4_3.RW2	17735680	sensor	whole	
+Panasonic/DMC-FZ100/Panasonic - DMC-FZ100 - 16_9.RW2	13170176	sensor	whole	
+Panasonic/DMC-FZ100/Panasonic - DMC-FZ100 - 1_1.RW2	13533696	sensor	whole	
+Panasonic/DMC-FZ100/Panasonic - DMC-FZ100 - 3_2.RW2	15575040	sensor	whole	
+Panasonic/DMC-FZ100/Panasonic - DMC-FZ100 - 4_3.RW2	17502208	sensor	whole	
+Panasonic/DMC-FZ1000/Panasonic - DMC-FZ1000 - 16_9.RW2	19786752	sensor	whole	
+Panasonic/DMC-FZ1000/Panasonic - DMC-FZ1000 - 1_1.RW2	16114176	sensor	whole	
+Panasonic/DMC-FZ1000/Panasonic - DMC-FZ1000 - 3_2.RW2	23395328	sensor	whole	
+Panasonic/DMC-FZ1000/Panasonic - DMC-FZ1000 - 4_3.RW2	21585920	sensor	whole	
+Panasonic/DMC-FZ150/Panasonic - DMC-FZ150 - 16_9.RW2	11236864	sensor	whole	
+Panasonic/DMC-FZ150/Panasonic - DMC-FZ150 - 1_1.RW2	11278336	sensor	whole	
+Panasonic/DMC-FZ150/Panasonic - DMC-FZ150 - 3_2.RW2	13317120	sensor	whole	
+Panasonic/DMC-FZ150/Panasonic - DMC-FZ150 - 4_3.RW2	14948864	sensor	whole	
+Panasonic/DMC-FZ18/Panasonic - DMC-FZ18 - 4_3.RAW	13700608	sensor	whole	
+Panasonic/DMC-FZ200/Panasonic - DMC-FZ200 - 16_9.RW2	11168768	sensor	whole	
+Panasonic/DMC-FZ200/Panasonic - DMC-FZ200 - 1_1.RW2	11145216	sensor	whole	
+Panasonic/DMC-FZ200/Panasonic - DMC-FZ200 - 3_2.RW2	13230080	sensor	whole	
+Panasonic/DMC-FZ200/Panasonic - DMC-FZ200 - 4_3.RW2	14832128	sensor	whole	
+Panasonic/DMC-FZ2000/Panasonic - DMC-FZ2000 - 16_9.RW2	23416320	sensor	whole	
+Panasonic/DMC-FZ2000/Panasonic - DMC-FZ2000 - 1_1.RW2	23418880	sensor	whole	
+Panasonic/DMC-FZ2000/Panasonic - DMC-FZ2000 - 3_2.RW2	23414784	sensor	whole	
+Panasonic/DMC-FZ2000/Panasonic - DMC-FZ2000 - 4_3.RW2	23412224	sensor	whole	
+Panasonic/DMC-FZ2500/Panasonic - DMC-FZ2500 - 16_9.RW2	23620096	sensor	whole	
+Panasonic/DMC-FZ2500/Panasonic - DMC-FZ2500 - 1_1.RW2	23615488	sensor	whole	
+Panasonic/DMC-FZ2500/Panasonic - DMC-FZ2500 - 3_2.RW2	23619584	sensor	whole	
+Panasonic/DMC-FZ2500/Panasonic - DMC-FZ2500 - 4_3.RW2	23622144	sensor	whole	
+Panasonic/DMC-FZ28/Panasonic - DMC-FZ28 - 16_9.RW2	9274368	sensor	whole	
+Panasonic/DMC-FZ28/Panasonic - DMC-FZ28 - 3_2.RW2	10963968	sensor	whole	
+Panasonic/DMC-FZ28/Panasonic - DMC-FZ28 - 4_3.RW2	12323328	sensor	whole	
+Panasonic/DMC-FZ30/Panasonic - DMC-FZ30 - sRGB (4_3).RAW	16244224	sensor	whole	
+Panasonic/DMC-FZ300/Panasonic - DMC-FZ300 - 16_9.RW2	15007744	sensor	whole	
+Panasonic/DMC-FZ300/Panasonic - DMC-FZ300 - 1_1.RW2	14999040	sensor	whole	
+Panasonic/DMC-FZ300/Panasonic - DMC-FZ300 - 3_2.RW2	14977024	sensor	whole	
+Panasonic/DMC-FZ300/Panasonic - DMC-FZ300 - 4_3.RW2	14982144	sensor	whole	
+Panasonic/DMC-FZ330/Panasonic - DMC-FZ330 - 16_9.RW2	14953472	sensor	whole	
+Panasonic/DMC-FZ330/Panasonic - DMC-FZ330 - 1_1.RW2	14945280	sensor	whole	
+Panasonic/DMC-FZ330/Panasonic - DMC-FZ330 - 4_3.RW2	14942208	sensor	whole	
+Panasonic/DMC-FZ35/Panasonic - DMC-FZ35 - 16_9.RW2	11026432	sensor	whole	
+Panasonic/DMC-FZ35/Panasonic - DMC-FZ35 - 3_2.RW2	13072384	sensor	whole	timed
+Panasonic/DMC-FZ35/Panasonic - DMC-FZ35 - 4_3.RW2	14676480	sensor	whole	
+Panasonic/DMC-FZ38/Panasonic - DMC-FZ38 - 16_9.RW2	11042816	sensor	whole	
+Panasonic/DMC-FZ38/Panasonic - DMC-FZ38 - 3_2.RW2	13092864	sensor	whole	
+Panasonic/DMC-FZ38/Panasonic - DMC-FZ38 - 4_3.RW2	14738944	sensor	whole	
+Panasonic/DMC-FZ45/Panasonic - DMC-FZ45 - 16_9.RW2	12831232	sensor	whole	
+Panasonic/DMC-FZ45/Panasonic - DMC-FZ45 - 1_1.RW2	13126656	sensor	whole	
+Panasonic/DMC-FZ45/Panasonic - DMC-FZ45 - 3_2.RW2	15155200	sensor	whole	
+Panasonic/DMC-FZ45/Panasonic - DMC-FZ45 - 4_3.RW2	17041920	sensor	whole	
+Panasonic/DMC-FZ50/Panasonic - DMC-FZ50 - 16_9.RAW	15255996	sensor	whole	
+Panasonic/DMC-FZ50/Panasonic - DMC-FZ50 - 3_2.RAW	18001356	sensor	whole	
+Panasonic/DMC-FZ50/Panasonic - DMC-FZ50 - 4_3.RAW	20303916	sensor	whole	
+Panasonic/DMC-FZ70/Panasonic - DMC-FZ70 - 4_3.RW2	19781632	sensor	whole	
+Panasonic/DMC-FZ72/Panasonic - DMC-FZ72 - 16_9.RW2	14884352	sensor	whole	
+Panasonic/DMC-FZ72/Panasonic - DMC-FZ72 - 1_1.RW2	14666752	sensor	whole	
+Panasonic/DMC-FZ72/Panasonic - DMC-FZ72 - 3_2.RW2	17595904	sensor	whole	
+Panasonic/DMC-FZ72/Panasonic - DMC-FZ72 - 4_3.RW2	19688448	sensor	whole	
+Panasonic/DMC-FZ8/Panasonic - DMC-FZ8 - 4_3.RAW	11615232	sensor	whole	
+Panasonic/DMC-G1/Panasonic - DMC-G1 - 4_3.RW2	14697984	sensor	whole	
+Panasonic/DMC-G10/Panasonic - DMC-G10 - 16_9.RW2	10991104	sensor	whole	
+Panasonic/DMC-G10/Panasonic - DMC-G10 - 1_1.RW2	11365888	sensor	whole	
+Panasonic/DMC-G10/Panasonic - DMC-G10 - 3_2.RW2	13049344	sensor	whole	
+Panasonic/DMC-G10/Panasonic - DMC-G10 - 4_3.RW2	14647296	sensor	whole	
+Panasonic/DMC-G2/Panasonic - DMC-G2 - 16_9.RW2	11049984	sensor	whole	
+Panasonic/DMC-G2/Panasonic - DMC-G2 - 1_1.RW2	11496448	sensor	whole	
+Panasonic/DMC-G2/Panasonic - DMC-G2 - 3_2.RW2	13118464	sensor	whole	
+Panasonic/DMC-G2/Panasonic - DMC-G2 - 4_3.RW2	14706688	sensor	whole	
+Panasonic/DMC-G3/Panasonic - DMC-G3 - 16_9.RW2	14574592	sensor	whole	
+Panasonic/DMC-G3/Panasonic - DMC-G3 - 1_1.RW2	15098880	sensor	whole	
+Panasonic/DMC-G3/Panasonic - DMC-G3 - 3_2.RW2	17262592	sensor	whole	
+Panasonic/DMC-G3/Panasonic - DMC-G3 - 4_3.RW2	19459584	sensor	whole	
+Panasonic/DMC-G5/Panasonic - DMC-G5 - 4_3.RW2	19438080	sensor	whole	
+Panasonic/DMC-G6/Panasonic - DMC-G6 - 16_9.RW2	14767616	sensor	whole	
+Panasonic/DMC-G6/Panasonic - DMC-G6 - 1_1.RW2	14398464	sensor	whole	
+Panasonic/DMC-G6/Panasonic - DMC-G6 - 3_2.RW2	17453056	sensor	whole	
+Panasonic/DMC-G6/Panasonic - DMC-G6 - 4_3.RW2	19600896	sensor	whole	
+Panasonic/DMC-G7/Panasonic - DMC-G7 - 16_9.RW2	14890496	sensor	whole	
+Panasonic/DMC-G7/Panasonic - DMC-G7 - 1_1.RW2	14541312	sensor	whole	
+Panasonic/DMC-G7/Panasonic - DMC-G7 - 3_2.RW2	17587200	sensor	whole	
+Panasonic/DMC-G7/Panasonic - DMC-G7 - 4_3.RW2	19765760	sensor	whole	
+Panasonic/DMC-G70/Panasonic - DMC-G70 - 16_9.RW2	14852608	sensor	whole	
+Panasonic/DMC-G70/Panasonic - DMC-G70 - 1_1.RW2	14553600	sensor	whole	
+Panasonic/DMC-G70/Panasonic - DMC-G70 - 3_2.RW2	17560576	sensor	whole	
+Panasonic/DMC-G70/Panasonic - DMC-G70 - 4_3.RW2	19747328	sensor	whole	
+Panasonic/DMC-G80/Panasonic - DMC-G80 - 16_9.RW2	19677696	sensor	whole	
+Panasonic/DMC-G80/Panasonic - DMC-G80 - 1_1.RW2	19672064	sensor	whole	
+Panasonic/DMC-G80/Panasonic - DMC-G80 - 3_2.RW2	19681280	sensor	whole	
+Panasonic/DMC-G80/Panasonic - DMC-G80 - 4_3.RW2	19680256	sensor	whole	
+Panasonic/DMC-G81/Panasonic - DMC-G81 - 16_9.RW2	19438592	sensor	whole	
+Panasonic/DMC-G81/Panasonic - DMC-G81 - 1_1.RW2	19432448	sensor	whole	
+Panasonic/DMC-G81/Panasonic - DMC-G81 - 3_2.RW2	19432960	sensor	whole	
+Panasonic/DMC-G81/Panasonic - DMC-G81 - 4_3.RW2	19434496	sensor	whole	
+Panasonic/DMC-G85/Panasonic - DMC-G85 - 16_9.RW2	19766784	sensor	whole	
+Panasonic/DMC-G85/Panasonic - DMC-G85 - 1_1.RW2	19774464	sensor	whole	timed
+Panasonic/DMC-G85/Panasonic - DMC-G85 - 3_2.RW2	19772416	sensor	whole	
+Panasonic/DMC-G85/Panasonic - DMC-G85 - 4_3.RW2	19768320	sensor	whole	
+Panasonic/DMC-GF1/Panasonic - DMC-GF1 - 16_9.RW2	10876416	sensor	whole	
+Panasonic/DMC-GF1/Panasonic - DMC-GF1 - 1_1.RW2	11043840	sensor	whole	
+Panasonic/DMC-GF1/Panasonic - DMC-GF1 - 3_2.RW2	12880896	sensor	whole	
+Panasonic/DMC-GF1/Panasonic - DMC-GF1 - 4_3.rw2	14765568	sensor	whole	
+Panasonic/DMC-GF2/Panasonic - DMC-GF2 - 16_9.rw2	11077120	sensor	whole	
+Panasonic/DMC-GF2/Panasonic - DMC-GF2 - 1_1.rw2	11886080	sensor	whole	
+Panasonic/DMC-GF2/Panasonic - DMC-GF2 - 3_2.rw2	13137408	sensor	whole	
+Panasonic/DMC-GF2/Panasonic - DMC-GF2 - 4_3.rw2	14738432	sensor	whole	
+Panasonic/DMC-GF3/Panasonic - DMC-GF3 - 16_9.RW2	10996224	sensor	whole	
+Panasonic/DMC-GF3/Panasonic - DMC-GF3 - 1_1.RW2	11683840	sensor	whole	
+Panasonic/DMC-GF3/Panasonic - DMC-GF3 - 3_2.RW2	13047296	sensor	whole	
+Panasonic/DMC-GF3/Panasonic - DMC-GF3 - 4_3.RW2	14636544	sensor	whole	
+Panasonic/DMC-GF5/Panasonic - DMC-GF5 - 16_9.RW2	11091456	sensor	whole	
+Panasonic/DMC-GF5/Panasonic - DMC-GF5 - 1_1.RW2	11040768	sensor	whole	
+Panasonic/DMC-GF5/Panasonic - DMC-GF5 - 3_2.RW2	13144576	sensor	whole	
+Panasonic/DMC-GF5/Panasonic - DMC-GF5 - 4_3.RW2	14738944	sensor	whole	
+Panasonic/DMC-GF6/Panasonic - DMC-GF6 - 16_9.RW2	14766592	sensor	whole	
+Panasonic/DMC-GF6/Panasonic - DMC-GF6 - 1_1.RW2	14350336	sensor	whole	
+Panasonic/DMC-GF6/Panasonic - DMC-GF6 - 3_2.RW2	17453568	sensor	whole	
+Panasonic/DMC-GF6/Panasonic - DMC-GF6 - 4_3.RW2	19607552	sensor	whole	
+Panasonic/DMC-GF7/Panasonic - DMC-GF7 - 16_9.RW2	14814208	sensor	whole	
+Panasonic/DMC-GF7/Panasonic - DMC-GF7 - 1_1.RW2	14546944	sensor	whole	
+Panasonic/DMC-GF7/Panasonic - DMC-GF7 - 3_2.RW2	17516032	sensor	whole	
+Panasonic/DMC-GF7/Panasonic - DMC-GF7 - 4_3.RW2	19693056	sensor	whole	
+Panasonic/DMC-GF8/Panasonic - DMC-GF8 - 16_9.RW2	14834176	sensor	whole	
+Panasonic/DMC-GF8/Panasonic - DMC-GF8 - 1_1.RW2	14517248	sensor	whole	
+Panasonic/DMC-GF8/Panasonic - DMC-GF8 - 3_2.RW2	17538560	sensor	whole	
+Panasonic/DMC-GF8/Panasonic - DMC-GF8 - 4_3.RW2	19743744	sensor	whole	
+Panasonic/DMC-GH1/Panasonic - DMC-GH1 - 16_9.RW2	12925440	sensor	whole	
+Panasonic/DMC-GH1/Panasonic - DMC-GH1 - 1_1.RW2	11463680	sensor	whole	
+Panasonic/DMC-GH1/Panasonic - DMC-GH1 - 3_2.RW2	13812736	sensor	whole	
+Panasonic/DMC-GH1/Panasonic - DMC-GH1 - 4_3.RW2	14670336	sensor	whole	
+Panasonic/DMC-GH2/Panasonic - DMC-GH2 - 4_3.RW2	19520000	sensor	whole	chart
+Panasonic/DMC-GH3/Panasonic - DMC-GH3 - 16_9.RW2	14819840	sensor	whole	
+Panasonic/DMC-GH3/Panasonic - DMC-GH3 - 1_1.RW2	14491136	sensor	whole	
+Panasonic/DMC-GH3/Panasonic - DMC-GH3 - 3_2.RW2	17510400	sensor	whole	
+Panasonic/DMC-GH3/Panasonic - DMC-GH3 - 4_3.RW2	19665920	sensor	whole	
+Panasonic/DMC-GH4/Panasonic - DMC-GH4 - 16_9.RW2	14780928	sensor	whole	
+Panasonic/DMC-GH4/Panasonic - DMC-GH4 - 1_1.RW2	14388224	sensor	whole	
+Panasonic/DMC-GH4/Panasonic - DMC-GH4 - 3_2.RW2	17465856	sensor	whole	
+Panasonic/DMC-GH4/Panasonic - DMC-GH4 - 4_3.RW2	19587072	sensor	whole	
+Panasonic/DMC-GM1/Panasonic - DMC-GM1 - 16_9.RW2	14791168	sensor	whole	
+Panasonic/DMC-GM1/Panasonic - DMC-GM1 - 1_1.RW2	14498304	sensor	whole	
+Panasonic/DMC-GM1/Panasonic - DMC-GM1 - 3_2.RW2	17502208	sensor	whole	
+Panasonic/DMC-GM1/Panasonic - DMC-GM1 - 4_3.RW2	19681792	sensor	whole	
+Panasonic/DMC-GM1S/Panasonic - DMC-GM1S - 16_9.RW2	14816768	sensor	whole	
+Panasonic/DMC-GM1S/Panasonic - DMC-GM1S - 1_1.RW2	14542336	sensor	whole	
+Panasonic/DMC-GM1S/Panasonic - DMC-GM1S - 3_2.RW2	17537536	sensor	whole	
+Panasonic/DMC-GM1S/Panasonic - DMC-GM1S - 4_3.RW2	19716608	sensor	whole	
+Panasonic/DMC-GM5/Panasonic - DMC-GM5 - 16_9.RW2	14778880	sensor	whole	
+Panasonic/DMC-GM5/Panasonic - DMC-GM5 - 1_1.RW2	14463488	sensor	whole	
+Panasonic/DMC-GM5/Panasonic - DMC-GM5 - 3_2.RW2	17500672	sensor	whole	
+Panasonic/DMC-GM5/Panasonic - DMC-GM5 - 4_3.RW2	19683840	sensor	whole	
+Panasonic/DMC-GX1/Panasonic - DMC-GX1 - 3_2.RW2	17126400	sensor	whole	
+Panasonic/DMC-GX7/Panasonic - DMC-GX7 - 16_9.RW2	14848000	sensor	whole	
+Panasonic/DMC-GX7/Panasonic - DMC-GX7 - 1_1.RW2	14593024	sensor	whole	
+Panasonic/DMC-GX7/Panasonic - DMC-GX7 - 3_2.RW2	17625088	sensor	whole	
+Panasonic/DMC-GX7/Panasonic - DMC-GX7 - 4_3.RW2	19786240	sensor	whole	
+Panasonic/DMC-GX7MK2/Panasonic - DMC-GX7MK2 - 16_9.RW2	19846656	sensor	whole	
+Panasonic/DMC-GX7MK2/Panasonic - DMC-GX7MK2 - 1_1.RW2	19849728	sensor	whole	
+Panasonic/DMC-GX7MK2/Panasonic - DMC-GX7MK2 - 3_2.RW2	19814400	sensor	whole	
+Panasonic/DMC-GX7MK2/Panasonic - DMC-GX7MK2 - 4_3.RW2	19843584	sensor	whole	
+Panasonic/DMC-GX8/Panasonic - DMC-GX8 - 16_9.RW2	24091648	sensor	whole	
+Panasonic/DMC-GX8/Panasonic - DMC-GX8 - 1_1.RW2	24082944	sensor	whole	
+Panasonic/DMC-GX8/Panasonic - DMC-GX8 - 3_2.RW2	24120320	sensor	whole	
+Panasonic/DMC-GX8/Panasonic - DMC-GX8 - 4_3.RW2	24122368	sensor	whole	
+Panasonic/DMC-GX80/Panasonic - DMC-GX80 - 16_9.RW2	19746816	sensor	whole	
+Panasonic/DMC-GX80/Panasonic - DMC-GX80 - 1_1.RW2	19735552	sensor	whole	
+Panasonic/DMC-GX80/Panasonic - DMC-GX80 - 3_2.RW2	19748352	sensor	whole	
+Panasonic/DMC-GX80/Panasonic - DMC-GX80 - 4_3.RW2	19744768	sensor	whole	
+Panasonic/DMC-GX85/Panasonic - DMC-GX85 - 16_9.RW2	19742720	sensor	whole	
+Panasonic/DMC-GX85/Panasonic - DMC-GX85 - 1_1.RW2	19755008	sensor	whole	
+Panasonic/DMC-GX85/Panasonic - DMC-GX85 - 3_2.RW2	19745792	sensor	whole	
+Panasonic/DMC-GX85/Panasonic - DMC-GX85 - 4_3.RW2	19743232	sensor	whole	
+Panasonic/DMC-L1/Panasonic - DMC-L1 - 4_3.RAW	15041536	sensor	whole	
+Panasonic/DMC-L10/Panasonic - DMC-L10 - 4_3.RAW	12386304	sensor	whole	
+Panasonic/DMC-LF1/Panasonic - DMC-LF1 - 3_2.rw2	13338112	sensor	whole	
+Panasonic/DMC-LF1/Panasonic - DMC-LF1 - 4_3.RW2	14969856	sensor	whole	
+Panasonic/DMC-LX1/Panasonic - DMC-LX1 - 16_9.RAW	16841216	sensor	whole	
+Panasonic/DMC-LX1/Panasonic - DMC-LX1 - 16bit (16_9).dng	8145476	sensor	whole	
+Panasonic/DMC-LX10/Panasonic - DMC-LX10 - 16_9.RW2	23433216	sensor	whole	
+Panasonic/DMC-LX10/Panasonic - DMC-LX10 - 1_1.RW2	23391232	sensor	whole	
+Panasonic/DMC-LX10/Panasonic - DMC-LX10 - 3_2.RW2	23433216	sensor	whole	
+Panasonic/DMC-LX10/Panasonic - DMC-LX10 - 4_3.RW2	23408640	sensor	whole	
+Panasonic/DMC-LX100/Panasonic - DMC-LX100 - 16_9.RW2	13871104	sensor	whole	
+Panasonic/DMC-LX100/Panasonic - DMC-LX100 - 1_1.RW2	12457984	sensor	whole	
+Panasonic/DMC-LX100/Panasonic - DMC-LX100 - 3_2.RW2	14986752	sensor	whole	
+Panasonic/DMC-LX100/Panasonic - DMC-LX100 - 4_3.RW2	15412736	sensor	whole	
+Panasonic/DMC-LX15/Panasonic - DMC-LX15 - 16_9.RW2	23612928	sensor	whole	
+Panasonic/DMC-LX15/Panasonic - DMC-LX15 - 1_1.RW2	23621632	sensor	whole	
+Panasonic/DMC-LX15/Panasonic - DMC-LX15 - 3_2.RW2	23610368	sensor	whole	
+Panasonic/DMC-LX15/Panasonic - DMC-LX15 - 4_3.RW2	23607808	sensor	whole	
+Panasonic/DMC-LX2/Panasonic - DMC-LX2 - 16_9.RAW	20516316	sensor	whole	
+Panasonic/DMC-LX3/Panasonic - DMC-LX3 - 16_9.RW2	10908160	sensor	whole	
+Panasonic/DMC-LX3/Panasonic - DMC-LX3 - 1_1.RW2	9693184	sensor	whole	
+Panasonic/DMC-LX3/Panasonic - DMC-LX3 - 3_2.rw2	11710976	sensor	whole	
+Panasonic/DMC-LX3/Panasonic - DMC-LX3 - 4_3.rw2	12388352	sensor	whole	
+Panasonic/DMC-LX5/Panasonic - DMC-LX5 - 16_9.rw2	11104256	sensor	whole	
+Panasonic/DMC-LX5/Panasonic - DMC-LX5 - 1_1.rw2	10213376	sensor	whole	
+Panasonic/DMC-LX5/Panasonic - DMC-LX5 - 3_2.rw2	11892224	sensor	whole	
+Panasonic/DMC-LX5/Panasonic - DMC-LX5 - 4_3.rw2	12851200	sensor	whole	
+Panasonic/DMC-LX7/Panasonic - DMC-LX7 - 16_9.RW2	11161088	sensor	whole	
+Panasonic/DMC-LX7/Panasonic - DMC-LX7 - 1_1.RW2	9702912	sensor	whole	
+Panasonic/DMC-LX7/Panasonic - DMC-LX7 - 3_2.RW2	11942400	sensor	whole	
+Panasonic/DMC-LX7/Panasonic - DMC-LX7 - 4_3.RW2	12295680	sensor	whole	
+Panasonic/DMC-TX1/Panasonic - DMC-TX1 - 16_9.RW2	23578624	sensor	whole	
+Panasonic/DMC-TX1/Panasonic - DMC-TX1 - 1_1.RW2	23593472	sensor	whole	
+Panasonic/DMC-TX1/Panasonic - DMC-TX1 - 3_2.RW2	23581696	sensor	whole	
+Panasonic/DMC-TX1/Panasonic - DMC-TX1 - 4_3.RW2	23591424	sensor	whole	
+Panasonic/DMC-TZ100/Panasonic - DMC-TZ100 - 16_9.rw2	23521280	sensor	whole	
+Panasonic/DMC-TZ100/Panasonic - DMC-TZ100 - 1_1.rw2	23531520	sensor	whole	
+Panasonic/DMC-TZ100/Panasonic - DMC-TZ100 - 3_2.rw2	23523328	sensor	whole	
+Panasonic/DMC-TZ100/Panasonic - DMC-TZ100 - 4_3.rw2	23527424	sensor	whole	
+Panasonic/DMC-TZ101/Panasonic - DMC-TZ101 - 3_2.RW2	23373824	sensor	whole	
+Panasonic/DMC-TZ110/Panasonic - DMC-TZ110 - 16_9.RW2	23575040	sensor	whole	
+Panasonic/DMC-TZ110/Panasonic - DMC-TZ110 - 1_1.RW2	23575040	sensor	whole	
+Panasonic/DMC-TZ110/Panasonic - DMC-TZ110 - 3_2.RW2	23587328	sensor	whole	timed
+Panasonic/DMC-TZ110/Panasonic - DMC-TZ110 - 4_3.RW2	23586304	sensor	whole	
+Panasonic/DMC-TZ60/Panasonic - DMC-TZ60 - 3_2.RW2	19422720	sensor	whole	
+Panasonic/DMC-TZ60/Panasonic - DMC-TZ60 - 4_3.RW2	21835776	sensor	whole	
+Panasonic/DMC-TZ61/Panasonic - DMC-TZ61 - 16_9.RW2	16382976	sensor	whole	
+Panasonic/DMC-TZ61/Panasonic - DMC-TZ61 - 1_1.RW2	16342016	sensor	whole	
+Panasonic/DMC-TZ61/Panasonic - DMC-TZ61 - 3_2.RW2	19379712	sensor	whole	
+Panasonic/DMC-TZ61/Panasonic - DMC-TZ61 - 4_3.RW2	21799936	sensor	whole	
+Panasonic/DMC-TZ70/Panasonic - DMC-TZ70 - 16_9.RW2	11262976	sensor	whole	
+Panasonic/DMC-TZ70/Panasonic - DMC-TZ70 - 1_1.RW2	11406336	sensor	whole	
+Panasonic/DMC-TZ70/Panasonic - DMC-TZ70 - 3_2.RW2	13353984	sensor	whole	
+Panasonic/DMC-TZ70/Panasonic - DMC-TZ70 - 4_3.RW2	14978560	sensor	whole	
+Panasonic/DMC-TZ71/Panasonic - DMC-TZ71 - 16_9.RW2	11245568	sensor	whole	
+Panasonic/DMC-TZ71/Panasonic - DMC-TZ71 - 1_1.RW2	11367424	sensor	whole	
+Panasonic/DMC-TZ71/Panasonic - DMC-TZ71 - 3_2.RW2	13373440	sensor	whole	
+Panasonic/DMC-TZ71/Panasonic - DMC-TZ71 - 4_3.RW2	14976000	sensor	whole	
+Panasonic/DMC-TZ80/Panasonic - DMC-TZ80 - 16_9.RW2	21900288	sensor	whole	
+Panasonic/DMC-TZ80/Panasonic - DMC-TZ80 - 1_1.RW2	21891584	sensor	whole	
+Panasonic/DMC-TZ80/Panasonic - DMC-TZ80 - 3_2.RW2	21900288	sensor	whole	
+Panasonic/DMC-TZ80/Panasonic - DMC-TZ80 - 4_3.RW2	21890048	sensor	whole	
+Panasonic/DMC-TZ81/Panasonic - DMC-TZ81 - 16_9.RW2	21966336	sensor	whole	
+Panasonic/DMC-TZ81/Panasonic - DMC-TZ81 - 1_1.RW2	21968384	sensor	whole	
+Panasonic/DMC-TZ81/Panasonic - DMC-TZ81 - 3_2.RW2	21964800	sensor	whole	
+Panasonic/DMC-TZ81/Panasonic - DMC-TZ81 - 4_3.RW2	21963776	sensor	whole	
+Panasonic/DMC-ZS100/Panasonic - DMC-ZS100 - 16_9.RW2	23589888	sensor	whole	
+Panasonic/DMC-ZS100/Panasonic - DMC-ZS100 - 1_1.RW2	23589888	sensor	whole	
+Panasonic/DMC-ZS100/Panasonic - DMC-ZS100 - 3_2.RW2	23589888	sensor	whole	
+Panasonic/DMC-ZS100/Panasonic - DMC-ZS100 - 4_3.RW2	23587840	sensor	whole	
+Panasonic/DMC-ZS40/Panasonic - DMC-ZS40 - 4_3.RW2	21734912	sensor	whole	
+Panasonic/DMC-ZS60/Panasonic - DMC-ZS60 - 4_3.RW2	21934592	sensor	whole	timed
+Paralenz/+/Paralenz - +.RAW	16588800	sensor	whole	
+Paralenz/Dive Camera/Paralenz - Dive Camera.RAW	16588800	sensor	whole	
+Pentax/645D/Pentax - 645D - 14bit 14bit compressed (4_3).DNG	64286556	sensor	whole	
+Pentax/645D/Pentax - 645D - 14bit 14bit compressed (4_3).PEF	62811123	sensor	whole	
+Pentax/645Z/Pentax - 645Z - 14bit 14bit compressed (4_3).DNG	72478678	sensor	whole	
+Pentax/645Z/Pentax - 645Z - 14bit 14bit compressed (4_3).PEF	70320551	sensor	whole	
+Pentax/K-01/Pentax - K-01 - 12bit (3_2).DNG	16853508	sensor	whole	
+Pentax/K-1 Mark II/Pentax - K-1 Mark II - 14bit (3_2).DNG	168740200	sensor	whole	
+Pentax/K-1 Mark II/Pentax - K-1 Mark II - 14bit (3_2).PEF	169075898	sensor	whole	timed
+Pentax/K-1/Pentax - K-1 - 14bit (3_2).DNG	177464538	sensor	whole	
+Pentax/K-1/Pentax - K-1 - 14bit (3_2).PEF	175828391	sensor	whole	timed
+Pentax/K-3 II/Pentax - K-3 II - 14bit (3_2).DNG	39989258	sensor	whole	
+Pentax/K-3 II/Pentax - K-3 II - 14bit (3_2).PEF	38377846	sensor	whole	
+Pentax/K-3 Mark III Monochrome/Pentax - K-3 Mark III Monochrome - 14bit (3_2).DNG	37669430	sensor	whole	
+Pentax/K-3 Mark III Monochrome/Pentax - K-3 Mark III Monochrome - 14bit (3_2).PEF	37441124	sensor	whole	timed
+Pentax/K-3 Mark III/Pentax - K-3 Mark III - 14bit (3_2).DNG	32777610	sensor	whole	
+Pentax/K-3 Mark III/Pentax - K-3 Mark III - 14bit (3_2).PEF	32300671	sensor	whole	
+Pentax/K-3/Pentax - K-3 - 14bit (3_2).DNG	31633373	sensor	whole	
+Pentax/K-3/Pentax - K-3 - 14bit (3_2).PEF	31417805	sensor	whole	
+Pentax/K-30/Pentax - K-30 - 12bit (3_2).DNG	14234631	sensor	whole	
+Pentax/K-5 II s/Pentax - K-5 II s - 14bit (3_2).DNG	18537244	sensor	whole	
+Pentax/K-5 II s/Pentax - K-5 II s - 14bit (3_2).PEF	15493595	sensor	whole	
+Pentax/K-5 II/Pentax - K-5 II - 14bit (3_2).DNG	22293737	sensor	whole	
+Pentax/K-5 II/Pentax - K-5 II - 14bit (3_2).PEF	21956855	sensor	whole	
+Pentax/K-5/Pentax - K-5 - 14bit (3_2).DNG	18952092	sensor	whole	
+Pentax/K-5/Pentax - K-5 - 14bit (3_2).PEF	18852928	sensor	whole	
+Pentax/K-50/Pentax - K-50 - 12bit (3_2).DNG	13576171	sensor	whole	
+Pentax/K-500/Pentax - K-500 - 12bit (3_2).DNG	14665366	sensor	whole	
+Pentax/K-7/Pentax - K-7 - 12bit (3_2).DNG	20812821	sensor	whole	
+Pentax/K-7/Pentax - K-7 - 12bit (3_2).PEF	20428636	sensor	whole	
+Pentax/K-70/Pentax - K-70 - 14bit (3_2).DNG	28786390	sensor	whole	
+Pentax/K-70/Pentax - K-70 - 14bit (3_2).PEF	28663115	sensor	whole	
+Pentax/K-S1/Pentax - K-S1 - 12bit (3_2).DNG	20474979	sensor	whole	
+Pentax/K-S1/Pentax - K-S1 - 12bit (3_2).PEF	21463813	sensor	whole	
+Pentax/K-S2/Pentax - K-S2 - 12bit (3_2).DNG	22456376	sensor	whole	
+Pentax/K-S2/Pentax - K-S2 - 12bit (3_2).PEF	21851747	sensor	whole	
+Pentax/K-m/Pentax - K-m.PEF	11439028	sensor	whole	
+Pentax/K-r/Pentax - K-r - 12bit (3_2).DNG	13397743	sensor	whole	
+Pentax/K-r/Pentax - K-r - 12bit compressed (3_2).PEF	13339548	sensor	whole	timed
+Pentax/K-x/Pentax - K-x - 12bit (3_2).DNG	14359791	sensor	whole	
+Pentax/K-x/Pentax - K-x - 12bit (3_2).PEF	14201244	sensor	whole	
+Pentax/K100D Super/Pentax - K100D Super - 12bit 12bit uncompressed (3_2).PEF	10953051	sensor	whole	
+Pentax/K100D/Pentax - K100D - 12bit (3_2).PEF	11119678	sensor	whole	
+Pentax/K10D/Pentax - K10D - 12bit 12bit compressed (3_2).PEF	9561139	sensor	whole	
+Pentax/K10D/Pentax - K10D - 12bit 12bit uncompressed (3_2).DNG	16913175	sensor	whole	
+Pentax/K110D/Pentax - K110D - 12bit (3_2).pef	11547287	sensor	whole	
+Pentax/K2000/Pentax - K2000 - 12bit 12bit compressed (3_2).PEF	12485449	sensor	whole	
+Pentax/K200D/Pentax - K200D - 12bit 12bit compressed (3_2).PEF	10785312	sensor	whole	
+Pentax/K200D/Pentax - K200D - 12bit 12bit uncompressed (3_2).DNG	16947034	sensor	whole	
+Pentax/K20D/Pentax - K20D - 12bit (3_2).DNG	24223433	sensor	whole	
+Pentax/K20D/Pentax - K20D - 12bit 12bit compressed (3_2).PEF	15090079	sensor	whole	
+Pentax/KF/Pentax - KF - 14bit (3_2).PEF	30605692	sensor	whole	
+Pentax/KP/Pentax - KP - 14bit (3_2).DNG	32655447	sensor	whole	
+Pentax/KP/Pentax - KP - 14bit (3_2).PEF	32304719	sensor	whole	
+Pentax/MX-1/Pentax - MX-1 - 12bit (4_3).dng	23415306	sensor	whole	
+Pentax/Pentax Optio S4/Pentax - Pentax Optio S4.RAW	6114240	sensor	whole	
+Pentax/Q/Pentax - Q - 12bit (4_3).DNG	20079134	sensor	whole	
+Pentax/Q7/Pentax - Q7 - 12bit (4_3).DNG	20880795	sensor	whole	
+Pentax/_ist D/Pentax - _ist D - 12bit (3_2).PEF	13682035	sensor	whole	
+Pentax/_ist DL/Pentax - _ist DL - 12bit (3_2).PEF	10359839	sensor	whole	
+Pentax/_ist DL2/Pentax - _ist DL2.PEF	10756156	sensor	whole	
+Pentax/_ist DS/Pentax - _ist DS - 12bit 12bit uncompressed (3_2).pef	10287201	sensor	whole	
+Phase One/H 25/Phase One - H 25 - IIQ S (4_3).IIQ	17843198	sensor	whole	
+Phase One/H 25/Phase One - H 25 - Unknown (0) (4_3).TIF	47639378	sensor	whole	
+Phase One/IQ140/Phase One - IQ140 - IIQ L (4_3).TIF	39435081	sensor	whole	
+Phase One/IQ140/Phase One - IQ140 - IIQ L, Sensor+ (4_3).TIF	10897729	sensor	whole	
+Phase One/IQ140/Phase One - IQ140 - IIQ Sv2 (4_3).TIF	23186121	sensor	whole	
+Phase One/IQ140/Phase One - IQ140 - IIQ Sv2, Sensor+ (4_3).TIF	6835489	sensor	whole	
+Phase One/IQ150/Phase One - IQ150 - IIQ L (4_3).IIQ	54142397	sensor	whole	
+Phase One/IQ180/Phase One - IQ180 - IIQ L (4_3).IIQ	107270421	sensor	whole	timed
+Phase One/IQ180/Phase One - IQ180 - IIQ Sv2 (4_3).IIQ	78090517	sensor	whole	
+Phase One/IQ3 100MP Trichr/Phase One - IQ3 100MP Trichr - Unknown (8) (4_3).IIQ	126498941	sensor	whole	chart,timed
+Phase One/IQ3 100MP/Phase One - IQ3 100MP - IIQ L (4_3).IIQ	109395641	sensor	whole	large
+Phase One/IQ3 100MP/Phase One - IQ3 100MP - IIQ Sv2 (4_3).IIQ	69103237	sensor	whole	
+Phase One/IQ3 100MP/Phase One - IQ3 100MP - Unknown (8) (4_3).IIQ	133670029	sensor	whole	timed
+Phase One/IQ4 150MP/Phase One - IQ4 150MP - IIQ L (4_3).iiq	168398848	sensor	whole	
+Phase One/IQ4 150MP/Phase One - IQ4 150MP - Unknown (8) (4_3).iiq	210980864	sensor	whole	
+Phase One/P20+/Phase One - P20+ - IIQ L (1_1).IIQ	21495886	sensor	whole	
+Phase One/P20+/Phase One - P20+ - IIQ L (1_1).TIF	21495138	sensor	whole	
+Phase One/P20+/Phase One - P20+ - IIQ S (1_1).IIQ	13052382	sensor	whole	timed
+Phase One/P20+/Phase One - P20+ - IIQ S (1_1).TIF	13182658	sensor	whole	
+Phase One/P25+/Phase One - P25+ - IIQ L (4_3).IIQ	24891373	sensor	whole	
+Phase One/P25+/Phase One - P25+ - IIQ S (4_3).IIQ	16337405	sensor	whole	
+Phase One/P25/Phase One - P25 - IIQ L (4_3).TIF	24360775	sensor	whole	
+Phase One/P25/Phase One - P25 - IIQ S (4_3).TIF	16274783	sensor	whole	
+Phase One/P30/Phase One - P30 - IIQ L (4_3).TIF	31463387	sensor	whole	
+Phase One/P40+/Phase One - P40+ - IIQ L (4_3).IIQ	38166407	sensor	whole	
+Phase One/P40+/Phase One - P40+ - IIQ S (4_3).IIQ	11172571	sensor	whole	
+Phase One/P45+/Phase One - P45+ - IIQ L (4_3).IIQ	41943894	sensor	whole	
+Phase One/P45+/Phase One - P45+ - IIQ S (4_3).IIQ	28019558	sensor	whole	
+Phase One/P45/Phase One - P45 - IIQ L (4_3).TIF	53478999	sensor	whole	
+Phase One/P45/Phase One - P45 - IIQ S (4_3).TIF	29983611	sensor	whole	
+Phase One/P65+/Phase One - P65+ - IIQ L (4_3).IIQ	71921221	sensor	whole	
+Phase One/P65+/Phase One - P65+ - IIQ S (4_3).IIQ	42236521	sensor	whole	
+Phase One/iXM-100/Phase One - iXM-100 - IIQ L (4_3).IIQ	125907627	sensor	whole	
+Phase One/iXM-100/Phase One - iXM-100 - IIQ Sv2 (4_3).IIQ	97580203	sensor	whole	
+Phase One/iXM-RS150F/Phase One - iXM-RS150F - IIQ Sv2 (4_3).IIQ	116500820	sensor	whole	
+Phase One/iXU-RS1000 NIR/Phase One - iXU-RS1000 NIR - IIQ L (4_3).IIQ	100404539	sensor	whole	
+Phase One/iXU180/Phase One - iXU180 - IIQ Sv2 (4_3).IIQ	58332881	sensor	whole	
+Plustek/OpticFilm 8100/Plustek - OpticFilm 8100 - 16bit (4_3).dng	9601902	sensor	whole	
+Plustek/OpticFilm 8200i SE/Plustek - OpticFilm 8200i SE - 16bit (3_2).dng	37396400	sensor	whole	
+Polaroid/Polaroid x530/Polaroid - Polaroid x530.X3F	6964424	linear raw	whole	
+RaspberryPi/RP_imx219/RaspberryPi - RP_imx219 - 3_2.raw	10479543	sensor	whole	
+RaspberryPi/RP_imx219/RaspberryPi - RP_imx219 - 4_3.raw	14661733	sensor	whole	
+RaspberryPi/RP_imx477/RaspberryPi - RP_imx477 - 12bit (4_3).dng	18496504	sensor	whole	
+RaspberryPi/RP_imx477/RaspberryPi - RP_imx477 - 4_3.raw	24693408	sensor	whole	
+RaspberryPi/RP_ov5647/RaspberryPi - RP_ov5647 - 3_2.raw	6575416	sensor	whole	
+RaspberryPi/RP_ov5647/RaspberryPi - RP_ov5647 - 4_3.raw	8817789	sensor	whole	
+Realme/RMX1851/Realme - RMX1851 - 16bit (4_3).dng	32588268	sensor	whole	
+Ricoh/GR DIGITAL 2/Ricoh - GR DIGITAL 2.DNG	15157764	sensor	whole	
+Ricoh/GR II/Ricoh - GR II - 12bit (3_2).DNG	18537507	sensor	whole	
+Ricoh/GR III/Ricoh - GR III - 14bit (3_2).DNG	33374940	sensor	whole	
+Ricoh/GR IIIx/Ricoh - GR IIIx - 14bit (3_2).DNG	31357843	sensor	whole	
+Ricoh/GR/Ricoh - GR - 12bit (4_3).DNG	12129815	sensor	whole	
+Ricoh/GX200/Ricoh - GX200 - 12bit (4_3).DNG	18616320	sensor	whole	
+Ricoh/GXR/Ricoh - GXR - 12bit (4_3).DNG	15293931	sensor	whole	
+SJCAM/5000X Elite/SJCam - 5000X Elite.RAW	18000000	sensor	whole	
+SJCAM/M20/SJCAM - M20.RAW	23887872	sensor	whole	
+SJCAM/SJ6 LEGEND/SJCAM - SJ6 LEGEND.RAW	18325296	sensor	whole	
+Samsung/EK-GN120/Samsung - EK-GN120 - 12bit (3_2).srw	21273740	sensor	whole	
+Samsung/EX1/Samsung - EX1 - 14bit (4_3).SRW	21699313	sensor	whole	
+Samsung/EX2F/Samsung - EX2F - 12bit (4_3).SRW	26412623	sensor	whole	
+Samsung/G920F/Samsung - G920F - 16bit (16_9).dng	31997694	sensor	whole	
+Samsung/G935F/Samsung - G935F - 16bit (16_9).dng	18883776	sensor	whole	
+Samsung/GX-1L/Samsung - GX-1L - 12bit (3_2).PEF	11815796	sensor	whole	
+Samsung/GX10/Samsung - GX10 - 12bit (3_2).DNG	16966445	sensor	whole	
+Samsung/GX20/Samsung - GX20 - 12bit (3_2).DNG	24061568	sensor	whole	
+Samsung/Galaxy S21 Ultra/Samsung - Galaxy S21 Ultra - 4_3.dng	37770480	linear raw	whole	
+Samsung/Galaxy S22 Ulra/Samsung - Galaxy S22 Ulra - 4_3.dng	34404577	linear raw	whole	
+Samsung/Galaxy S22 Ultra/Samsung - Galaxy S22 Ultra - 4_3.dng	26798986	linear raw	whole	
+Samsung/Galaxy S23 Ultra/Samsung - Galaxy S23 Ultra - 4_3.dng	31311854	linear raw	whole	
+Samsung/Galaxy S23+/Samsung - Galaxy S23+ - 4_3.dng	52652755	linear raw	whole	
+Samsung/Galaxy S23/Samsung - Galaxy S23 - 16_9.dng	25412616	linear raw	whole	
+Samsung/Galaxy S23/Samsung - Galaxy S23 - 4_3.dng	99137967	linear raw	whole	
+Samsung/NX mini/Samsung - NX mini - 12bit (3_2).SRW	21052805	sensor	whole	
+Samsung/NX1/Samsung - NX1 - 14bit (3_2).srw	36896768	sensor	whole	
+Samsung/NX10/Samsung - NX10 - 12bit (3_2).SRW	28564528	sensor	whole	
+Samsung/NX100/Samsung - NX100 - 12bit (3_2).SRW	27120224	sensor	whole	chart
+Samsung/NX1000/Samsung - NX1000 - 12bit (3_2).SRW	37588192	sensor	whole	
+Samsung/NX11/Samsung - NX11 - 12bit (3_2).SRW	28874496	sensor	whole	
+Samsung/NX1100/Samsung - NX1100 - 12bit (3_2).srw	35266464	sensor	whole	timed
+Samsung/NX20/Samsung - NX20 - 12bit (3_2).SRW	38192032	sensor	whole	
+Samsung/NX200/Samsung - NX200 - 12bit (3_2).srw	34541344	sensor	whole	
+Samsung/NX2000/Samsung - NX2000 - 12bit (3_2).SRW	25748909	sensor	whole	
+Samsung/NX210/Samsung - NX210 - 12bit (3_2).SRW	34221984	sensor	whole	
+Samsung/NX30/Samsung - NX30 - 12bit (3_2).srw	31184954	sensor	whole	timed
+Samsung/NX300/Samsung - NX300 - 12bit (3_2).SRW	22835672	sensor	whole	
+Samsung/NX3000/Samsung - NX3000 - 12bit (3_2).SRW	21530327	sensor	whole	
+Samsung/NX300M/Samsung - NX300M - 12bit (3_2).SRW	21806832	sensor	whole	
+Samsung/NX3300/Samsung - NX3300 - 12bit (3_2).SRW	21900287	sensor	whole	timed
+Samsung/NX5/Samsung - NX5 - 12bit (3_2).SRW	25463376	sensor	whole	
+Samsung/NX500/Samsung - NX500 - 12bit 12bit lossless compression (3_2).SRW	26249903	sensor	whole	
+Samsung/NX500/Samsung - NX500 - 12bit 12bit normal compression (3_2).SRW	20750652	sensor	whole	
+Samsung/NX500/Samsung - NX500 - 14bit 14bit lossless compression (3_2).SRW	32831534	sensor	whole	
+Samsung/NX500/Samsung - NX500 - 14bit 14bit normal compression (3_2).SRW	23951257	sensor	whole	timed
+Samsung/SAMSUNG-SM-G930A/Samsung - SAMSUNG-SM-G930A - 16bit (16_9).dng	18725856	sensor	whole	
+Samsung/SM-G930F/Samsung - SM-G930F - 16bit (4_3).dng	24980160	sensor	whole	
+Samsung/SM-G930T/Samsung - SM-G930T - 16bit (4_3).dng	24980128	sensor	whole	
+Samsung/SM-G950F/Samsung - SM-G950F - 16bit (4_3).dng	24980160	sensor	whole	
+Samsung/SM-G950U/Samsung - SM-G950U - 16bit (16_9).dng	18725824	sensor	whole	
+Samsung/SM-G955F/Samsung - SM-G955F - 16bit (4_3).dng	24980160	sensor	whole	
+Samsung/SM-G960F/Samsung - SM-G960F - 12bit (4_3).dng	24697416	sensor	whole	
+Samsung/SM-G965F/Samsung - SM-G965F - 16bit (4_3).dng	24697384	sensor	whole	
+Samsung/SM-G973F/Samsung - SM-G973F - 12bit (4_3).dng	24697416	sensor	whole	
+Samsung/SM-G973U/Samsung - SM-G973U - 16bit 16bit (2.1132075471698).dng	1318208	finished picture	whole	
+Samsung/SM-S901E/Samsung - SM-S901E - 4_3.dng	42970855	linear raw	whole	
+Samsung/WB2000/Samsung - WB2000 - 14bit (4_3).SRW	25267103	sensor	whole	
+Sigma/DP0 Quattro/Sigma - DP0 Quattro.X3F	57197852	linear raw	whole	
+Sigma/DP1 Merrill/Sigma - DP1 Merrill - 3_2.X3F	53430184	linear raw	whole	
+Sigma/DP1/Sigma - DP1 - 3_2.X3F	10317264	linear raw	whole	
+Sigma/DP3 Merrill/Sigma - DP3 Merrill - 3_2.X3F	54242560	linear raw	whole	
+Sigma/SIGMA DP2 Merrill/Sigma - SIGMA DP2 Merrill - 3_2.X3F	61215044	none	refused, damaged	
+Sigma/SIGMA SD1 Merrill/Sigma - SIGMA SD1 Merrill - 3_2.X3F	47774136	linear raw	whole	
+Sigma/SIGMA SD14/Sigma - SIGMA SD14 - 3_2.X3F	12180112	linear raw	whole	
+Sigma/SIGMA SD15/Sigma - SIGMA SD15 - 3_2.X3F	16373048	linear raw	whole	
+Sigma/SIGMA dp2 Quattro/Sigma - SIGMA dp2 Quattro - 3_2.X3F	54740948	linear raw	whole	
+Sigma/Sigma DP1s/Sigma - Sigma DP1s.X3F	14289348	linear raw	whole	
+Sigma/Sigma SD10/Sigma - Sigma SD10.X3F	8103008	linear raw	whole	
+Sigma/Sigma SD9/Sigma - Sigma SD9.X3F	7380128	linear raw	whole	
+Sigma/fp L/Sigma - fp L - 14bit (3_2).DNG	92498781	sensor	whole	timed
+Sigma/fp/Sigma - fp - 10bit (16_9).DNG	2716672	sensor	whole	
+Sigma/fp/Sigma - fp - 12bit (16_9).DNG	3244544	sensor	whole	
+Sigma/fp/Sigma - fp - 14bit (3_2).DNG	34676310	sensor	whole	
+Sigma/fp/Sigma - fp - 8bit (16_9).DNG	2190336	sensor	whole	
+Sigma/sd Quattro H/Sigma - sd Quattro H - 3_2.X3F	65875572	linear raw	whole	
+Sigma/sd Quattro/Sigma - sd Quattro - 3_2.DNG	112046774	linear raw	whole	
+Sigma/sd Quattro/Sigma - sd Quattro - 3_2.X3F	58232884	linear raw	whole	
+Sinarback/Sinarback eVolution 75, Sinar p3 _ f3/Sinarback - Sinarback eVolution 75, Sinar p3 _ f3 - 16bit (4_3).sti	71632961	sensor	whole	
+Sony/DSC-F828/Sony - DSC-F828 - 4_3.SRF	17393344	linear raw	whole	
+Sony/DSC-HX95/Sony - DSC-HX95 - 12bit 12bit compressed (4_3).ARW	19579648	sensor	whole	timed
+Sony/DSC-HX99/Sony - DSC-HX99 - 12bit 12bit compressed (4_3).ARW	19063552	sensor	whole	timed
+Sony/DSC-R1/Sony - DSC-R1 - 14bit 14bit uncompressed (3_2).SR2	21035488	sensor	whole	
+Sony/DSC-RX0/Sony - DSC-RX0 - 12bit 12bit compressed (3_2).ARW	16158464	sensor	whole	
+Sony/DSC-RX0M2/Sony - DSC-RX0M2 - 12bit 12bit compressed (3_2).ARW	16323840	sensor	whole	
+Sony/DSC-RX1/Sony - DSC-RX1 - 14bit 14bit compressed (3_2).ARW	25144576	sensor	whole	
+Sony/DSC-RX10/Sony - DSC-RX10 - 12bit 12bit compressed (3_2).ARW	21048832	sensor	whole	
+Sony/DSC-RX100/Sony - DSC-RX100 - 12bit 12bit compressed (3_2).ARW	21155328	sensor	whole	
+Sony/DSC-RX100M2/Sony - DSC-RX100M2 - 12bit 12bit compressed (3_2).ARW	20686336	sensor	whole	chart
+Sony/DSC-RX100M3/Sony - DSC-RX100M3 - 12bit 12bit compressed (3_2).ARW	20958208	sensor	whole	
+Sony/DSC-RX100M4/Sony - DSC-RX100M4 - 12bit 12bit compressed (3_2).ARW	20979712	sensor	whole	
+Sony/DSC-RX100M5/Sony - DSC-RX100M5 - 12bit 12bit compressed (3_2).ARW	20655616	sensor	whole	
+Sony/DSC-RX100M5A/Sony - DSC-RX100M5A - 12bit 12bit compressed (3_2).ARW	21021696	sensor	whole	
+Sony/DSC-RX100M6/Sony - DSC-RX100M6 - 12bit 12bit compressed (16_9).arw	20833280	sensor	whole	chart
+Sony/DSC-RX100M6/Sony - DSC-RX100M6 - 12bit 12bit compressed (1_1).arw	20673536	sensor	whole	
+Sony/DSC-RX100M6/Sony - DSC-RX100M6 - 12bit 12bit compressed (3_2).arw	20710400	sensor	whole	
+Sony/DSC-RX100M6/Sony - DSC-RX100M6 - 12bit 12bit compressed (4_3).arw	20694016	sensor	whole	
+Sony/DSC-RX100M7/Sony - DSC-RX100M7 - 12bit 12bit compressed (3_2).ARW	21058560	sensor	whole	
+Sony/DSC-RX100M7A/Sony - DSC-RX100M7A - 12bit (3_2).ARW	21021696	sensor	whole	
+Sony/DSC-RX10M2/Sony - DSC-RX10M2 - 12bit 12bit compressed (3_2).ARW	21035008	sensor	whole	
+Sony/DSC-RX10M3/Sony - DSC-RX10M3 - 12bit 12bit compressed (3_2).ARW	21123584	sensor	whole	
+Sony/DSC-RX10M4/Sony - DSC-RX10M4 - 12bit 12bit compressed (3_2).ARW	21513216	sensor	whole	
+Sony/DSC-RX1R/Sony - DSC-RX1R - 14bit 14bit compressed (3_2).ARW	24879872	sensor	whole	
+Sony/DSC-RX1RM2/Sony - DSC-RX1RM2 - 14bit 14bit compressed (3_2).ARW	42973184	sensor	whole	chart
+Sony/DSC-RX1RM2/Sony - DSC-RX1RM2 - 14bit 14bit uncompressed (3_2).ARW	85524992	sensor	whole	chart
+Sony/DSC-RX1RM3/Sony - DSC-RX1RM3 - 14bit (3_2).ARW	69095424	sensor	whole	
+Sony/DSC-RX1RM3/Sony - DSC-RX1RM3 - 14bit (4_3).ARW	75177984	sensor	whole	
+Sony/DSC-RX1RM3/Sony - DSC-RX1RM3 - 14bit uncompressed (3_2).ARW	129875968	sensor	whole	
+Sony/DSC-RX1RM3/Sony - DSC-RX1RM3 - 3_2.ARW	49852416	linear raw	whole	
+Sony/DSC-RX1RM3/Sony - DSC-RX1RM3 - 4_3.ARW	36315136	linear raw	whole	
+Sony/DSLR-A100/Sony - DSLR-A100 - compressed (3_2).ARW	10137572	sensor	whole	
+Sony/DSLR-A200/Sony - DSLR-A200 - 12bit 12bit compressed (3_2).ARW	11418600	sensor	whole	
+Sony/DSLR-A230/Sony - DSLR-A230 - 12bit 12bit compressed (3_2).ARW	13893632	sensor	whole	
+Sony/DSLR-A290/Sony - DSLR-A290 - 12bit 12bit compressed (3_2).ARW	14286848	sensor	whole	
+Sony/DSLR-A300/Sony - DSLR-A300 - 12bit 12bit compressed (3_2).ARW	10519152	sensor	whole	
+Sony/DSLR-A330/Sony - DSLR-A330 - 12bit 12bit compressed (3_2).ARW	9601024	sensor	whole	
+Sony/DSLR-A350/Sony - DSLR-A350 - 12bit 12bit compressed (3_2).ARW	16173680	sensor	whole	
+Sony/DSLR-A380/Sony - DSLR-A380 - 12bit 12bit compressed (3_2).ARW	19431424	sensor	whole	
+Sony/DSLR-A390/Sony - DSLR-A390 - 12bit 12bit compressed (3_2).ARW	13860864	sensor	whole	timed
+Sony/DSLR-A450/Sony - DSLR-A450 - 12bit 12bit compressed (3_2).ARW	14712832	sensor	whole	
+Sony/DSLR-A500/Sony - DSLR-A500 - 12bit 12bit compressed (3_2).ARW	12779520	sensor	whole	
+Sony/DSLR-A550/Sony - DSLR-A550 - 12bit 12bit compressed (3_2).ARW	14975994	sensor	whole	
+Sony/DSLR-A560/Sony - DSLR-A560 - 12bit 12bit compressed (3_2).ARW	14974976	sensor	whole	
+Sony/DSLR-A580/Sony - DSLR-A580 - 12bit 12bit compressed (3_2).ARW	16941056	sensor	whole	
+Sony/DSLR-A700/Sony - DSLR-A700 - 8bit 8bit compressed (3_2).ARW	12967424	sensor	whole	
+Sony/DSLR-A850/Sony - DSLR-A850 - 12bit 12bit compressed (3_2).ARW	37573120	sensor	whole	
+Sony/DSLR-A900/Sony - DSLR-A900 - 12bit 12bit compressed (3_2).ARW	37933568	sensor	whole	timed
+Sony/ILCA-68/Sony - ILCA-68 - 12bit 12bit compressed (3_2).ARW	24936448	sensor	whole	
+Sony/ILCA-77M2/Sony - ILCA-77M2 - 12bit 12bit compressed (3_2).ARW	24870912	sensor	whole	
+Sony/ILCA-99M2/Sony - ILCA-99M2 - 12bit 12bit compressed (3_2).ARW	43712512	sensor	whole	
+Sony/ILCE-1/Sony - ILCE-1 - 14bit (4_3).ARW	81575280	sensor	whole	
+Sony/ILCE-1/Sony - ILCE-1 - 14bit 14bit compressed (3_2).ARW	63216896	sensor	whole	
+Sony/ILCE-1/Sony - ILCE-1 - 14bit 14bit uncompressed (3_2).ARW	113224192	sensor	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - 14bit Lossy (3_2).ARW	53440512	sensor	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - 14bit lossless (3_2).ARW	26370048	sensor	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - 14bit lossless (4_3).ARW	57909248	sensor	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - 14bit uncompressed (3_2).ARW	103632896	sensor	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - lossless (3_2).ARW	26099712	linear raw	whole	
+Sony/ILCE-1M2/Sony - ILCE-1M2 - lossless (4_3).ARW	32260096	linear raw	whole	
+Sony/ILCE-3000/Sony - ILCE-3000 - 12bit 12bit compressed (3_2).ARW	21233664	sensor	whole	
+Sony/ILCE-3500/Sony - ILCE-3500 - 12bit 12bit compressed (3_2).ARW	20643840	sensor	whole	
+Sony/ILCE-5000/Sony - ILCE-5000 - 12bit 12bit compressed (3_2).ARW	20611072	sensor	whole	
+Sony/ILCE-5100/Sony - ILCE-5100 - 12bit 12bit compressed (3_2).ARW	24936448	sensor	whole	
+Sony/ILCE-6000/Sony - ILCE-6000 - 12bit 12bit compressed (3_2).ARW	25624576	sensor	whole	
+Sony/ILCE-6001/Sony - ILCE-6001 - 12bit 12bit compressed (3_2).ARW	24969216	sensor	whole	
+Sony/ILCE-6100/Sony - ILCE-6100 - 14bit 14bit compressed (3_2).ARW	25033472	sensor	whole	
+Sony/ILCE-6300/Sony - ILCE-6300 - 12bit 12bit compressed (3_2).ARW	25001984	sensor	whole	
+Sony/ILCE-6300/Sony - ILCE-6300 - 14bit 14bit compressed (3_2).ARW	25296896	sensor	whole	
+Sony/ILCE-6400/Sony - ILCE-6400 - 12bit 12bit compressed (3_2).ARW	24763136	sensor	whole	
+Sony/ILCE-6400/Sony - ILCE-6400 - 14bit 14bit compressed (3_2).ARW	25094912	sensor	whole	
+Sony/ILCE-6400A/Sony - ILCE-6400A - 14bit (3_2).ARW	25287424	sensor	whole	
+Sony/ILCE-6500/Sony - ILCE-6500 - 12bit 12bit compressed (3_2).ARW	25198592	sensor	whole	
+Sony/ILCE-6500/Sony - ILCE-6500 - 14bit 14bit compressed (3_2).ARW	25133056	sensor	whole	
+Sony/ILCE-6600/Sony - ILCE-6600 - 14bit 14bit compressed (3_2).ARW	25008896	sensor	whole	
+Sony/ILCE-6700/Sony - ILCE-6700 - 14bit (3_2).ARW	34148352	sensor	whole	
+Sony/ILCE-6700/Sony - ILCE-6700 - 14bit (4_3).ARW	43720704	sensor	whole	
+Sony/ILCE-7/Sony - ILCE-7 - 14bit 14bit compressed (3_2).arw	24969216	sensor	whole	
+Sony/ILCE-7C/Sony - ILCE-7C - 14bit 14bit compressed (3_2).ARW	24787712	sensor	whole	
+Sony/ILCE-7C/Sony - ILCE-7C - 14bit 14bit uncompressed (3_2).ARW	49260032	sensor	whole	
+Sony/ILCE-7CM2/Sony - ILCE-7CM2 - 14bit (3_2).ARW	40185856	sensor	whole	
+Sony/ILCE-7CM2/Sony - ILCE-7CM2 - 14bit (4_3).ARW	45903872	sensor	whole	
+Sony/ILCE-7CM2/Sony - ILCE-7CM2 - 14bit 14bit uncompressed (3_2).ARW	73400320	sensor	whole	
+Sony/ILCE-7CR/Sony - ILCE-7CR - 14bit 14bit Compressed (3_2).ARW	71299072	sensor	whole	
+Sony/ILCE-7CR/Sony - ILCE-7CR - 14bit 14bit losseless compressed (4_3).ARW	79593472	sensor	whole	
+Sony/ILCE-7CR/Sony - ILCE-7CR - 14bit 14bit uncompressed (3_2).ARW	132517888	sensor	whole	
+Sony/ILCE-7CR/Sony - ILCE-7CR - losseless compressed (4_3).ARW	48979968	linear raw	whole	
+Sony/ILCE-7M2/Sony - ILCE-7M2 - 12bit 12bit compressed (3_2).arw	24739840	sensor	whole	chart
+Sony/ILCE-7M2/Sony - ILCE-7M2 - 14bit 14bit compressed (3_2).arw	25165824	sensor	whole	
+Sony/ILCE-7M2/Sony - ILCE-7M2 - 14bit 14bit uncompressed (3_2).ARW	49512448	sensor	whole	
+Sony/ILCE-7M3/Sony - ILCE-7M3 - 12bit 12bit compressed (3_2).ARW	25631488	sensor	whole	
+Sony/ILCE-7M3/Sony - ILCE-7M3 - 14bit 14bit compressed (3_2).ARW	25639680	sensor	whole	
+Sony/ILCE-7M3/Sony - ILCE-7M3 - 14bit 14bit uncompressed (3_2).ARW	50009600	sensor	whole	
+Sony/ILCE-7M4/Sony - ILCE-7M4 - 14bit (3_2).ARW	40665088	sensor	whole	
+Sony/ILCE-7M4/Sony - ILCE-7M4 - 14bit (4_3).ARW	49184768	sensor	whole	
+Sony/ILCE-7M4/Sony - ILCE-7M4 - 14bit 14bit uncompressed (3_2).ARW	73457664	sensor	whole	
+Sony/ILCE-7M4/Sony - ILCE-7M4 - 4_3.ARW	32804864	linear raw	whole	
+Sony/ILCE-7M5/Sony - ILCE-7M5 - 14bit (3_2).ARW	12103680	sensor	whole	
+Sony/ILCE-7M5/Sony - ILCE-7M5 - 14bit (4_3).ARW	44195840	sensor	whole	
+Sony/ILCE-7R/Sony - ILCE-7R - 14bit 14bit compressed (3_2).ARW	37289984	sensor	whole	
+Sony/ILCE-7RM2/Sony - ILCE-7RM2 - 12bit 12bit compressed (3_2).ARW	43286528	sensor	whole	
+Sony/ILCE-7RM2/Sony - ILCE-7RM2 - 12bit 12bit uncompressed (3_2).ARW	85852160	sensor	whole	
+Sony/ILCE-7RM2/Sony - ILCE-7RM2 - 14bit 14bit compressed (3_2).ARW	43319296	sensor	whole	
+Sony/ILCE-7RM2/Sony - ILCE-7RM2 - 14bit 14bit uncompressed (3_2).ARW	85852160	sensor	whole	
+Sony/ILCE-7RM3/Sony - ILCE-7RM3 - 12bit 12bit compressed (3_2).ARW	43014656	sensor	whole	chart
+Sony/ILCE-7RM3/Sony - ILCE-7RM3 - 12bit 12bit uncompressed (3_2).ARW	85562368	sensor	whole	
+Sony/ILCE-7RM3/Sony - ILCE-7RM3 - 14bit 14bit compressed (3_2).ARW	43002368	sensor	whole	
+Sony/ILCE-7RM3/Sony - ILCE-7RM3 - 14bit 14bit uncompressed (3_2).ARQ	340873216	linear raw	whole	
+Sony/ILCE-7RM3/Sony - ILCE-7RM3 - 14bit 14bit uncompressed (3_2).ARW	85562368	sensor	whole	
+Sony/ILCE-7RM3A/Sony - ILCE-7RM3A - 14bit 14bit compressed (3_2).ARW	43747840	sensor	whole	
+Sony/ILCE-7RM3A/Sony - ILCE-7RM3A - 14bit 14bit uncompressed (3_2).ARW	86299648	sensor	whole	
+Sony/ILCE-7RM4/Sony - ILCE-7RM4 - 12bit 12bit compressed (3_2).ARW	61815808	sensor	whole	
+Sony/ILCE-7RM4/Sony - ILCE-7RM4 - 12bit 12bit uncompressed (3_2).ARW	123111424	sensor	whole	
+Sony/ILCE-7RM4/Sony - ILCE-7RM4 - 14bit 14bit compressed (3_2).ARW	61983744	sensor	whole	
+Sony/ILCE-7RM4/Sony - ILCE-7RM4 - 14bit 14bit uncompressed (3_2).ARW	123205632	sensor	whole	
+Sony/ILCE-7RM4A/Sony - ILCE-7RM4A - 12bit 12bit compressed (3_2).ARW	61848576	sensor	whole	timed
+Sony/ILCE-7RM4A/Sony - ILCE-7RM4A - 12bit 12bit uncompressed (3_2).ARW	123271168	sensor	whole	
+Sony/ILCE-7RM4A/Sony - ILCE-7RM4A - 14bit 14bit compressed (3_2).ARW	61832192	sensor	whole	
+Sony/ILCE-7RM4A/Sony - ILCE-7RM4A - 14bit 14bit uncompressed (3_2).ARW	123119616	sensor	whole	
+Sony/ILCE-7RM5/Sony - ILCE-7RM5 - 14bit (4_3).ARW	85950464	sensor	whole	
+Sony/ILCE-7RM5/Sony - ILCE-7RM5 - 14bit 14bit compressed (3_2).ARW	72286208	sensor	whole	
+Sony/ILCE-7RM5/Sony - ILCE-7RM5 - 14bit 14bit uncompressed (3_2).ARW	134701056	sensor	whole	
+Sony/ILCE-7RM5/Sony - ILCE-7RM5 - 4_3.ARW	54173696	linear raw	whole	
+Sony/ILCE-7S/Sony - ILCE-7S - 14bit 14bit compressed (3_2).ARW	13107200	sensor	whole	
+Sony/ILCE-7SM2/Sony - ILCE-7SM2 - 12bit 12bit compressed (3_2).ARW	13271040	sensor	whole	
+Sony/ILCE-7SM3/Sony - ILCE-7SM3 - 14bit 14bit compressed (3_2).ARW	15468544	sensor	whole	
+Sony/ILCE-7SM3/Sony - ILCE-7SM3 - 14bit 14bit uncompressed (3_2).ARW	26533888	sensor	whole	
+Sony/ILCE-9/Sony - ILCE-9 - 14bit 14bit compressed (3_2).ARW	24890112	sensor	whole	
+Sony/ILCE-9/Sony - ILCE-9 - 14bit 14bit uncompressed (3_2).ARW	49223168	sensor	whole	
+Sony/ILCE-9M2/Sony - ILCE-9M2 - 12bit 12bit compressed (3_2).ARW	24939264	sensor	whole	
+Sony/ILCE-9M2/Sony - ILCE-9M2 - 14bit 14bit compressed (3_2).ARW	25037568	sensor	whole	
+Sony/ILCE-9M2/Sony - ILCE-9M2 - 14bit 14bit uncompressed (3_2).ARW	49231360	sensor	whole	
+Sony/ILCE-9M3/Sony - ILCE-9M3 - 14bit (3_2).ARW	29077504	sensor	whole	
+Sony/ILCE-9M3/Sony - ILCE-9M3 - 14bit (4_3).ARW	17776640	sensor	whole	
+Sony/ILCE-9M3/Sony - ILCE-9M3 - 14bit 14bit uncompressed (3_2).ARW	53407744	sensor	whole	
+Sony/ILCE-9M3/Sony - ILCE-9M3 - 3_2.ARW	16367616	linear raw	whole	
+Sony/ILCE-9M3/Sony - ILCE-9M3 - 4_3.ARW	23175168	linear raw	whole	
+Sony/ILCE-QX1/Sony - ILCE-QX1 - 12bit 12bit compressed (3_2).ARW	20914176	sensor	whole	
+Sony/ILME-FX2/Sony - ILME-FX2 - 12bit (3_2).ARW	35475456	sensor	whole	
+Sony/ILME-FX2/Sony - ILME-FX2 - 14bit (4_3).ARW	37892096	sensor	whole	
+Sony/ILME-FX2/Sony - ILME-FX2 - 14bit uncompressed (3_2).ARW	74620928	sensor	whole	
+Sony/ILME-FX2/Sony - ILME-FX2 - 4_3.ARW	24305664	linear raw	whole	
+Sony/ILME-FX3/Sony - ILME-FX3 - 14bit (3_2).ARW	14589952	sensor	whole	
+Sony/ILME-FX30/Sony - ILME-FX30 - 12bit 12bit compressed (3_2).ARW	29044736	sensor	whole	
+Sony/NEX-3/Sony - NEX-3 - 12bit 12bit compressed (3_2).ARW	14713446	sensor	whole	
+Sony/NEX-3N/Sony - NEX-3N - 12bit 12bit compressed (3_2).ARW	16941056	sensor	whole	
+Sony/NEX-5/Sony - NEX-5 - 12bit 12bit compressed (3_2).ARW	14811136	sensor	whole	
+Sony/NEX-5N/Sony - NEX-5N - 12bit 12bit compressed (3_2).ARW	17072128	sensor	whole	
+Sony/NEX-5R/Sony - NEX-5R - 12bit 12bit compressed (3_2).ARW	17235968	sensor	whole	
+Sony/NEX-5T/Sony - NEX-5T - 12bit 12bit compressed (3_2).ARW	17235968	sensor	whole	
+Sony/NEX-6/Sony - NEX-6 - 12bit 12bit compressed (3_2).ARW	16646144	sensor	whole	
+Sony/NEX-7/Sony - NEX-7 - 12bit 12bit compressed (3_2).ARW	25001984	sensor	whole	
+Sony/NEX-C3/Sony - NEX-C3 - 12bit 12bit compressed (3_2).ARW	17530880	sensor	whole	
+Sony/NEX-F3/Sony - NEX-F3 - 12bit 12bit compressed (3_2).ARW	17235968	sensor	whole	
+Sony/SLT-A33/Sony - SLT-A33 - 12bit 12bit compressed (3_2).ARW	15237120	sensor	whole	
+Sony/SLT-A35/Sony - SLT-A35 - 12bit 12bit compressed (3_2).ARW	17235968	sensor	whole	
+Sony/SLT-A37/Sony - SLT-A37 - 12bit 12bit compressed (3_2).ARW	16941056	sensor	whole	
+Sony/SLT-A55/Sony - SLT-A55 - 12bit 12bit compressed (3_2).ARW	16973824	sensor	whole	
+Sony/SLT-A57/Sony - SLT-A57 - 12bit 12bit compressed (3_2).arw	16515072	sensor	whole	
+Sony/SLT-A58/Sony - SLT-A58 - 12bit 12bit compressed (3_2).ARW	21135360	sensor	whole	
+Sony/SLT-A65/Sony - SLT-A65 - 12bit 12bit compressed (3_2).ARW	25067520	sensor	whole	timed
+Sony/SLT-A77/Sony - SLT-A77 - 12bit 12bit compressed (3_2).ARW	25133056	sensor	whole	
+Sony/SLT-A99/Sony - SLT-A99 - 12bit 12bit compressed (3_2).ARW	25395200	sensor	whole	
+Sony/UMC-R10C/Sony - UMC-R10C - 12bit (3_2).arw	20904960	sensor	whole	
+Sony/ZV-1/Sony - ZV-1 - 12bit 12bit compressed (3_2).ARW	21484544	sensor	whole	
+Sony/ZV-1M2/Sony - ZV-1M2 - 12bit (3_2).ARW	21528576	sensor	whole	
+Sony/ZV-E1/Sony - ZV-E1 - 14bit (3_2).ARW	17117184	sensor	whole	
+Sony/ZV-E10/Sony - ZV-E10 - 14bit 14bit compressed (3_2).ARW	24886016	sensor	whole	
+Sony/ZV-E10M2/Sony - ZV-E10M2 - 12bit (3_2).ARW	28368896	sensor	whole	
+Sony/ZV-E10M2/Sony - ZV-E10M2 - 12bit (4_3).ARW	32579584	sensor	whole	
+XIAOYI/YDXJ 2/XIAOYI - YDXJ 2 - 16bit (4_3).dng	12704054	sensor	whole	
+XIAOYI/YI 4K/XIAOYI - YI 4K - 16bit (16_9).DNG	8035462	sensor	whole	
+XIAOYI/YIAC 3/XIAOYI - YIAC 3 - 16bit (4_3).DNG	16464979	sensor	whole	
+Xiaomi/HM NOTE 1LTE/Xiaomi - HM NOTE 1LTE - 10bit (4_3).dng	16412202	sensor	whole	
+Xiaomi/M2010J19CG/Xiaomi - M2010J19CG - 16bit (4_3).dng	24029476	sensor	whole	timed
+Xiaomi/MI 8/Xiaomi - MI 8 - 16bit (16_9).dng	9177832	sensor	whole	
+Xiaomi/MI MAX/Xiaomi - MI MAX - 10bit (4_3).dng	20465340	sensor	whole	
+Xiaomi/Mi 9 Lite/Xiaomi - Mi 9 Lite - 16bit (4_3).dng	24029364	sensor	whole	
+Xiaomi/Redmi Note 7/Xiaomi - Redmi Note 7 - 16bit (4_3).dng	24029380	sensor	whole	
+Xiaomi/Redmi Note 8T/Xiaomi - Redmi Note 8T - 16bit (4_3).dng	24029376	sensor	whole	
+Xiaomi/Yi/Xiaomi - Yi.RAW	31850496	sensor	whole	
+Xiro/Xplorer V/Xiro - Xplorer V.RAW	17496000	sensor	whole	
+YI TECHNOLOGY/M1/YI TECHNOLOGY - M1 - 12bit (4_3).DNG	31931408	sensor	whole	
+Yuneec/CGO3/Yuneec - CGO3 - 16bit (4_3).dng	12703260	sensor	whole	
+Yuneec/CGO3P/Yuneec - CGO3P - 16bit (4_3).dng	24041472	sensor	whole	
+asus/ASUS_I01WD/asus - ASUS_I01WD - 16bit (4_3).dng	26523384	sensor	whole	
+asus/ASUS_Z01KD/asus - ASUS_Z01KD - 16bit (4_3).dng	23200380	sensor	whole	
+bq/Aquaris U Plus/bq - Aquaris U Plus - 16bit (4_3).dng	32326108	sensor	whole	
+moto g8plus/moto g8plus/moto g8plus - moto g8plus.dng	507755	finished picture	whole	
+motorola/Moto G (5S) Plus/motorola - Moto G (5S) Plus - 16bit (4_3).dng	26286796	sensor	whole	
+motorola/Nexus 6/motorola - Nexus 6 - 16bit (4_3).DNG	26288408	sensor	whole	
+motorola/moto g(7) play/motorola - moto g(7) play - 16bit (4_3).dng	26286800	sensor	whole	

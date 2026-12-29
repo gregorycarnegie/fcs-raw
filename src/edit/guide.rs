@@ -89,6 +89,16 @@ impl Guide {
         }
     }
 
+    /// Its width and height, and the pixels of the active area to one of its own.
+    pub fn size(&self) -> (usize, usize, f64) {
+        (self.w, self.h, self.step)
+    }
+
+    /// What is known of each of its pixels, as [`Around`] has it.
+    pub fn numbers(&self) -> &[f32] {
+        self.around.as_flattened()
+    }
+
     /// What is known of `at`, in pixels of the active area.
     pub fn at(&self, at: [f64; 2]) -> Around {
         let place = |v: f64, n: usize| {
