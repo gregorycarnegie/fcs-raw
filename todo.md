@@ -46,7 +46,7 @@ measured results. Record the test conditions and actual results before checking 
   **Result** — `.github/workflows/photos.yml`, called for release tags by `ci.yml`, runs
   `tools/corpus/release.ps1` with `FCS_RAW_RELEASE` set: a missing or empty folder, or
   `FCS_RAW_EVERY`, fails it. The photos are private, so it needs a self-hosted runner labelled
-  `raw-photos`, and none is registered yet: until one is, a release tag waits on it.
+  `raw-photos`. One is registered for a single job when a release is due: a release tag waits until it is.
 - [x] Version the fixture manifest. Check expected cameras, formats, charts and large images.
   Record discovered, attempted, compared, skipped and refused counts with reasons. Separate
   sensor data, linear RAW and rendered fallbacks. Count damage independently of source.
@@ -58,7 +58,7 @@ measured results. Record the test conditions and actual results before checking 
   versions. Review changes by camera before accepting a new baseline.
   **Result** — December 2026, Rust 1.101 on Windows 11, 32 threads. Of 1,730 files none has other samples,
   and none of 1,726 plain renders differs by over 0.1 of 255 levels on average. Decoding and developing 59
-  timed files take 99 to 103% of 0.2.0's time in four runs; 736 and 751 MB at the peak, for 746. No camera changed,
+  timed files take 99 to 104% of 0.2.0's time in five runs; 736 to 752 MB at the peak, for 746. No camera changed,
   so there was nothing to review by camera.
 - [x] **Acceptance test** — Point the job at a missing directory, an empty folder and a test
   set missing a required camera in three separate runs. Each must fail the release job.
@@ -67,7 +67,8 @@ measured results. Record the test conditions and actual results before checking 
   without the EOS R5's photos, each by name. The complete run passes in 7 to 10 minutes, with 29 tests on photos,
   and writes `summary.md`, which has no photo and none of their metadata. It found a wrong timing (the report's
   thread limit reached the timed part) and a test that took any file for a photo; both are fixed. The
-  GitHub job that runs the script and attaches the summary has not run: it needs the runner above.
+  GitHub job passes too, on 0.3.0 in 11 minutes, and attaches the summary. Its log is public, and names the
+  runner's computer and folders, but no photo.
 
 ### Reopen an edit on another machine
 
@@ -327,14 +328,15 @@ and validate its workflow before publishing each companion crate.
 - [x] Generate C headers with `cbindgen` (checked in CI) and test ownership/thread-safety under
   AddressSanitizer / ThreadSanitizer.
   - **Result** — `tests/header.rs` compares it. `check.sh` runs `tests/client.c` under both on Linux: nothing
-    found, and a use after free and a race that were planted were. `companions.yml` runs them; that
-    workflow has not run on GitHub yet.
+    found, and a use after free and a race that were planted were. `companions.yml` runs them on GitHub, and
+    they pass.
 - [ ] Implement and publish `fcs-raw-py` (`PyO3`, `abi3` for Python 3.11+) with zero-copy
   `memoryview` / NumPy buffer protocol, GIL release during decode/render, `KeyboardInterrupt`
   cancellation wiring, and prebuilt wheels for Windows, Linux, and macOS (x86-64 & ARM64).
   - **Result** — Built, in `crates/fcs-raw-py`. NumPy shares its memory, another thread waits 18 ms at most, and
-    Ctrl+C 0.1 s into a 3.1 s render ends it at 0.16 s. Wheels made and tested for Windows and Linux x86-64.
-  - **Not done** — Publishing, and wheels for macOS and ARM64: `companions.yml` makes them, once pushed.
+    Ctrl+C 0.1 s into a 3.1 s render ends it at 0.16 s. `companions.yml` makes and tests wheels for Windows, Linux and macOS,
+    x86-64 and ARM64 each.
+  - **Not done** — Publishing, as for the GPU crate.
 - [x] **Acceptance test** — Run C and Python clients through inspection, editing, sidecar
   conflicts, cancellation and export. Check buffer lifetimes, errors and sample parity
   with Rust. Compare encoded bytes only where the encoder guarantees deterministic output.
@@ -396,8 +398,12 @@ and validate its workflow before publishing each companion crate.
 
 Reset these checks for each candidate and link the evidence to its commit.
 
-These are for the work above, on commit 730b326 and changes that are not committed yet: a candidate for
-0.3.0 needs them again on its own commit.
+These are for 0.3.0, at da1d30c, on GitHub: [CI](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388857),
+[fuzzers](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388860),
+[companions](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388751) and
+[photos](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550981401). What was done by hand was done just
+before it was committed; since then the code has changed only in cancelling on the graphics card and in the
+histogram of brightness.
 
 - [x] Keep `#![forbid(unsafe_code)]` and the MIT OR Apache-2.0 licensing policy for `fcs-raw`.
   [Document provenance](docs/PROVENANCE.md), compatible licenses and redistribution rights
@@ -420,7 +426,7 @@ These are for the work above, on commit 730b326 and changes that are not committ
   embedded JPEG fallback or `Unsupported`). Exclude TicoRAW / JPEG XS decoders and streams.
   - **Result** — The 12 High Efficiency files of the photos open as their embedded JPEGs, as in 0.2.0. No lock
     file names a decoder of either.
-- [ ] Run [CI](.github/workflows/ci.yml) across Windows, macOS and Linux. Include formatting,
+- [x] Run [CI](.github/workflows/ci.yml) across Windows, macOS and Linux. Include formatting,
   Clippy, nextest, documentation tests, feature checks, packaging, Verus and Lean on their
   configured platforms. Review mutation results for changed modules.
   - **Result, by hand** — Windows 11 and Linux (WSL, Rust 1.100): 2,054 and 2,058 tests and 7 documentation tests
@@ -431,13 +437,13 @@ These are for the work above, on commit 730b326 and changes that are not committ
     measured colours, which `calibrate.rs` made and no test checks number by number.
   - **Not done, mutations** — They were run here, not by CI: its job stops after 3 hours, in which it tries
     about 130, and this change has over 2,000.
-  - **Result, CI** — On pull request 25, at 28220a9: Windows, Linux and macOS pass, Verus on all three, Lean, the
-    fuzzers, the C client under the sanitizers, and the wheels but macOS ARM64's.
-  - **Not done** — macOS ARM64's wheel: GitHub had no computer free for it. `photos.yml` has never run there.
-- [ ] Attach the required corpus and parity reports, independent export checks and
+  - **Result, CI** — All pass at da1d30c: the tests and Verus on Windows, Linux and macOS, Lean, the fuzzers, the
+    C client under the sanitizers, and the companions' tests and all six wheels.
+- [x] Attach the required corpus and parity reports, independent export checks and
   performance comparisons. Record changes to samples, saved renders and metadata behavior
   in the [changelog](CHANGELOG.md).
   - **Result** — Corpus and parity: "Make real-file coverage visible" above. Exported files: sections 3 and 5.
-    Speed: 59 files decode and develop in 99 to 103% of 0.2.0's time. The changelog has the changes to
-    saved renders and metadata.
-  - **Not done** — There is no candidate commit to attach `summary.md` to.
+    The changelog has the changes to saved renders and metadata.
+  - **Result, 0.3.0** — `summary.md` is attached to the photos run, for 90 days: of 1,730 files none has other
+    samples than in 0.2.0, and none of 1,726 pictures is over 0.1 of 255 levels off on average. Decoding takes
+    101% of the time and developing 104%, with 752 MB at the peak for 746.
