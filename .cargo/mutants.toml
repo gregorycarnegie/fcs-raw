@@ -163,6 +163,9 @@ exclude_re = [
     '''^src/edit/stage\.rs''',
     '''^src/edit/(curve|guide|look|mask|mix|mod|tone)\.rs.* (in|replace) (fresh|display_numbers|Guide::size|\S+::numbers|Ready<'a>::sides|Look<'a>::has_tables)( |$)''',
 
+    # A measured number: only the data it was made from say what it should be.
+    '''^src/dng/measured\.rs:\d+:\d+: delete -$''',
+
     # A sign, an offset or a scale that cancels, or a sum of whichever terms in another order.
     '''^src/camera/fuji/mod\.rs:\d+:(40|43|50|53): replace \+ with - in upright$''',
     '''^src/camera/headerless\.rs:\d+:24: replace \+= with -= in filtered$''',

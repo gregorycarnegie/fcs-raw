@@ -426,10 +426,14 @@ These are for the work above, on commit 730b326 and changes that are not committ
   - **Result, by hand** — Windows 11 and Linux (WSL, Rust 1.100): 2,054 and 2,058 tests and 7 documentation tests
     pass, 1,361 without features. Formatting, Clippy for each set of features, the documentation, the package,
     Verus (Windows) and Lean (Linux) pass too.
-  - **Result, mutations** — 2,174 in the changed modules: each survivor is now caught by a test, or left out in
-    `.cargo/mutants.toml` with its reason.
-  - **Not done** — CI itself has not run, as nothing is pushed, and nothing here has run on macOS or ARM. The
-    new workflows (`photos.yml`, `companions.yml`) have never run on GitHub.
+  - **Result, mutations** — Over 2,000 of the changed lines tried: each survivor is now caught by a test, or
+    left out in `.cargo/mutants.toml` with its reason. Left out untried are 634 minus signs in the table of
+    measured colours, which `calibrate.rs` made and no test checks number by number.
+  - **Not done, mutations** — They were run here, not by CI: its job stops after 3 hours, in which it tries
+    about 130, and this change has over 2,000.
+  - **Result, CI** — On pull request 25, at 28220a9: Windows, Linux and macOS pass, Verus on all three, Lean, the
+    fuzzers, the C client under the sanitizers, and the wheels but macOS ARM64's.
+  - **Not done** — macOS ARM64's wheel: GitHub had no computer free for it. `photos.yml` has never run there.
 - [ ] Attach the required corpus and parity reports, independent export checks and
   performance comparisons. Record changes to samples, saved renders and metadata behavior
   in the [changelog](CHANGELOG.md).
