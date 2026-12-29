@@ -8,6 +8,7 @@ description = "Camera RAW decoding, editing, metadata and export, in Rust."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-*"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3 :: Only",
@@ -21,4 +22,3 @@ Repository = "https://github.com/gregorycarnegie/fcs-raw"
 [tool.maturin]
 module-name = "fcs_raw"
 features = ["pyo3/extension-module"]
-include = ["fcs_raw.pyi", "py.typed"]

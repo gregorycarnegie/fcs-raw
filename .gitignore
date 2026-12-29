@@ -17,3 +17,5 @@ mutants.out*/
 CLAUDE.md
 AGENTS.md
 __pycache__/
+# Made by crates/notices.py for a package.
+/crates/fcs-raw-py/LICENSE-THIRD-PARTY.txt
