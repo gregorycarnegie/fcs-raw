@@ -7,7 +7,7 @@ Decodes, edits, reads and exports camera RAW files: the Python interface of the 
 pip install fcs-raw        # or: uv pip install fcs-raw
 ```
 
-There are wheels for Windows, Linux (glibc) and macOS, x86-64 and ARM64, for Python 3.11 and later.
+There are wheels for Windows, Linux (glibc 2.28 or later) and macOS, x86-64 and ARM64, for Python 3.11 and later.
 
 ```python
 import fcs_raw

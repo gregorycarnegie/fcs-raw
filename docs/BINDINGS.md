@@ -3,9 +3,11 @@
 Three crates in [`crates/`](https://github.com/gregorycarnegie/fcs-raw/tree/main/crates) stand on this
 one. They are a workspace of their own, so what they depend on is not in this crate's builds or lock file.
 
-**None is published yet.** A tag `companions-v…` puts the Python wheels on PyPI and the C libraries in a release
-on GitHub, by
+The Python wheels are [on PyPI](https://pypi.org/project/fcs-raw/), and the C libraries in the
+[releases](https://github.com/gregorycarnegie/fcs-raw/releases) called `companions-v…`. A tag of that name puts
+them there, by
 [`publish-companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/publish-companions.yml).
+`fcs-raw-gpu` is not published.
 
 | Crate | What | Unsafe code |
 |---|---|---|
@@ -104,10 +106,11 @@ working, and for output sharpening, a DNG's gain tables and late corrections, an
 | Header compared with the source | Same |
 | Python: 11 tests, on Windows and Linux x86-64 | Pass, samples as Rust's |
 | 9 of them on macOS x86-64 and on ARM64 with Windows, Linux and macOS, by [`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/companions.yml) | Pass, samples as Rust's |
+| The C library as packed for each of the six systems: `render.c` built with the shared and the static one | Same picture |
 | Card compared with the editor: 27 settings, 4 views each, on Vulkan and DirectX 12, an NVIDIA and an AMD card and two software renderers | At most 1 level apart |
 | No card, or a render stopped | The editor's picture, or its error |
 
-**Not tried yet:** the C client on macOS and ARM; stopping with Ctrl+C and other threads running, the other two
+**Not tried yet:** the whole C client on macOS and ARM; stopping with Ctrl+C and other threads running, the other two
 Python tests, there; and, as far as is known, a card through Metal: the card's tests pass on macOS, but would
 without a card too.
 
