@@ -1,7 +1,10 @@
 //! The card's pictures against the editor's own.
 
+mod card;
 #[path = "../../photo.rs"]
 mod photo;
+
+use card::any_card;
 
 use fcs_raw::edit::{
     Alpha, Control, Curve, DevelopParams, Display, Editor, Filmic, Highlights, HueRange, Join,
@@ -9,25 +12,6 @@ use fcs_raw::edit::{
 };
 use fcs_raw::{ColorSpace, Raw, Rgb8};
 use fcs_raw_gpu::Gpu;
-
-/// The computer's card, or else a processor that acts as one, as CI's do.
-fn any_card() -> Gpu {
-    let gpu = Gpu::new();
-    if gpu.name().is_some() {
-        return gpu;
-    }
-    let instance = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-    let instance = wgpu::Instance::new(instance);
-    let opened = pollster::block_on(async {
-        let adapter = instance.request_adapter(&Default::default()).await.ok()?;
-        let wanted = wgpu::DeviceDescriptor {
-            required_limits: adapter.limits(),
-            ..Default::default()
-        };
-        adapter.request_device(&wanted).await.ok()
-    });
-    opened.map_or(Gpu::none(), |(device, queue)| Gpu::on(device, queue))
-}
 
 fn photo() -> Raw {
     fcs_raw::decode(&photo::dng()).unwrap()

@@ -29,7 +29,8 @@ Notable changes to fcs-raw, newest first, in the format of
 - `ColorSpace::Rec2100Pq` and `Rec2100Hlg`, for HDR displays, in 16-bit PNG, TIFF and JPEG XL.
 - `Picture::hdr`: a JPEG with a gain map (ISO 21496-1 and Ultra HDR), HDR where it can be shown.
 - `Editor::stage` and `edit::stage`: what a graphics card needs to finish a picture, with a shader for
-  it. `Ticket` turns into a number and back, for other languages.
+  it. `Ticket` turns into a number and back, for other languages, and `Editor::check` says whether a
+  picture that is finished outside the editor is still wanted.
 - `Dng::compressed`: samples in tiles of lossless JPEG, and floats in deflate. Half the size at the median.
 
 ### Changed

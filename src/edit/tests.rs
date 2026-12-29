@@ -449,6 +449,10 @@ fn renders_stop_when_asked_or_when_a_newer_one_wins() {
     let new = editor.ticket();
     assert_that!(stopped(Control::default().ticket(old)), eq(true));
     assert_that!(stopped(Control::default().ticket(new)), eq(false));
+    let ended = |control: Control| matches!(editor.check(&control), Err(Error::Cancelled(_)));
+    assert_that!(ended(Control::default().ticket(old)), eq(true));
+    assert_that!(ended(Control::default().ticket(new)), eq(false));
+    assert_that!(ended(Control::default().cancel(&true.into())), eq(true));
     // One that begins and is then overtaken, and one told to stop halfway.
     editor.clear();
     let late = editor.ticket();

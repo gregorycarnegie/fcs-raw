@@ -268,17 +268,20 @@ struct Progress<'a> {
     done: Mutex<f32>,
 }
 
-impl Progress<'_> {
-    fn check(&self) -> Result<()> {
-        let cancelled = self
-            .control
-            .cancel
-            .is_some_and(|c| c.load(Ordering::Relaxed));
-        let latest = self.latest.load(Ordering::Relaxed);
-        match cancelled || self.control.ticket.is_some_and(|t| t.0 != latest) {
+impl Control<'_> {
+    fn check(&self, latest: &AtomicU64) -> Result<()> {
+        let cancelled = self.cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+        let latest = latest.load(Ordering::Relaxed);
+        match cancelled || self.ticket.is_some_and(|t| t.0 != latest) {
             true => Err(Error::Cancelled("render was cancelled".into())),
             false => Ok(()),
         }
+    }
+}
+
+impl Progress<'_> {
+    fn check(&self) -> Result<()> {
+        self.control.check(self.latest)
     }
 
     fn add(&self, part: f32) {
@@ -399,6 +402,12 @@ impl<R: Borrow<Raw>> Editor<R> {
     /// one for each change of a setting, and only the newest is rendered to the end.
     pub fn ticket(&self) -> Ticket {
         Ticket(self.latest.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    /// [`Error::Cancelled`] if a render with `control` would be stopped now: for what a program does
+    /// itself with a picture, such as finishing an [`Editor::stage`].
+    pub fn check(&self, control: &Control) -> Result<()> {
+        control.check(&self.latest)
     }
 
     /// The size of the picture `params` make, at most `longest` pixels to its longer side.

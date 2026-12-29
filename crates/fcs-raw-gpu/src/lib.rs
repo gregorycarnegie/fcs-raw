@@ -133,7 +133,8 @@ impl Gpu {
         Some(format!("{} ({})", info.name, info.backend))
     }
 
-    /// As [`Editor::render_rgb8`], to within a level of each sample.
+    /// As [`Editor::render_rgb8`], to within a level of each sample. Once the card has started on a
+    /// picture it finishes that, but one that `control` has stopped by then is not returned.
     pub fn render_rgb8<R: Borrow<Raw>>(
         &self,
         editor: &Editor<R>,
@@ -143,13 +144,14 @@ impl Gpu {
     ) -> Result<Rendered> {
         if let Some(card) = &self.card
             && let Some(stage) = editor.stage(params, view, control)?
-            && let Some(image) = card.render(&stage)
+            && let Some(image) = card.render(&stage, &|| editor.check(control).is_ok())
         {
             return Ok(Rendered {
                 image,
                 on_gpu: true,
             });
         }
+        // Where the card gave up because it was stopped, this says so at once.
         Ok(Rendered {
             image: editor.render_rgb8(params, view, control)?,
             on_gpu: false,
@@ -158,32 +160,37 @@ impl Gpu {
 }
 
 impl Card {
-    /// `None` if the card cannot.
-    fn render(&self, stage: &Stage) -> Option<Rgb8> {
+    /// `None` if the card cannot, or if the picture is no longer `wanted`.
+    fn render(&self, stage: &Stage, wanted: &dyn Fn() -> bool) -> Option<Rgb8> {
         let (width, height) = stage.size();
         let memory = self.device.push_error_scope(ErrorFilter::OutOfMemory);
         let sound = self.device.push_error_scope(ErrorFilter::Validation);
-        let done = self.run(stage, width * height);
+        let done = self.run(stage, width * height, wanted);
         let failed = [sound.pop(), memory.pop()].map(|e| pollster::block_on(e).is_some());
-        let pixels = done.filter(|_| failed == [false; 2]);
-        if pixels.is_none() {
-            // Whatever was half done is not to be gone by.
+        let failed = failed != [false; 2];
+        if failed || done.is_none() && wanted() {
+            // Whatever was half done is not to be gone by. What a stopped render put in is whole.
             *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Held::default();
         }
         Some(Rgb8 {
             width,
             height,
-            pixels: pixels?,
+            pixels: done.filter(|_| !failed)?,
         })
     }
 
-    fn run(&self, stage: &Stage, pixels: usize) -> Option<Vec<u8>> {
+    fn run(&self, stage: &Stage, pixels: usize, wanted: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let held = &mut *held;
+        // Another render may have had the card until now.
+        let go_on = || wanted().then_some(());
+        go_on()?;
         self.fill(&mut held.light, stage.light_key(), || {
             stage.light().into_flattened()
         })?;
+        go_on()?;
         self.fill(&mut held.places, stage.places_key(), || stage.places())?;
+        go_on()?;
         self.fill(&mut held.weights, stage.weights_key(), || stage.weights())?;
         self.fill(&mut held.around, stage.around_key(), || {
             stage.around().to_vec()
@@ -236,6 +243,7 @@ impl Card {
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups(groups(width)?, groups(height)?, 1);
         }
+        go_on()?;
         let size = size as u64;
         encoder.copy_buffer_to_buffer(&made, 0, &back, 0, size);
         self.queue.submit([encoder.finish()]);
@@ -257,6 +265,7 @@ impl Card {
         });
         drop(seen);
         back.unmap();
+        go_on()?;
         Some(out)
     }
 
@@ -308,3 +317,39 @@ impl Card {
 
 /// What the shader reads.
 const IN: BufferUsages = BufferUsages::STORAGE.union(BufferUsages::COPY_DST);
+
+#[cfg(test)]
+#[path = "../tests/card/mod.rs"]
+mod card;
+
+#[cfg(test)]
+#[path = "../../photo.rs"]
+mod photo;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Stopped at any step, there is no picture, and the next one is as if nothing had been.
+    #[test]
+    fn a_render_can_be_stopped_once_the_card_has_it() {
+        let gpu = card::any_card();
+        let Some(card) = &gpu.card else { return };
+        let editor = Editor::new(fcs_raw::decode(&photo::dng()).unwrap());
+        let (params, control) = (DevelopParams::default(), Control::default());
+        let whole = gpu.render_rgb8(&editor, &params, &View::fit(100), &control);
+        let whole = whole.unwrap().image;
+        let stage = editor.stage(&params, &View::fit(100), &control);
+        let stage = stage.unwrap().unwrap();
+        for steps in 0..5 {
+            *card.held.lock().unwrap() = Held::default();
+            let asked = Cell::new(0);
+            let wanted = || asked.replace(asked.get() + 1) < steps;
+            assert!(card.render(&stage, &wanted).is_none(), "after {steps}");
+            let held = card.held.lock().unwrap().light.0.is_some();
+            assert_eq!(held, steps > 0, "after {steps}");
+            assert_eq!(card.render(&stage, &|| true).unwrap(), whole);
+        }
+    }
+}

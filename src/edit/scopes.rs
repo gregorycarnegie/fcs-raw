@@ -49,7 +49,8 @@ impl Scopes {
                     parade[(c * columns + column) * 256 + usize::from(v)] += 1;
                 }
                 let light: f32 = (0..3).map(|c| share[c] * f32::from(p[c])).sum();
-                luminance[(light + 0.5) as usize & 255] += 1;
+                // Held to a level: ACES's blue counts for less than none, so its yellow is over white.
+                luminance[usize::from((light + 0.5) as u8)] += 1;
             }
             (parade, luminance)
         });

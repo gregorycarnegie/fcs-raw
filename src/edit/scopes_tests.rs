@@ -79,6 +79,20 @@ fn a_grey_is_as_bright_as_its_level(
     assert_that!(scopes.luminance, eq(&scopes.histogram[1]));
 }
 
+/// ACES's blue has a negative share of the light: neither end goes round to the other.
+#[gtest]
+fn brightness_stays_within_the_levels() {
+    let pixels = vec![255, 255, 0, 0, 0, 255];
+    let picture = Rgb8 {
+        width: 2,
+        height: 1,
+        pixels,
+    };
+    let scopes = Scopes::of(&picture, ColorSpace::Aces2065_1, Vec::new());
+    expect_that!(scopes.luminance[255], eq(1));
+    expect_that!(scopes.luminance[0], eq(1));
+}
+
 /// The sensor's clipping stays whatever the exposure; the display's goes and comes with it.
 #[rstest]
 #[gtest]
