@@ -106,6 +106,9 @@ jobs:
           manylinux: "2_28"
           args: --release --locked --out dist
       - name: Test it
+        # The container's user is root, and `target` is then root's.
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target
         run: |
           python -m zipfile -l fcs-raw-py/dist/*.whl | grep LICENSE-THIRD-PARTY
           if [ "$RUNNER_OS" = Linux ]; then ls fcs-raw-py/dist/*-manylinux_2_28_*.whl; fi
