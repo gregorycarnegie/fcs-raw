@@ -37,16 +37,16 @@ for p in sorted((packages[i] for i in used), key=lambda p: (p["name"], p["versio
         # Our own, but for code ported from others, whose notice is in a comment of its file.
         folder = pathlib.Path(p["manifest_path"]).parent
         for file in sorted((folder / "src").rglob("*.rs")):
-            comments = re.findall(r"(?:^//(?![/!]).*\n)+", file.read_text(encoding="utf-8"), re.M)
+            comments = re.findall(r"(?:^//(?![/!]).*\n)+", file.read_text(encoding="utf-8"), re.MULTILINE)
             for comment in comments:
-                if re.search("^// Copyright", comment, re.M):
-                    text = re.sub("^// ?", "", comment, flags=re.M).strip()
+                if re.search("^// Copyright", comment, re.MULTILINE):
+                    text = re.sub("^// ?", "", comment, flags=re.MULTILINE).strip()
                     texts.setdefault(text, []).append(f"{p['name']}'s {file.relative_to(folder).as_posix()}")
         continue
     name = f"{p['name']} {p['version']}"
     names.append(f"{name}: {p['license']}, {p['repository'] or ', '.join(p['authors'])}")
     for file in sorted(pathlib.Path(p["manifest_path"]).parent.iterdir()):
-        if file.is_file() and re.match("licen[cs]e|copying|notice|copyright", file.name, re.I):
+        if file.is_file() and re.match("licen[cs]e|copying|notice|copyright", file.name, re.IGNORECASE):
             text = file.read_text(encoding="utf-8", errors="replace").strip()
             texts.setdefault(text, []).append(name)
 if not names or not any("Kalpanika" in text for text in texts):
