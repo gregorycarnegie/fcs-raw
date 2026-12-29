@@ -81,8 +81,8 @@ jobs:
         include:
           - { name: windows-x64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
-          - { name: linux-x64, os: ubuntu-latest }
-          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
           - { name: macos-arm64, os: macos-latest }
           - { name: macos-x64, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
@@ -97,15 +97,18 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Put the licences of what it is built from in it
         run: python notices.py fcs-raw-py fcs-raw-py/LICENSE-THIRD-PARTY.txt
-      # Its Linux builds are in the manylinux containers, for older systems to run them.
+      # `manylinux` has the Linux ones built in a container with glibc 2.28, for older systems to run
+      # them. Without it they need the glibc of the machine that built them.
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/fcs-raw-py
           rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          manylinux: "2_28"
           args: --release --locked --out dist
       - name: Test it
         run: |
           python -m zipfile -l fcs-raw-py/dist/*.whl | grep LICENSE-THIRD-PARTY
+          if [ "$RUNNER_OS" = Linux ]; then ls fcs-raw-py/dist/*-manylinux_2_28_*.whl; fi
           python -m pip install numpy fcs-raw-py/dist/*.whl
           cargo run -q --locked -p fcs-raw-capi --example photo -- photo.dng
           export FCS_RAW_PHOTO=photo.dng

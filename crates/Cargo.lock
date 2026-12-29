@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-capi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cbindgen",
  "fcs-raw",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-gpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "fcs-raw",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-py"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fcs-raw",
  "fcs-raw-capi",
