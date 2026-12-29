@@ -1,12 +1,14 @@
 name: Companions
 
-# fcs-raw-gpu, fcs-raw-capi and fcs-raw-py: crates/. Nothing here publishes them.
+# fcs-raw-gpu, fcs-raw-capi and fcs-raw-py: crates/. Nothing here publishes them: publish-companions.yml
+# calls this, and then does.
 on:
   push:
     branches: [main]
   pull_request:
     paths: ["crates/**", "src/**", "Cargo.*", ".github/workflows/companions.yml"]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -90,17 +92,20 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Put the licences of what it is built from in it
+        run: python notices.py fcs-raw-py fcs-raw-py/LICENSE-THIRD-PARTY.txt
       # Its Linux builds are in the manylinux containers, for older systems to run them.
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/fcs-raw-py
           rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
           args: --release --locked --out dist
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Test it
         run: |
+          python -m zipfile -l fcs-raw-py/dist/*.whl | grep LICENSE-THIRD-PARTY
           python -m pip install numpy fcs-raw-py/dist/*.whl
           cargo run -q --locked -p fcs-raw-capi --example photo -- photo.dng
           export FCS_RAW_PHOTO=photo.dng
@@ -110,3 +115,35 @@ jobs:
         with:
           name: wheel-${{ matrix.name }}
           path: crates/fcs-raw-py/dist/*.whl
+          if-no-files-found: error
+
+  # The oldest Linux there is a machine for: the library runs on that and later ones.
+  libraries:
+    name: C library (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: windows-arm64, os: windows-11-arm }
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Pack it, and build a program with what is packed
+        run: ./fcs-raw-capi/package.sh ${{ matrix.name }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-${{ matrix.name }}
+          path: crates/target/package/*.zip
+          if-no-files-found: error

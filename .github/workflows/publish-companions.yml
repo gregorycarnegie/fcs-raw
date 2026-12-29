@@ -1,0 +1,77 @@
+name: Publish companions
+
+# For a tag like `companions-v0.1.0`, the version in crates/Cargo.toml: the Python wheels go to PyPI, and
+# the C libraries to a release on GitHub. PyPI trusts this file by its name and the environment `pypi`, so no
+# token is stored. A version on PyPI can never be replaced.
+on:
+  push:
+    tags: ["companions-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Tag matches the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - working-directory: crates
+        run: |
+          version="$(cargo metadata --no-deps --locked --format-version 1 | jq -r '[.packages[].version] | unique | join(" ")')"
+          test "companions-v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match the companions' $version" >&2
+            exit 1
+          }
+
+  # Its tests, and what it makes: `wheel-*` and `library-*`.
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/companions.yml
+
+  python:
+    name: Wheels to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/fcs-raw/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - name: All six are there
+        run: ls dist && test "$(ls dist/*.whl | wc -l)" = 6
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  c:
+    name: C libraries to a release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: library-*
+          path: dist
+          merge-multiple: true
+      - name: All six are there
+        run: ls dist && test "$(ls dist/*.zip | wc -l)" = 6
+      # Not the latest: that is for the crate itself.
+      - name: Make the release
+        run: |
+          (cd dist && sha256sum -- *.zip > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "C libraries ${GITHUB_REF_NAME#companions-v}" \
+            --notes "The C interface of fcs-raw. README.md in each file says how to build with it. For Python: \`pip install fcs-raw\`."
+        env:
+          GH_TOKEN: ${{ github.token }}

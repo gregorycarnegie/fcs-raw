@@ -1,8 +1,11 @@
 # From C, Python and on a graphics card
 
 Three crates in [`crates/`](https://github.com/gregorycarnegie/fcs-raw/tree/main/crates) stand on this
-one. **None is published yet.** They are a workspace of their own, so what they depend on is not in this
-crate's builds or lock file.
+one. They are a workspace of their own, so what they depend on is not in this crate's builds or lock file.
+
+**None is published yet.** A tag `companions-v…` puts the Python wheels on PyPI and the C libraries in a release
+on GitHub, by
+[`publish-companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/publish-companions.yml).
 
 | Crate | What | Unsafe code |
 |---|---|---|

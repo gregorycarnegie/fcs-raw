@@ -3,8 +3,15 @@
 Decodes, edits, reads and exports camera RAW files: the Python interface of the Rust crate
 [fcs-raw](https://github.com/gregorycarnegie/fcs-raw).
 
+```sh
+pip install fcs-raw        # or: uv pip install fcs-raw
+```
+
+There are wheels for Windows, Linux (glibc) and macOS, x86-64 and ARM64, for Python 3.11 and later.
+
 ```python
 import fcs_raw
+import numpy               # if you like: the library does without
 
 photo = fcs_raw.Photo(open("photo.nef", "rb").read())
 image = photo.render({"exposure": 0.5}, longest=2048)       # 8-bit sRGB
