@@ -100,11 +100,12 @@ working, and for output sharpening, a DNG's gain tables and late corrections, an
 | The same under AddressSanitizer and ThreadSanitizer, on Linux x86-64 | Nothing found. A use after free and a race put in on purpose were found |
 | Header compared with the source | Same |
 | Python: 11 tests, on Windows and Linux x86-64 | Pass, samples as Rust's |
-| Card compared with the editor: 26 settings, 4 views each, on Vulkan and DirectX 12, an NVIDIA and an AMD card and two software renderers | At most 1 level apart |
+| 9 of them on macOS x86-64 and on ARM64 with Windows, Linux and macOS, by [`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/companions.yml) | Pass, samples as Rust's |
+| Card compared with the editor: 27 settings, 4 views each, on Vulkan and DirectX 12, an NVIDIA and an AMD card and two software renderers | At most 1 level apart |
 | No card, or a render stopped | The editor's picture, or its error |
 
-**Not tried yet:** macOS and ARM, whose wheels only
-[`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/companions.yml)
-can build, and that has not run.
+**Not tried yet:** the C client on macOS and ARM; stopping with Ctrl+C and other threads running, the other two
+Python tests, there; and, as far as is known, a card through Metal: the card's tests pass on macOS, but would
+without a card too.
 
 Before publishing: release the `fcs-raw` they need, 0.3.0, which `crates/Cargo.toml` names.
