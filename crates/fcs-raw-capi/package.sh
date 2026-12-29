@@ -33,8 +33,9 @@ MINGW* | MSYS*)
     flags="$flags -D_CRT_SECURE_NO_WARNINGS"
     # shellcheck disable=SC2086
     "$cc" $flags lib/fcs_raw_capi.dll.lib -o ../shared.exe
+    # Clang asks the linker for the static C runtime as well as the DLL's, and they don't mix.
     # shellcheck disable=SC2086
-    "$cc" $flags -fms-runtime-lib=dll lib/fcs_raw_capi.lib \
+    "$cc" $flags -fms-runtime-lib=dll -Wl,-nodefaultlib:libcmt lib/fcs_raw_capi.lib \
         -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lsynchronization -o ../static.exe
     PATH="$PWD/lib:$PATH"
     ;;
