@@ -34,6 +34,14 @@ while todo:
 texts, names = {}, []
 for p in sorted((packages[i] for i in used), key=lambda p: (p["name"], p["version"])):
     if p["source"] is None:
+        # Our own, but for code ported from others, whose notice is in a comment of its file.
+        folder = pathlib.Path(p["manifest_path"]).parent
+        for file in sorted((folder / "src").rglob("*.rs")):
+            comments = re.findall(r"(?:^//(?![/!]).*\n)+", file.read_text(encoding="utf-8"), re.M)
+            for comment in comments:
+                if re.search("^// Copyright", comment, re.M):
+                    text = re.sub("^// ?", "", comment, flags=re.M).strip()
+                    texts.setdefault(text, []).append(f"{p['name']}'s {file.relative_to(folder).as_posix()}")
         continue
     name = f"{p['name']} {p['version']}"
     names.append(f"{name}: {p['license']}, {p['repository'] or ', '.join(p['authors'])}")
@@ -41,8 +49,8 @@ for p in sorted((packages[i] for i in used), key=lambda p: (p["name"], p["versio
         if file.is_file() and re.match("licen[cs]e|copying|notice|copyright", file.name, re.I):
             text = file.read_text(encoding="utf-8", errors="replace").strip()
             texts.setdefault(text, []).append(name)
-if not names:
-    sys.exit(f"nothing found that {root} is built from")
+if not names or not any("Kalpanika" in text for text in texts):
+    sys.exit(f"not all was found that {root} is built from")
 
 parts = [START, "\n".join(names)]
 parts += [f"{'=' * 80}\nOf {', '.join(dict.fromkeys(of))}:\n\n{text}" for text, of in texts.items()]
