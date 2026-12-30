@@ -2,7 +2,7 @@
 //! bits packed least significant first. No preview and no colour matrix: the header's white
 //! balance gains stand for the camera's white.
 
-use crate::camera::{self, Image, Packing};
+use crate::camera::{self, Image, Packing, White};
 use crate::{Cfa, Error, Raw, Result, Shot, shot};
 
 const MAGIC: &[u8] = b"ARRI\x12\x34\x56\x78";
@@ -100,7 +100,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area: full,
         crop: full,
         black: Some([black; 4]),
-        white: Some(4095.0),
+        white: White::Stated(4095.0),
     };
     let mut raw = camera::finish(image, &[], 1);
     let gain = |k: usize| le32(bytes, GAINS + 4 * k).map(f32::from_bits);

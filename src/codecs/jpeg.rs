@@ -647,10 +647,27 @@ pub(crate) fn decode_baseline(
     Ok((pixels.into_iter().map(u16::from).collect(), width * 3))
 }
 
-/// The lossless JPEG's frame: height, width and components.
 /// A lossless JPEG's frame in MCUs: rows, columns, samples per MCU, and how many of those
 /// are luma (1 unless chroma is subsampled, as in Canon's sRAW).
 pub(crate) fn lossless_frame(data: &[u8]) -> Option<(usize, usize, usize, usize)> {
+    let header = frame_header(data)?;
+    let f = header.first_chunk::<6>()?;
+    let h = usize::from(u16::from_be_bytes([f[1], f[2]]));
+    let w = usize::from(u16::from_be_bytes([f[3], f[4]]));
+    let (sh, sv) = match header.get(7) {
+        Some(&s @ (0x21 | 0x22)) if f[5] == 3 => (2, usize::from(s & 15)),
+        _ => (1, 1),
+    };
+    Some((h / sv, w / sh, usize::from(f[5]) + sh * sv - 1, sh * sv))
+}
+
+/// How many bits a lossless JPEG's samples have.
+pub(crate) fn lossless_bits(data: &[u8]) -> Option<u32> {
+    frame_header(data)?.first().map(|&bits| bits.into())
+}
+
+/// A lossless JPEG from its frame's header on: its bits, height, width and components.
+fn frame_header(data: &[u8]) -> Option<&[u8]> {
     let mut pos = 2;
     while pos + 4 <= data.len() {
         if data[pos] != 0xFF {
@@ -659,14 +676,7 @@ pub(crate) fn lossless_frame(data: &[u8]) -> Option<(usize, usize, usize, usize)
         let marker = data[pos + 1];
         let len = usize::from(u16::from_be_bytes([data[pos + 2], data[pos + 3]]));
         if marker == 0xC3 {
-            let f = data.get(pos + 4..pos + 10)?;
-            let h = usize::from(u16::from_be_bytes([f[1], f[2]]));
-            let w = usize::from(u16::from_be_bytes([f[3], f[4]]));
-            let (sh, sv) = match data.get(pos + 11) {
-                Some(&s @ (0x21 | 0x22)) if f[5] == 3 => (2, usize::from(s & 15)),
-                _ => (1, 1),
-            };
-            return Some((h / sv, w / sh, usize::from(f[5]) + sh * sv - 1, sh * sv));
+            return data.get(pos + 4..);
         }
         pos += 2 + len;
     }

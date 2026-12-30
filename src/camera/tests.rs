@@ -870,7 +870,7 @@ fn arw6_levels_are_doubled_to_its_samples_units(#[case] white: Option<u32>, #[ca
     let tiff = Tiff::new(&file).unwrap();
     let (image, _) = tiff_image(&tiff, &chain(&tiff).unwrap(), "SONY", 1 << 20).unwrap();
     assert_that!(image.black, some(eq([1024.0; 4])));
-    assert_that!(image.white, some(eq(want)));
+    assert_that!(image.white, eq(White::Stated(want)));
     assert_that!(image.data, eq(&arw6::decode(&strip, 64, 48).unwrap()));
 }
 
@@ -1048,7 +1048,7 @@ fn the_greens_are_found_on_their_diagonal() {
             area: (0, 0, 8, 8),
             crop: (0, 0, 8, 8),
             black: None,
-            white: None,
+            white: White::Bits(16),
         };
         expect_that!(filter_of(&image), eq(want));
     }
@@ -1172,7 +1172,7 @@ fn greens_are_told_by_their_shared_level(#[values(false, true)] transposed: bool
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: None,
-        white: None,
+        white: White::Bits(16),
     };
     let want = if transposed {
         [0, 1, 1, 2]
@@ -1435,12 +1435,86 @@ fn full_colour_samples_develop_without_a_filter() {
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: None,
-        white: None,
+        white: White::Bits(16),
     };
     let raw = finish(image, &[], 1);
     expect_that!((raw.cpp, raw.cfa.is_none()), eq((3, true)));
     expect_that!(raw.white[0], eq(2300.0));
     expect_that!(raw.black.at(1, 3, 2, 3), eq(0.0));
+}
+
+/// A photo of `bits` whose samples run evenly up to `brightest`, `more` of them there.
+fn unstated(bits: u32, brightest: u16, more: usize) -> Image {
+    let (w, h) = (64, 64);
+    let mut data: Vec<u16> = (0..w * h)
+        .map(|i| (i * usize::from(brightest) / (w * h - 1)) as u16)
+        .collect();
+    data[..more].fill(brightest);
+    Image {
+        width: w,
+        height: h,
+        data,
+        cfa: Some(Cfa::bayer([0, 1, 1, 2])),
+        hint: None,
+        area: (0, 0, w as u32, h as u32),
+        crop: (0, 0, w as u32, h as u32),
+        black: None,
+        white: White::Bits(bits),
+    }
+}
+
+/// The brightest sample of a photo is the sensor's limit only where highlights clipped.
+#[rstest]
+#[case::dark(14, 4084, 0, 16383.0)]
+#[case::dark_at_twelve_bits(12, 878, 0, 4095.0)]
+#[case::a_few_bright_specks(14, 4084, 2, 16383.0)]
+#[case::clipped_well_under_the_top(14, 13583, 200, 13583.0)]
+#[case::clipped_in_a_dark_photo(14, 13583, 40, 13583.0)]
+#[case::almost_at_the_top(14, 15000, 0, 15000.0)]
+#[case::just_past_the_top(12, 4097, 0, 4097.0)]
+#[case::twelve_bits_stored_in_sixteen(16, 838, 0, 4095.0)]
+#[case::fourteen_stored_in_sixteen(16, 9810, 0, 16383.0)]
+#[case::sixteen(16, 29248, 0, 65535.0)]
+fn unstated_white_is_the_brightest_sample_or_the_top(
+    #[case] bits: u32,
+    #[case] brightest: u16,
+    #[case] more: usize,
+    #[case] want: f32,
+) {
+    let raw = finish(unstated(bits, brightest, more), &[], 1);
+    assert_that!(raw.white, eq([want; 3]));
+}
+
+/// Without a preview to say how bright a photo is, its brightest sample still comes out as white.
+#[gtest]
+fn a_dark_photo_without_a_preview_is_as_bright_as_it_was() {
+    let mut raw = finish(unstated(14, 4096, 0), &[], 1);
+    expect_that!(raw.exposure, near(2.0, 0.001));
+    let new = raw.develop().unwrap();
+    (raw.white, raw.exposure) = ([4096.0; 3], 0.0);
+    let old = raw.develop().unwrap();
+    let mean = |p: &[u8]| p.iter().map(|&v| f32::from(v)).sum::<f32>() / p.len() as f32;
+    expect_that!(mean(&new.pixels), near(mean(&old.pixels), 6.0));
+}
+
+/// Blue that white balance lifts past the brightest sample of a dim photo is not cut off there.
+#[gtest]
+fn a_dim_sky_keeps_its_blue() {
+    let mut image = unstated(14, 0, 0);
+    for (i, v) in image.data.iter_mut().enumerate() {
+        // Red 1000, green 2000, blue 3000 on RGGB, and one speck brighter.
+        *v = [1000, 2000, 2000, 3000][(i / 64 % 2) * 2 + i % 2];
+    }
+    image.data[0] = 3100;
+    let mut raw = finish(image, &[], 1);
+    raw.neutral = [0.5, 1.0, 0.5];
+    raw.exposure = 1.0;
+    raw.tone_curve = None;
+    let sky = raw.develop().unwrap();
+    let [r, g, b] = [0, 1, 2].map(|k| sky.pixels[(32 * sky.width + 32) * 3 + k]);
+    // Balanced, red and green are even and blue is three times as bright: 1.73 as sRGB has it.
+    expect_that!(r.abs_diff(g), le(2));
+    expect_that!(f32::from(b) / f32::from(g), near(1.6, 0.15));
 }
 
 #[gtest]
@@ -1454,7 +1528,7 @@ fn a_filters_four_black_levels_repeat_two_by_two() {
         area: (0, 0, 4, 4),
         crop: (0, 0, 4, 4),
         black: Some([1.0, 2.0, 3.0, 4.0]),
-        white: None,
+        white: White::Bits(16),
     };
     let raw = finish(image, &[], 1);
     let at = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3)].map(|(y, x)| raw.black.at(y, x, 0, 1));

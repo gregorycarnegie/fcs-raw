@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use crate::Raw;
-use crate::camera::{self, Image, Packing};
+use crate::camera::{self, Image, Packing, White};
 use crate::geometry::Rect;
 use crate::{Cfa, Error, Result};
 
@@ -94,7 +94,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         hint: hint.or(Some([1, 2, 0, 1])),
         area,
         crop: (0, 0, area.2, area.3),
-        white: Some(white),
+        white: White::Stated(white),
     };
     // The Raspberry Pi's samples follow their own picture.
     let picture = bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes);
@@ -304,7 +304,7 @@ fn ycbcr(bytes: &[u8], max_pixels: usize) -> Option<Raw> {
         area: (0, 0, keep as u32, h as u32),
         crop: (0, 0, keep as u32, h as u32),
         black: None,
-        white: Some(65535.0),
+        white: White::Stated(65535.0),
     };
     Some(camera::finish(image, &[], 1))
 }

@@ -9,7 +9,7 @@ use crate::bits::chain_runs::{Far, Steps};
 use crate::bits::chains::{self, Stored};
 use crate::bits::msb::steps;
 use crate::bits::rows::Fault;
-use crate::camera::{Image, looks_like_noise, rough_score, shifted, unpack_guess};
+use crate::camera::{Image, White, looks_like_noise, rough_score, shifted, unpack_guess};
 use crate::geometry;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
@@ -380,7 +380,7 @@ pub(crate) fn image(
         area,
         crop: (0, 0, area.2, area.3),
         black: Some([r, g, g, b]),
-        white: None,
+        white: White::Bits(bits),
     };
     Ok((image, partial))
 }

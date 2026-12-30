@@ -3,7 +3,9 @@
 mod lines;
 pub(crate) mod radc;
 
-use crate::camera::{Image, Packing, filter_letters, headerless::dark_edges, strips, unpack_as};
+use crate::camera::{
+    Image, Packing, White, filter_letters, headerless::dark_edges, strips, unpack_as,
+};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Error, Result};
@@ -116,7 +118,9 @@ pub(crate) fn companded(tiff: &Tiff, ifds: &[Ifd], max_pixels: usize) -> Result<
         area,
         crop: (0, 0, area.2, area.3),
         black: None,
-        white: curve.last().map(|&v| f32::from(v)),
+        white: curve
+            .last()
+            .map_or(White::Bits(16), |&v| White::Stated(v.into())),
     })
 }
 
@@ -164,7 +168,7 @@ pub(crate) fn kdc_packed(tiff: &Tiff, ifd0: &Ifd, max_pixels: usize) -> Result<I
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: None,
-        white: Some(4095.0),
+        white: White::Stated(4095.0),
     })
 }
 
@@ -221,7 +225,7 @@ pub(crate) fn dc120_image(tiff: &Tiff, raw: &Ifd) -> Result<Option<Image>> {
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: None,
-        white: Some(255.0),
+        white: White::Stated(255.0),
     }))
 }
 

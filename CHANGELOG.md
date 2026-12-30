@@ -6,6 +6,13 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Fixed
+
+- Dim photos no longer lose colour in their brightest parts, as a blue sky that turned teal did, when the
+  file does not state its white level (most Canon, Nikon, Fujifilm, Olympus and Panasonic files). The
+  brightest sample was taken for white even where nothing had clipped. `Raw::white` is now the most the
+  file's bits hold for such photos, and `Raw::exposure` is higher to match, so they stay as bright.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

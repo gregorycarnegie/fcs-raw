@@ -83,7 +83,15 @@ pub(crate) struct Image {
     pub crop: Rect,
     /// Black per filter position (row by row from the area's corner), when the file says.
     pub black: Option<[f32; 4]>,
-    pub white: Option<f32>,
+    pub white: White,
+}
+
+/// What a file says of its white level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum White {
+    Stated(f32),
+    /// Only how many bits a sample has; 16 may be no more than what they are stored in.
+    Bits(u32),
 }
 
 /// Decode a non-DNG camera RAW file, refusing images over `max_pixels`.
@@ -574,7 +582,8 @@ fn tiff_image(tiff: &Tiff, ifds: &[Ifd], make: &str, max_pixels: usize) -> Resul
         .or_else(|| Some(*tiff.get(raw, WHITE_LEVEL).ok()??.first()? as f32 + pedestal))
         .or(curve_top)
         .map(|v| v * unit)
-        .filter(|_| !ycc); // the sensor's, not that of YCbCr developed from it
+        .filter(|_| !ycc) // the sensor's, not that of YCbCr developed from it
+        .map_or(White::Bits(bits), White::Stated);
     // Nikon's older Coolpix (the E5400, E5700, E8400 and E8800) store the even rows, then the odd.
     // shortcut: keyed on the name, as all four do; read it from the samples if another differs.
     let model = text(tiff, ifd0, MODEL)?;

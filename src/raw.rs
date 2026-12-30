@@ -40,7 +40,8 @@ pub struct Raw {
     pub crop: Rect,
     /// Black levels, relative to the active area's corner.
     pub black: Black,
-    /// White level per sample.
+    /// White level per sample. Where the file states none, the level its highlights clipped at, or
+    /// the most its bits hold where none did.
     pub white: [f32; 3],
     /// The camera's neutral (as-shot white) per camera channel.
     pub neutral: [f32; 3],

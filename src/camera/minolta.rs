@@ -2,7 +2,7 @@
 //! TIFF with the EXIF), then the samples, big-endian at the sensor's full size.
 
 use crate::camera::headerless::expand8;
-use crate::camera::{self, Image, Packing, balance, maker_note_ifd};
+use crate::camera::{self, Image, Packing, White, balance, maker_note_ifd};
 use crate::develop::fit;
 use crate::tiff::{Ifd, Tiff};
 use crate::{Cfa, Error, Raw, Result};
@@ -129,7 +129,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area: full,
         crop,
         black: None,
-        white: Some(4095.0),
+        white: White::Stated(4095.0),
     };
     let ttw = find(b"TTW").and_then(Tiff::new);
     let ifd0 = ttw.as_ref().and_then(|t| t.ifd(t.first_ifd).ok());
@@ -205,7 +205,7 @@ pub(crate) fn rd175(bytes: &[u8]) -> Option<Raw> {
         area: full,
         crop: full,
         black: Some([0.0; 4]),
-        white: Some(f32::from(expand8(255))),
+        white: White::Stated(f32::from(expand8(255))),
     };
     Some(camera::finish(image, &[], 1))
 }

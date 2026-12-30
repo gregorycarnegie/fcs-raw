@@ -2,8 +2,8 @@
 
 use crate::camera::balance::CANON_COLOR_DATA;
 use crate::camera::ycc::{Chroma, ycc_rgb};
-use crate::camera::{Image, maker_note_ifd, masked_black, shifted, strips};
-use crate::codecs::jpeg::{self, lossless_frame};
+use crate::camera::{Image, White, maker_note_ifd, masked_black, shifted, strips};
+use crate::codecs::jpeg::{self, lossless_bits, lossless_frame};
 use crate::geometry;
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
@@ -72,6 +72,7 @@ pub(crate) fn lossless(
 ) -> Result<Image> {
     let (jh, jw, comps, luma) =
         lossless_frame(stream).ok_or("CR2 raw image has no lossless JPEG frame")?;
+    let bits = lossless_bits(stream).unwrap_or(16);
     let widths: Vec<usize> = match slices[..] {
         [n, w, last] if (0.0..64.0).contains(&n) && w > 0.0 => {
             let mut v = vec![w as usize; n as usize];
@@ -110,7 +111,7 @@ pub(crate) fn lossless(
     if luma == 1
         && let Some(data) = in_slices(stream, &widths, width, total)
     {
-        return whole_frame(tiff, ifd0, data, width, height);
+        return whole_frame(tiff, ifd0, data, width, height, bits);
     }
     let samples = jpeg::decode_lossless(stream, total..=total, false)?;
     // Slice by slice, each its rows top to bottom, back into the image's rows.
@@ -151,10 +152,10 @@ pub(crate) fn lossless(
             area: (0, 0, w as u32, h as u32),
             crop: (0, 0, w as u32, h as u32),
             black,
-            white: None,
+            white: White::Bits(16),
         });
     }
-    whole_frame(tiff, ifd0, data, width, height)
+    whole_frame(tiff, ifd0, data, width, height, bits)
 }
 
 /// The image of an undamaged stream, slice by slice, each its rows top to bottom, put where it
@@ -179,13 +180,14 @@ pub(crate) fn in_slices(
     Some(data)
 }
 
-/// What a CR2's maker note says of its whole frame's samples.
+/// What a CR2's maker note says of its whole frame's samples, `bits` deep.
 pub(crate) fn whole_frame(
     tiff: &Tiff,
     ifd0: &Ifd,
     data: Vec<u16>,
     width: usize,
     height: usize,
+    bits: u32,
 ) -> Result<Image> {
     let (area, black) = match maker_note_ifd(tiff, ifd0)
         .and_then(|note| tiff.get(&note, CANON_SENSOR_INFO).ok()?)
@@ -214,6 +216,6 @@ pub(crate) fn whole_frame(
         area,
         crop: (0, 0, area.2, area.3),
         black,
-        white: None,
+        white: White::Bits(bits),
     })
 }

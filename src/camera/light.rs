@@ -17,7 +17,7 @@
 //! is guessed from the samples (GRBG on the sample); the camera's gains balancing that
 //! guess's sky supports it but does not establish it.
 
-use crate::camera::{self, Image, Packing};
+use crate::camera::{self, Image, Packing, White};
 use crate::{Error, Raw, Result, Shot, shot};
 
 const MAGIC: &[u8] = b"LELR";
@@ -154,7 +154,7 @@ fn module(
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: levels.map(|(black, _)| [black; 4]),
-        white: Some(levels.map_or(1023.0, |(_, white)| white)),
+        white: White::Stated(levels.map_or(1023.0, |(_, white)| white)),
     };
     Ok(camera::finish(image, &[], 1))
 }

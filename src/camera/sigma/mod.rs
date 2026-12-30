@@ -39,7 +39,7 @@
 mod lines;
 
 use crate::Black;
-use crate::camera::{self, Image};
+use crate::camera::{self, Image, White};
 use crate::develop::DEFAULT_TONE_CURVE;
 use crate::develop::color::{self, Matrix};
 use crate::shot::date_after_1970;
@@ -972,7 +972,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
             area,
             crop: (0, 0, area.2, area.3),
             black: Some([black[0], black[1], black[2], 0.0]),
-            white: Some(white.iter().copied().fold(0.0, f32::max)),
+            white: White::Stated(white.iter().copied().fold(0.0, f32::max)),
         };
         return Ok(camera::finish(
             image,

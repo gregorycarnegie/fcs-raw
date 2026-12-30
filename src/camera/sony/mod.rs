@@ -15,7 +15,7 @@ pub(crate) mod srf;
 
 use crate::bits::huffman::Huffman;
 use crate::bits::rows::Fault;
-use crate::camera::{Image, SONY_BLACK_LEVEL, four, strips};
+use crate::camera::{Image, SONY_BLACK_LEVEL, White, four, strips};
 use crate::codecs::jpeg::{self, lossless_frame};
 use crate::dng::Layout;
 use crate::tiff::tags::*;
@@ -270,7 +270,7 @@ pub(crate) fn a100(tiff: &Tiff, ifd0: &Ifd, max_pixels: usize) -> Result<Image> 
         area: (0, 0, w as u32, rows as u32),
         crop: (0, 0, w as u32, rows as u32),
         black: None,
-        white: Some(4095.0),
+        white: White::Stated(4095.0),
     })
 }
 

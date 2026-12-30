@@ -11,7 +11,7 @@
 pub(crate) mod lines;
 
 use crate::camera::phaseone::lines::{row, sv2_row};
-use crate::camera::{self, Image, balance};
+use crate::camera::{self, Image, White, balance};
 use crate::develop::fit;
 use crate::{Error, Raw, Result};
 use rayon::prelude::*;
@@ -214,7 +214,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area: full,
         crop,
         black,
-        white: Some(65535.0),
+        white: White::Stated(65535.0),
     };
     let orientation = turned(&dir);
     // The wrapping TIFF holds an RGB thumbnail to fit the colour to.

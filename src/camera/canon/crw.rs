@@ -2,7 +2,7 @@
 //! 64-sample blocks of Huffman-coded differences, the low two bits of 12-bit samples, when
 //! kept, stored apart before them.
 
-use crate::camera::{self, Image, Packing};
+use crate::camera::{self, Image, Packing, White};
 use crate::develop::{cmyg, fit};
 use crate::shot::date_after_1970;
 use crate::{Error, Raw, Result, Shot, geometry};
@@ -198,7 +198,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         hint: Some([0, 1, 1, 2]),
         area,
         crop: (0, 0, area.2, area.3),
-        white: Some(if low { 4095.0 } else { 1023.0 }),
+        white: White::Stated(if low { 4095.0 } else { 1023.0 }),
     };
     let orientation = orientation(bytes).unwrap_or(1);
     Ok(camera::finish_fitted(
@@ -231,7 +231,7 @@ fn uncompressed(samples: &[u8], w: usize, h: usize, previews: &[&[u8]]) -> Resul
         area: full,
         crop: full,
         black: Some([BLACK; 4]),
-        white: Some(1023.0),
+        white: White::Stated(1023.0),
     };
     let image = cmyg::developed(image, &PATTERN, 2)
         .ok_or_else(|| Error::Unsupported("Canon CRW filter is not supported".into()))?;

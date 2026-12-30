@@ -1110,7 +1110,7 @@ mod tests {
             area: raw.active_area,
             crop: raw.crop,
             black: None,
-            white: Some(raw.white[0]),
+            white: crate::camera::White::Stated(raw.white[0]),
         };
         let found = crate::camera::finish_fitted(image, &previews, 1);
         assert_that!(found.cfa, eq(raw.cfa));
@@ -1676,7 +1676,7 @@ mod tests {
                 area: raw.active_area,
                 crop: raw.crop,
                 black: None,
-                white: Some(raw.white[0]),
+                white: crate::camera::White::Stated(raw.white[0]),
             };
             let made = crate::camera::finish_fitted(image, &Previews::new(&[], &shown, ""), 1);
             made.cfa.unwrap().at(0, 0)

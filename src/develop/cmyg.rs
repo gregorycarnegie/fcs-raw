@@ -2,7 +2,7 @@
 //! emerald): interpolated to red, green and blue samples, so the rest of the pipeline sees a
 //! three-sample image whose colour is fitted to the preview as any other.
 
-use crate::camera::Image;
+use crate::camera::{Image, White};
 
 /// What the output's zero sits on, so differences below black are not clipped.
 const PEDESTAL: f32 = 256.0;
@@ -88,7 +88,10 @@ fn develop(
         hint: None,
         black: Some([PEDESTAL; 4]),
         // The sensor's range, on the same scale: an RGB unit is a filter sample's.
-        white: image.white.map(|w| PEDESTAL + w - black),
+        white: match image.white {
+            White::Stated(w) => White::Stated(PEDESTAL + w - black),
+            unstated => unstated,
+        },
         ..image
     }
 }
@@ -130,7 +133,7 @@ mod tests {
             area: (0, 0, w as u32, h as u32),
             crop: (0, 0, w as u32, h as u32),
             black: Some([black; 4]),
-            white: Some(4095.0),
+            white: White::Stated(4095.0),
         }
     }
 
@@ -150,7 +153,7 @@ mod tests {
         assert_that!((out.cfa.is_none(), out.hint), eq((true, None)));
         assert_that!(out.data.len(), eq(w * h * 3));
         assert_that!(out.black, some(eq([PEDESTAL; 4])));
-        assert_that!(out.white, some(eq(PEDESTAL + 4095.0 - 34.0)));
+        assert_that!(out.white, eq(White::Stated(PEDESTAL + 4095.0 - 34.0)));
         // Interior pixels see every colour; the corners fall back on a mean.
         for y in 1..h - 1 {
             for x in 1..w - 1 {

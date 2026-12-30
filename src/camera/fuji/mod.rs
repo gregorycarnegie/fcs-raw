@@ -6,7 +6,7 @@
 mod raf_lines;
 mod rafc;
 
-use crate::camera::{self, Image, balance};
+use crate::camera::{self, Image, White, balance};
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result};
@@ -216,7 +216,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area: (0, 0, w as u32, h as u32),
         crop,
         black,
-        white: None,
+        white: White::Bits(bits),
     };
     let raw = camera::finish_fitted(image, &fitting, orientation);
     Ok(Raw { partial, ..raw })
@@ -344,7 +344,7 @@ fn bare(
                 hint: None,
                 area: (0, 0, w as u32, h as u32),
                 crop,
-                white: None,
+                white: White::Bits(16),
             },
             None,
         ));
@@ -377,7 +377,7 @@ fn bare(
 /// main ones clipped rolling off above the knee instead. (Fitting `wide` itself would set
 /// the recovered highlights against the preview's tone-compressed ones and darken it all.)
 fn widen(raw: &mut Raw, wide: Image) {
-    let (Some(white), true) = (wide.white, wide.data.len() == raw.data.len()) else {
+    let (White::Stated(white), true) = (wide.white, wide.data.len() == raw.data.len()) else {
         return;
     };
     raw.exposure += (white / raw.white[0]).log2();
@@ -610,7 +610,7 @@ pub(crate) fn upright(
         area: (0, 0, wo as u32, ho as u32),
         crop: (0, 0, wo as u32, ho as u32),
         black: None,
-        white: Some(white),
+        white: White::Stated(white),
     })
 }
 
@@ -722,7 +722,7 @@ pub(crate) mod tests {
         );
         assert_that!((image.width, image.height), eq((wo, ho)));
         assert_that!(image.data.iter().all(|&v| v == 1000), eq(true));
-        assert_that!(image.white, some(eq(2047.0 - 100.0)));
+        assert_that!(image.white, eq(White::Stated(2047.0 - 100.0)));
     }
 
     /// A RAF without a preview: its header `table`, and its raw section's `entries` and samples.

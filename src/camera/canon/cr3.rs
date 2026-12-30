@@ -8,7 +8,7 @@
 use crate::camera::canon::cr3_lines::{Lines, qp_values};
 use crate::camera::canon::cr3_wavelet::{Level, RUN, Rows, Spare};
 use crate::camera::canon::timed_records::record;
-use crate::camera::{self, Image, balance};
+use crate::camera::{self, Image, White, balance};
 use crate::develop::fit;
 use crate::tiff::Tiff;
 use crate::{Cfa, Error, Raw, Result, Shot};
@@ -998,7 +998,7 @@ pub(crate) fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
         area,
         crop: (0, 0, area.2, area.3),
         black,
-        white: None,
+        white: White::Bits(14), // the only depth read
     };
     let raw = camera::finish_fitted(image, &previews, orientation);
     Ok(Raw { partial, ..raw })

@@ -16,7 +16,8 @@ use crate::bits::chains::{self, Stored};
 use crate::bits::huffman::Huffman;
 use crate::camera::ycc::{self, ycc_rgb};
 use crate::camera::{
-    Image, NIKON, Packing, four, maker_note_ifd, note_preview, strips, unpack_as, unpack_guess,
+    Image, NIKON, Packing, White, four, maker_note_ifd, note_preview, strips, unpack_as,
+    unpack_guess,
 };
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff, reads};
@@ -262,7 +263,7 @@ pub(crate) fn scan(tiff: &Tiff, ifds: &[Ifd], max_pixels: usize) -> Result<Image
         area: (0, 0, w as u32, h as u32),
         crop: (0, 0, w as u32, h as u32),
         black: None,
-        white: Some(65535.0),
+        white: White::Stated(65535.0),
     })
 }
 

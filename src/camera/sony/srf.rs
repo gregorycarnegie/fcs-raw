@@ -7,7 +7,7 @@
 //! its Foveon code "free for all uses". The offsets, the generator and white are its; the
 //! frame, the black level and the development are fcs-raw's own.
 
-use crate::camera::Image;
+use crate::camera::{Image, White};
 use crate::develop::cmyg;
 use crate::{Error, Result};
 use std::ops::Range;
@@ -90,7 +90,7 @@ pub(crate) fn image(file: &[u8], w: usize, h: usize, max_pixels: usize) -> Resul
         area: (0, 0, w as u32, h as u32),
         crop: (PICTURE.start as u32, 0, PICTURE.len() as u32, h as u32),
         black: Some([black; 4]),
-        white: Some(WHITE),
+        white: White::Stated(WHITE),
     };
     Ok(cmyg::emerald(image, FILTER))
 }

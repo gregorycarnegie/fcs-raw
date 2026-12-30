@@ -1,7 +1,7 @@
 //! From a format's samples to a finished [`Raw`]: its filter, black, white, and the colour
 //! fitted to the embedded preview.
 
-use super::Image;
+use super::{Image, White};
 use crate::develop::{DEFAULT_TONE_CURVE, demosaic::Cfa, fit};
 use crate::geometry::Rect;
 use crate::raw::{Black, ColorSource, Raw};
@@ -128,6 +128,45 @@ pub(crate) fn filter_of(image: &Image) -> [u8; 4] {
     }
 }
 
+/// The white level of a mosaic whose file states none, from its rows, their brightest sample and
+/// how many bits it has. Where highlights clipped it is that sample, as sensors fill well before
+/// their bits do (an EOS 7D Mark II at 13583 of 16383). Where none did, that is no more than the
+/// brightest thing in the photo, and as white would clip the colours that white balance lifts
+/// past it: a dim sky turned teal.
+fn unstated_white<'a>(rows: impl ParallelIterator<Item = &'a [u16]>, top: u16, bits: u32) -> f32 {
+    let top = usize::from(top);
+    // Some makers' samples go a little past the top of their bits: Panasonic's by 2, Sony's by 245.
+    let holds = |bits: &u32| top <= (1 << bits) + (1 << bits) / 64;
+    let known = Some(bits).filter(|b| (9..16).contains(b));
+    let bits = known.into_iter().chain([12, 14]).find(holds).unwrap_or(16);
+    let most = (1usize << bits) - 1;
+    if top >= most * 9 / 10 {
+        return top as f32;
+    }
+    // How many samples each of the brightest levels has.
+    let from = top * 9 / 10;
+    let none = || vec![0usize; top - from + 1];
+    let tally = |mut counts: Vec<usize>, row: &[u16]| {
+        for at in row.iter().filter_map(|&v| usize::from(v).checked_sub(from)) {
+            counts[at] += 1;
+        }
+        counts
+    };
+    let add = |a: Vec<usize>, b: Vec<usize>| a.iter().zip(b).map(|(a, b)| a + b).collect();
+    let counts = rows.fold(none, tally).reduce(none, add);
+    // Clipped samples share a level at the very top: most of the bright ones, or many more than
+    // the levels about it have.
+    let near = &counts[top * 99 / 100 - from..];
+    let most_at_one = near.iter().max().unwrap_or(&0);
+    let levels = counts.iter().filter(|&&n| n > 0).count();
+    let bright = counts.iter().sum::<usize>();
+    let spike = most_at_one * 2 >= bright || most_at_one * levels >= bright * 4;
+    match spike && near.iter().sum::<usize>() >= 30 {
+        true => top as f32,
+        false => most as f32,
+    }
+}
+
 /// The filters to try besides `guess`: red and blue the other way round, and the greens on the
 /// other diagonal. Not those for a `stated` filter, whose greens the samples agree with: they
 /// would have the samples averaged again, a tenth of the time an RW2 takes.
@@ -164,14 +203,26 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
     // A file may state its sensor's filter all the same (Nikon's small raw).
     let cfa = image.cfa.or(guess.map(Cfa::bayer)).filter(|_| cpp == 1);
     let (ax, ay, aw, ah) = image.area;
-    let white = image.white.unwrap_or_else(|| {
-        let rows = (ay as usize..(ay + ah) as usize).into_par_iter();
-        let top = rows.map(|y| {
-            let row = &image.data[(y * image.width + ax as usize) * cpp..][..aw as usize * cpp];
-            row.iter().fold(0, |top, &v| v.max(top))
-        });
-        f32::from(top.max().unwrap_or(0))
-    });
+    // With the photo's own brightest sample, where white is above it for want of a stated one.
+    let (white, top) = match image.white {
+        White::Stated(white) => (white, white),
+        White::Bits(bits) => {
+            let row = |y: u32| {
+                let at = (y as usize * image.width + ax as usize) * cpp;
+                &image.data[at..][..aw as usize * cpp]
+            };
+            let tops = (ay..ay + ah).into_par_iter();
+            let tops = tops.map(|y| row(y).iter().fold(0, |top, &v| v.max(top)));
+            let top = tops.max().unwrap_or(0);
+            // shortcut: clipped or not, for a small raw. Colour made from its luma and chroma has
+            // no level that clipped samples share; read the maker's own white for these.
+            let white = match cpp {
+                1 => unstated_white((ay..ay + ah).into_par_iter().map(row), top, bits),
+                _ => f32::from(top),
+            };
+            (white, f32::from(top))
+        }
+    };
     let black = image.black.unwrap_or([0.0; 4]);
     let mut raw = Raw {
         lens: None,
@@ -241,6 +292,7 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         fitted
     });
     let fitted = fitted.map(|(f, _)| (f, ColorSource::Preview));
+    let seen = fitted.is_some();
     if let Some((f, source)) = fitted.or_else(|| {
         let unseen = fit::unseen(&raw, previews.prior, previews.as_shot)?;
         Some((unseen, ColorSource::Maker))
@@ -249,6 +301,13 @@ pub(crate) fn finish_fitted(image: Image, previews: &fit::Previews, orientation:
         raw.xyz_to_cam = Some(f.xyz_to_cam);
         raw.neutral = f.neutral;
         raw.exposure = f.exposure;
+    }
+    if !seen {
+        // No preview says how bright the photo is: its brightest sample is as bright as white.
+        let black = raw.black.levels.iter().sum::<f32>() / raw.black.levels.len() as f32;
+        raw.exposure += ((raw.white[0] - black) / (top - black).max(1.0))
+            .log2()
+            .max(0.0);
     }
     raw
 }
