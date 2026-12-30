@@ -129,6 +129,14 @@ photo medians is ΔE00 2.9 and the worst single patch is 15.3. Keep these charts
   The other 18 are listed apart. No covered chart is in tungsten light. See
   [COLOR.md](docs/COLOR.md#cameras-with-measured-colours).
 
+- [x] Correct skin in warm light, as version 2 of the measured colours, and check it from spectra at
+  every release.
+  **Result** — `measured_colors: 2`. ΔE00 of pale, medium and deep skin under bulbs 2.3, 2.3 and 1.8
+  before, 0.8, 0.8 and 0.7 after. See [COLOR.md](docs/COLOR.md#skin-in-warm-light).
+- [ ] Make version 2 the default, once raw portraits in tungsten, warm LED and mixed light have been
+  judged with it and without: pale, medium and deep skin, on several of the measured cameras.
+  **Not done** — There are no such portraits here.
+
 ### Embedded lens corrections and remaining MakerNotes
 
 - [ ] Decode embedded in-camera lens correction parameters for distortion, lateral chromatic

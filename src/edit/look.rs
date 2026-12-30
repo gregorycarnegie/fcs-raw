@@ -69,7 +69,11 @@ impl<'a> Colours<'a> {
         };
         let bundled = || {
             let name = |v: &'a Option<String>| v.as_deref().unwrap_or_default();
-            ColorProfile::measured(name(&raw.shot.make), name(&raw.shot.model))
+            ColorProfile::measured(
+                name(&raw.shot.make),
+                name(&raw.shot.model),
+                params.measured_colors,
+            )
         };
         let maker = || {
             let make = raw.shot.make.as_deref().unwrap_or_default();

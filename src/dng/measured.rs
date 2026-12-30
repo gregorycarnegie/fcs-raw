@@ -94,6 +94,40 @@ const SAME: &[(&str, &str)] = &[
     ("GFX100S", "GFX 100"),
 ];
 
+/// What version 2 of these colours does to skin in tungsten light, which a matrix leaves too pink:
+/// the degrees its hue is turned by, and what its saturation and value are times. Pale skin's, then
+/// deep skin's. One for all cameras, from `examples/calibrate.rs` and the skin of 100 people that
+/// NIST measured (doi:10.18434/M38597).
+const SKIN: [[f32; 3]; 2] = [[3.90, 1.17, 1.0], [2.13, 1.10, 1.0]];
+
+/// How many hues, saturations and values the map of [`skin`] has.
+pub(super) const SKIN_DIVISIONS: [usize; 3] = [24, 9, 1];
+
+/// [`SKIN`] as a hue/saturation map. Skin has hues of 10 to 30 degrees, and is the less saturated
+/// the paler it is, however it is exposed. The map does it all from hue 15 to 30 and saturation 1/4
+/// to 1/2, and nothing by hue 0 and 45 or saturation 0 and 3/4.
+pub(super) fn skin() -> Vec<[f32; 3]> {
+    let [hues, saturations, _] = SKIN_DIVISIONS;
+    let much = [0.0, 0.5, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0];
+    let entry = |i: usize| {
+        let (hue, saturation) = (i / saturations, i % saturations);
+        let much = if hue == 1 || hue == 2 {
+            much[saturation]
+        } else {
+            0.0
+        };
+        let [turn, more, value] = SKIN[usize::from(saturation >= 4)];
+        [turn * much, 1.0 + (more - 1.0) * much, value]
+    };
+    (0..hues * saturations).map(entry).collect()
+}
+
+/// Each camera's maker and model.
+#[cfg(test)]
+pub(super) fn cameras() -> impl Iterator<Item = (&'static str, &'static str)> + Clone {
+    CAMERAS.iter().map(|(make, model, ..)| (*make, *model))
+}
+
 /// The row of the camera a file names, by its maker and model as the camera writes them.
 pub(super) fn of(make: &str, model: &str) -> Option<&'static Row> {
     let start = |text: &str, with: &str| {

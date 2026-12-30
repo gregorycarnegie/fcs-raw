@@ -411,8 +411,14 @@ impl ColorProfile {
 
     /// The profile measured for the camera a file names, of those this crate has.
     #[cfg(feature = "edit")]
-    pub(crate) fn measured(make: &str, model: &str) -> Option<Self> {
+    pub(crate) fn measured(make: &str, model: &str, version: u32) -> Option<Self> {
         let (maker, name, colours, forward) = super::measured::of(make, model)?;
+        let skin = version > 1;
+        // In daylight skin stays as it is: a map that changes nothing, to blend with.
+        let map = |light| match light {
+            17 => super::measured::skin(),
+            _ => vec![[0.0, 1.0, 1.0]; super::measured::SKIN_DIVISIONS.iter().product()],
+        };
         let of = |m: &[i16; 9]| matrix(&m.map(|v| f64::from(v) / 1e4));
         let calibrations = [17, 21].into_iter().zip(colours.iter().zip(forward));
         let calibrations = calibrations.filter_map(|(light, (colour, forward))| {
@@ -423,16 +429,19 @@ impl ColorProfile {
                 cm: of(colour)?,
                 cc: IDENTITY,
                 fm: of(forward),
-                map: None,
+                map: skin.then(|| map(light)),
             })
         });
         Some(Self {
-            name: Some(format!("{maker} {name}, rawtoaces-data")),
+            name: Some(format!(
+                "{maker} {name}, rawtoaces-data{}",
+                if skin { ", warm skin" } else { "" }
+            )),
             camera: Some(model.to_owned()),
             calibrations: calibrations.collect(),
             analog_balance: [1.0; 3],
             signature: String::new(),
-            shape: None,
+            shape: skin.then_some((super::measured::SKIN_DIVISIONS, false)),
             look_table: None,
             tone_curve: None,
             exposure_offset: 0.0,
@@ -1085,12 +1094,95 @@ pub(crate) mod tests {
     #[gtest]
     fn measured_colours_have_a_white() {
         for (make, model) in [("Canon", "EOS R5"), ("FUJIFILM", "X-T4"), ("ARRI", "D21")] {
-            let profile = ColorProfile::measured(make, model).unwrap();
+            let profile = ColorProfile::measured(make, model, 1).unwrap();
             expect_that!(profile.calibrations, len(eq(2)));
             for calibration in &profile.calibrations {
                 let white = color::apply(&calibration.fm.unwrap(), [1.0; 3]);
                 let near = |v| near(v, 2e-3);
                 expect_that!(white, elements_are![near(0.9642), near(1.0), near(0.8251)]);
+            }
+        }
+    }
+
+    /// Version 2 of every camera's measured colours changes skin, in warm light, and nothing else.
+    #[gtest]
+    fn warm_skin_alone_is_changed() {
+        let xy = |kelvin: f32| {
+            // On the Planckian locus: Kim et al.'s cubic, from 1667 to 4000 K.
+            let t = 1000.0 / kelvin;
+            let x = ((-0.266_123_9 * t - 0.234_358_9) * t + 0.877_695_6) * t + 0.179_910;
+            let y = ((-0.954_947_6 * x - 1.374_185_9) * x + 2.091_37) * x - 0.167_488_67;
+            Light::Xy([x, y])
+        };
+        let cameras = crate::dng::measured::cameras();
+        expect_that!(cameras.clone().count(), eq(52));
+        for (make, model) in cameras {
+            let [one, two] = [1, 2].map(|v| ColorProfile::measured(make, model, v).unwrap());
+            let map = |light| {
+                let [one, two] = [&one, &two].map(|p| p.lit(light).unwrap());
+                assert!(one.hue_sat_map.is_none());
+                expect_that!(two.xyz_to_cam, eq(one.xyz_to_cam), "{model}");
+                two.hue_sat_map.unwrap()
+            };
+            let (bulb, dusk, day) = (
+                map(xy(2700.0)),
+                map(xy(3900.0)),
+                map(Light::Xy(color::D65_XY)),
+            );
+            // Of hue, saturation and value, linear ProPhoto RGB: how far it turns, and how much
+            // more saturated it gets.
+            let change = |map: &HueSatMap, hue: f32, saturation: f32, value: f32| {
+                let (h, s, v) = color::hsv(map.apply(color::rgb_of(hue / 60.0, saturation, value)));
+                expect_that!(v, near(value, 1e-5));
+                let turn = (h * 60.0 - hue + 180.0).rem_euclid(360.0) - 180.0;
+                [turn, s / saturation.max(1e-6)]
+            };
+            // Pale skin and deep, as light as day or nearly black: the same.
+            for value in [0.02, 0.3, 0.9] {
+                for (saturation, much) in [(0.32, [3.90, 1.17]), (0.5, [2.13, 1.10])] {
+                    let [turn, more] = change(&bulb, 20.0, saturation, value);
+                    expect_that!(turn, near(much[0], 0.01), "{model}");
+                    expect_that!(more, near(much[1], 0.002), "{model}");
+                    let [some, _] = change(&dusk, 20.0, saturation, value);
+                    expect_that!(some, all![gt(0.3 * turn), lt(0.7 * turn)], "{model}");
+                    let [none, same] = change(&day, 20.0, saturation, value);
+                    expect_that!(none, near(0.0, 0.01), "{model}");
+                    expect_that!(same, near(1.0, 1e-3), "{model}");
+                }
+            }
+            // Grey, and what is as warm as skin but stronger; then the other hues.
+            let warm = [(20.0, 0.0), (20.0, 0.76), (30.0, 0.88), (42.0, 0.9)];
+            let others = (3..24).map(|n| (n as f32 * 15.0, 0.4));
+            for (hue, saturation) in warm.into_iter().chain(others) {
+                let rgb = color::rgb_of(hue / 60.0, saturation, 0.4);
+                for (got, was) in bulb.apply(rgb).iter().zip(rgb) {
+                    expect_that!(*got, near(was, 1e-5), "{model} {hue} {saturation}");
+                }
+            }
+        }
+    }
+
+    /// Colours keep their order through the map, so that no shading of a face turns back on itself.
+    #[gtest]
+    fn warm_skin_is_changed_smoothly() {
+        let map = HueSatMap {
+            divisions: crate::dng::measured::SKIN_DIVISIONS,
+            srgb_value: false,
+            entries: crate::dng::measured::skin(),
+        };
+        let of = |hue: f32, saturation: f32| {
+            let (h, s, _) = color::hsv(map.apply(color::rgb_of(hue / 60.0, saturation, 0.5)));
+            (h * 60.0, s)
+        };
+        for a in 1..99 {
+            for b in 1..99 {
+                let (hue, saturation) = (b as f32 * 0.5, a as f32 / 100.0);
+                let here = of(hue, saturation);
+                expect_that!(of(hue + 0.5, saturation).0 - here.0, all![gt(0.3), lt(0.7)]);
+                expect_that!(
+                    of(hue, saturation + 0.01).1 - here.1,
+                    all![gt(0.006), lt(0.014)]
+                );
             }
         }
     }

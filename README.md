@@ -350,7 +350,8 @@ tools/corpus/release.ps1 -Record -Out <folder for the last release's results>
 tools/corpus/release.ps1 -Baseline <that folder>
 ```
 
-Both take the photos from `FCS_RAW_CORPUS` and `FCS_RAW_SAMPLES`. A missing or empty folder, a missing
+Both take the photos from `FCS_RAW_CORPUS` and `FCS_RAW_SAMPLES`, and the spectra of skin that colours are
+checked with from `FCS_RAW_SPECTRA`, which `tools/spectra/convert.py` makes. A missing or empty folder, a missing
 photo or `FCS_RAW_EVERY` is an error there, where the tests alone would skip.
 
 The first two say how many files they compared, or that they were skipped. The last two list full

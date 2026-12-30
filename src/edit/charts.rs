@@ -3,7 +3,7 @@
 //! docs/COLOR.md has the results.
 
 #[path = "../../tests/required/mod.rs"]
-mod required;
+pub(super) mod required;
 
 use super::*;
 use crate::develop::color;

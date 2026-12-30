@@ -7,6 +7,7 @@
 param(
     [string] $Corpus = $env:FCS_RAW_CORPUS,
     [string] $Samples = $env:FCS_RAW_SAMPLES,
+    [string] $Spectra = $env:FCS_RAW_SPECTRA,
     [string] $Baseline,
     [string] $Out = 'target/release-check',
     [int] $Shards = 6,
@@ -18,7 +19,7 @@ $manifest = Join-Path $PSScriptRoot 'manifest.tsv'
 $timed = Join-Path $root 'tools/libraw/files.txt'
 
 if ($env:FCS_RAW_EVERY) { throw "A release check takes every file: unset FCS_RAW_EVERY" }
-foreach ($folder in @{ FCS_RAW_CORPUS = $Corpus; FCS_RAW_SAMPLES = $Samples }.GetEnumerator()) {
+foreach ($folder in @{ FCS_RAW_CORPUS = $Corpus; FCS_RAW_SAMPLES = $Samples; FCS_RAW_SPECTRA = $Spectra }.GetEnumerator()) {
     if (!$folder.Value) { throw "$($folder.Key) is not set" }
     if (!(Test-Path $folder.Value -PathType Container)) { throw "$($folder.Key): no folder $($folder.Value)" }
     if (!(Get-ChildItem $folder.Value -Recurse -File | Select-Object -First 1)) { throw "$($folder.Key): $($folder.Value) is empty" }
@@ -105,9 +106,9 @@ try {
     if ($LASTEXITCODE) { throw 'Files are not as the manifest says' }
 
     Invoke-Checked 'The tests on photos' {
-        cargo nextest run --locked --cargo-profile photos --no-fail-fast --test corpus --test rawler_parity --lib -E 'binary(corpus) + binary(rawler_parity) + test(charts_come)'
+        cargo nextest run --locked --cargo-profile photos --no-fail-fast --test corpus --test rawler_parity --lib -E 'binary(corpus) + binary(rawler_parity) + test(charts_come) + test(skin_comes_out)'
     }
-    Add-Content $summary "`nThe tests on photos passed: corpus, parity with rawler, and colour charts."
+    Add-Content $summary "`nThe tests on photos passed: corpus, parity with rawler, colour charts, and skin by its spectra."
     Get-Content $summary
 }
 finally { Pop-Location }

@@ -65,6 +65,8 @@ mod scopes;
 #[cfg(test)]
 mod scopes_tests;
 mod sensor;
+#[cfg(test)]
+mod skin;
 pub mod stage;
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,13 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Added
+
+- `DevelopParams::measured_colors` can be 2: `Rendering::Calibrated` and `Rendering::Neutral` then turn skin
+  from the pink that tungsten light gives it on the 63 cameras with measured colours. By the spectra of
+  2202 people its error there goes from about 2.3 to 0.8 (ΔE00). New edits still have 1, until it has been
+  judged on portraits, and saved ones do not change.
+
 ### Fixed
 
 - Dim photos no longer lose colour in their brightest parts, as a blue sky that turned teal did, when the

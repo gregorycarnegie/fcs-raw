@@ -2,8 +2,8 @@ name: Photos
 
 # What a release candidate does with real photographs, against the last release. It needs a computer
 # that has them: a self-hosted runner with the label `raw-photos`, and FCS_RAW_CORPUS,
-# FCS_RAW_SAMPLES and FCS_RAW_BASELINE (what `release.ps1 -Record` wrote for the last release) in the
-# runner's environment. Never on pull requests: those would run a stranger's code there.
+# FCS_RAW_SAMPLES, FCS_RAW_SPECTRA (what tools/spectra/convert.py writes) and FCS_RAW_BASELINE (what
+# `release.ps1 -Record` wrote for the last release) in the runner's environment. Never on pull requests: those would run a stranger's code there.
 on:
   workflow_dispatch:
   workflow_call:

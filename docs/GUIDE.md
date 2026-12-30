@@ -150,6 +150,8 @@ The lens data of Olympus, Panasonic and Nikon Z cameras was not read by version 
 opened with `optics.lens_data` at 1, which leaves that data out, and so keep their look; set it to 2
 to have it. New recipes have 2. In the same way `measured_colors` is 0 in them, and 1 in new ones: the
 calibrated and neutral renderings then use this crate's own profile of the camera, for the models it has.
+Set it to 2 for the same with [skin put right in warm light](COLOR.md#skin-in-warm-light). That is not yet
+what new recipes have, as it has not been judged on portraits. Version 0.3.0 refuses recipes with 2.
 
 Likewise, those that take noise out are opened with `detail.coarse_previews`, and look in small
 pictures as they did. New recipes go without: their small pictures are nearer to the full size, and

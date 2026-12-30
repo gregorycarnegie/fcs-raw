@@ -74,6 +74,80 @@ them under 2.0 and 8.0. Cyan gains most. Skin is a little further off, 3.0 for 2
 taken in tungsten light, so nothing here checks that half of the profiles on a photo. The other 18 photos
 are of cameras without measurements, and are as in the first table.
 
+### Skin in warm light
+
+A matrix leaves skin too pink in the light of a bulb: by 4 to 7 degrees of hue on these cameras, and its
+colour a little weak. `DevelopParams::measured_colors` at 2 puts that right. New edits have 1, without the
+correction, until it has been looked at on portraits of many complexions in such light, which has not
+been done.
+
+**What it does.** A hue/saturation map, blended with one that changes nothing by the light's temperature
+as a DCP's two are: all of it at 2856 K and warmer, half at about 3950 K, none at 6500 K. Pale skin is
+turned 3.9 degrees from pink and gets 17% more saturated, deep skin 2.1 degrees and 10%, in the hue and
+saturation of linear ProPhoto RGB. Which is which goes by saturation and not by brightness, so that a
+dark photo of a pale face is not taken for a deep one. Hues past 0 and 45 degrees and saturations over
+3/4 stay as they are, and so do greys.
+
+**How it was found.** By `examples/calibrate.rs`, from the reflectance of 100 people's forearms that NIST
+measured (<https://doi.org/10.18434/M38597>) and the cameras' sensitivities: for each camera, what brings
+their skin closest to how a person sees it in illuminant A, eyes used to that light (Bradford). It is the
+middle one of the 52 cameras' for all of them: under most LEDs that does better than each camera's own.
+
+**How it was checked.** From spectra alone, each camera by the way the editor takes its colours, in 22
+kinds of light. Skin is NIST's and, not fitted to, the cheeks and foreheads of 2102 people in the
+International Skin Spectra Archive (<https://doi.org/10.6084/m9.figshare.28228571>). What is not skin:
+the 190 training reflectances, 307 flowers, fruits, leaves, barks and stones
+(<https://doi.org/10.5281/zenodo.5217752>), and 74 bricks, tiles, roofs and pavings
+(<https://doi.org/10.5281/zenodo.4263842>); 51 of them have the colours of skin. The lamps are the CIE's.
+ΔE00 from version 1 to version 2: of the middle spectrum and the 95th of 100, on the middle camera and
+lamp; of the worst spectrum on the worst camera; and of the middle one from its daylight colour instead
+of what is seen in that light.
+
+| Light | | Middle | 95th of 100 | Worst | Middle, from daylight's |
+|---|---|---|---|---|---|
+| Bulbs, 2200 to 3200 K | Pale skin | 2.3 → 0.8 | 2.7 → 1.5 | 5.8 → 5.2 | 3.7 → 2.6 |
+|  | Medium skin | 2.3 → 0.8 | 2.7 → 1.4 | 7.3 → 6.0 | 3.7 → 2.5 |
+|  | Deep skin | 1.8 → 0.7 | 2.2 → 1.0 | 7.1 → 5.4 | 2.6 → 1.9 |
+|  | Skin-coloured things | 1.2 → 0.9 | 2.4 → 1.9 | 16.4 → 16.4 | 0.9 → 1.3 |
+|  | Other things | 1.6 → 1.6 | 4.6 → 4.5 | 19.1 → 19.1 | 1.6 → 1.6 |
+| LEDs under 3500 K | Pale skin | 1.7 → 1.4 | 2.2 → 2.0 | 5.9 → 5.7 | 1.9 → 2.2 |
+|  | Medium skin | 1.7 → 1.2 | 2.2 → 1.8 | 6.1 → 5.3 | 1.5 → 1.9 |
+|  | Deep skin | 1.2 → 1.0 | 1.6 → 1.4 | 4.8 → 4.2 | 1.2 → 1.8 |
+|  | Skin-coloured things | 1.0 → 1.1 | 2.0 → 2.1 | 5.9 → 5.8 | 1.6 → 1.9 |
+|  | Other things | 1.7 → 1.7 | 4.2 → 4.1 | 15.5 → 12.0 | 1.9 → 1.9 |
+| Fluorescent, under 3500 K | Pale skin | 1.8 → 1.0 | 2.4 → 1.7 | 5.2 → 4.0 | 2.0 → 3.1 |
+|  | Medium skin | 1.7 → 1.0 | 2.3 → 1.5 | 5.3 → 4.6 | 1.9 → 2.7 |
+|  | Deep skin | 1.2 → 0.8 | 1.7 → 1.2 | 4.0 → 3.2 | 1.5 → 2.6 |
+|  | Skin-coloured things | 1.0 → 1.1 | 1.9 → 1.9 | 6.3 → 5.9 | 1.8 → 2.5 |
+|  | Other things | 1.8 → 1.8 | 4.1 → 4.0 | 15.7 → 11.1 | 2.5 → 2.5 |
+| Half bulb, half daylight | Pale skin | 1.0 → 0.8 | 1.3 → 1.0 | 3.4 → 3.0 | 1.5 → 1.5 |
+|  | Medium skin | 0.9 → 0.7 | 1.2 → 0.9 | 3.2 → 2.7 | 1.5 → 1.4 |
+|  | Deep skin | 0.6 → 0.5 | 0.9 → 0.8 | 2.4 → 2.0 | 1.2 → 1.2 |
+|  | Skin-coloured things | 0.4 → 0.6 | 1.1 → 1.1 | 3.5 → 3.4 | 0.6 → 0.9 |
+|  | Other things | 0.8 → 0.8 | 2.7 → 2.6 | 11.4 → 8.4 | 1.0 → 1.0 |
+| Daylight | Pale skin | 1.3 → 1.2 | 1.5 → 1.4 | 4.2 → 4.2 | 1.1 → 1.1 |
+|  | Medium skin | 1.2 → 1.1 | 1.5 → 1.3 | 3.9 → 3.9 | 1.0 → 1.0 |
+|  | Deep skin | 0.9 → 0.9 | 1.2 → 1.1 | 3.1 → 3.1 | 0.7 → 0.6 |
+|  | Skin-coloured things | 0.6 → 0.6 | 1.3 → 1.3 | 3.6 → 3.6 | 0.4 → 0.5 |
+|  | Other things | 0.9 → 0.9 | 2.4 → 2.4 | 8.8 → 7.5 | 0.8 → 0.8 |
+
+The test fails if skin gets worse by more than 0.1 anywhere, or other things by more than 0.05 (0.3 if they
+have the colours of skin). The largest loss of skin is deep skin's in cool white fluorescent light, 0.99
+to 1.05.
+
+    python tools/spectra/convert.py <sources> <folder>
+    FCS_RAW_SPECTRA=<folder> cargo nextest run --release skin_comes_out --no-capture
+
+**What is not known.**
+
+- Whether portraits look better: see above. Spectra leave out make-up, shine and light from the walls.
+- Cloth, leather and cut wood. No open spectra of them were found, and in photos they change slightly
+  where they have the colours of skin.
+- Printed skin is not skin. A chart's dark skin patch goes further from its published colour in tungsten
+  light, by about 0.9, and its light skin patch comes about 1 closer.
+- Under fluorescent lamps and LEDs skin gets closer to how it looks there, but further from how it looks
+  in daylight.
+
 ## Profiles, compared with Adobe's DNG SDK
 
 `dng_validate` of the DNG SDK 1.7.1 was built and run, not read, on made-up DNGs with every part of

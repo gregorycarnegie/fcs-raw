@@ -1044,9 +1044,36 @@ fn a_measured_camera_has_its_own_colours_where_none_are_given() {
         expect_that!(is.source, eq(source));
         expect_that!(one != two, eq(name.is_some()), "{model}");
     }
-    // The picture the camera made still goes first where it is asked for.
     raw.shot.make = Some("Canon".into());
     raw.shot.model = Some("Canon EOS 5D".into());
+    // Version 2 is another picture in the light of a bulb, and is known by its name.
+    let warm = DevelopParams {
+        measured_colors: 2,
+        white_balance: WhiteBalance::Temperature {
+            kelvin: 2700.0,
+            tint: 0.0,
+        },
+        ..neutral.clone()
+    };
+    let (is, one) = used(&raw, &warm);
+    let two = used(
+        &raw,
+        &DevelopParams {
+            measured_colors: 1,
+            ..warm
+        },
+    );
+    expect_that!(
+        is.name.as_deref(),
+        some(eq("Canon EOS 5D, rawtoaces-data, warm skin"))
+    );
+    expect_that!(is.source, eq(crate::ColorSource::Measured));
+    expect_that!(
+        two.0.name.as_deref(),
+        some(eq("Canon EOS 5D, rawtoaces-data"))
+    );
+    expect_true!(one != two.1);
+    // The picture the camera made still goes first where it is asked for.
     let (is, _) = used(&raw, &DevelopParams::default());
     expect_that!(is.source, eq(crate::ColorSource::Preview));
     // And what an edit was made with, whatever there is now.

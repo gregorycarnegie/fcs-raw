@@ -560,7 +560,7 @@ pub(crate) fn hsv([r, g, b]: [f32; 3]) -> (f32, f32, f32) {
 }
 
 /// RGB of hue `h` (any multiple of 6 apart is the same), saturation and value.
-fn rgb_of(h: f32, s: f32, v: f32) -> [f32; 3] {
+pub(crate) fn rgb_of(h: f32, s: f32, v: f32) -> [f32; 3] {
     if s <= 0.0 {
         return [v; 3];
     }

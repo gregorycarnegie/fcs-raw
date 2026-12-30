@@ -31,7 +31,9 @@ pub struct DevelopParams {
     /// Which of this crate's measured camera colours [`Rendering::Calibrated`] and
     /// [`Rendering::Neutral`] go by, where neither the file nor the editor has a profile: 0 for
     /// none, only the maker's typical ones, as version 0.2 did and its edits stay; 1 for those of
-    /// 52 cameras and 11 more with their sensors.
+    /// 52 cameras and 11 more with their sensors; 2 for the same with skin put right in warm light,
+    /// where a matrix leaves it too pink. New edits have 1 until 2 has been seen to do well on
+    /// portraits: `docs/COLOR.md` says what is known of it.
     pub measured_colors: u32,
     /// What else the edit was made with, as [`Editor::recorded`](super::Editor::recorded) finds,
     /// and is to be rendered with. `None`, as in edits of version 0.2: with what there is.
@@ -66,8 +68,8 @@ pub struct DevelopParams {
     pub spots: Vec<Spot>,
 }
 
-/// The newest [`DevelopParams::measured_colors`].
-const MEASURED_COLORS: u32 = 1;
+/// The [`DevelopParams::measured_colors`] of a new edit, and the newest.
+const MEASURED_COLORS: [u32; 2] = [1, 2];
 
 impl Default for DevelopParams {
     fn default() -> Self {
@@ -75,7 +77,7 @@ impl Default for DevelopParams {
             version: PARAMS_VERSION,
             rendering: Rendering::default(),
             profile: None,
-            measured_colors: MEASURED_COLORS,
+            measured_colors: MEASURED_COLORS[0],
             made_with: None,
             baseline_exposure: None,
             exposure: 0.0,
@@ -537,7 +539,7 @@ impl DevelopParams {
             -16.0,
             16.0,
         );
-        let newest = MEASURED_COLORS as f32;
+        let newest = MEASURED_COLORS[1] as f32;
         within(
             "measured_colors",
             &[self.measured_colors as f32],
@@ -847,7 +849,8 @@ mod tests {
         let of = |json| DevelopParams::from_json(json).map(|p| p.measured_colors);
         expect_that!(of(r#"{"version":1}"#), ok(eq(&0)));
         expect_that!(of("{}"), ok(eq(&1)));
-        expect_that!(of(r#"{"measured_colors":2}"#), err(anything()));
+        expect_that!(of(r#"{"measured_colors":2}"#), ok(eq(&2)));
+        expect_that!(of(r#"{"measured_colors":3}"#), err(anything()));
         let with = |preset| {
             let p = DevelopParams::default().with_preset(preset).unwrap();
             p.measured_colors

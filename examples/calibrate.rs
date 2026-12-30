@@ -1,8 +1,12 @@
-//! `calibrate <rawtoaces-data/data>`: camera profiles from measured spectral sensitivities, as the
-//! table in src/dng/measured.rs. For illuminant A and D65 each camera has a ColorMatrix, by which the
+//! `calibrate <rawtoaces-data/data> [skin.csv]`: camera profiles from measured spectral sensitivities,
+//! as the table in src/dng/measured.rs. For illuminant A and D65 each camera has a ColorMatrix, by which the
 //! light is found from its white, and a ForwardMatrix to colours under D50: those with which the
 //! training reflectances come closest to what they look like, white staying white. Each camera's
 //! median and worst error under both go to stderr.
+//!
+//! With the spectra of people's skin, as `tools/spectra/convert.py` writes NIST's, the correction of
+//! skin in tungsten light that suits each camera goes there too, and last the middle one of all, which
+//! is the `SKIN` of that file.
 //!
 //! The data is Apache-2.0: <https://github.com/AcademySoftwareFoundation/rawtoaces-data>.
 
@@ -168,6 +172,78 @@ fn fit(camera: &[[f64; 3]], real: &[[f64; 3]], white: [f64; 3]) -> (Matrix, Vec<
     (of(&p), off)
 }
 
+/// Linear ProPhoto RGB through the map of skin that `p` makes: src/dng/measured.rs has the map, and
+/// `p` the turn of pale skin's hue and of deep skin's, then what their saturation is times.
+fn skin(rgb: [f64; 3], p: &[f64]) -> [f64; 3] {
+    let most = rgb[0].max(rgb[1]).max(rgb[2]);
+    let gap = most - rgb[0].min(rgb[1]).min(rgb[2]);
+    // Only of the reds that skin has: from hue 0, where green is as little as blue, to 60.
+    if rgb[0] < most || rgb[1] < rgb[2] || gap <= 0.0 {
+        return rgb;
+    }
+    let (hue, saturation) = (60.0 * (rgb[1] - rgb[2]) / gap, gap / most);
+    let across = (hue / 15.0).min(1.0).min((45.0 - hue) / 15.0).max(0.0);
+    // Every eighth of the saturation, pale skin's up to the fourth and deep skin's from there.
+    let much = [0.0, 0.5, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0];
+    let (i, t) = ((saturation * 8.0).min(7.0) as usize, saturation * 8.0);
+    let t = t - i as f64;
+    let at = |k: usize, none: f64| {
+        let of = |j: usize| much[j] * (p[k + usize::from(j >= 4)] - none);
+        none + across * (of(i) * (1.0 - t) + of(i + 1) * t)
+    };
+    let (hue, saturation) = ((hue + at(0, 0.0)) / 60.0, saturation * at(2, 1.0));
+    let low = most * (1.0 - saturation);
+    [most, low + hue * (most - low), low]
+}
+
+/// The `p` of [`skin`] that brings `seen`, in linear ProPhoto RGB, closest to `real` in Lab, pale
+/// people and deep ones counting the same: by Gauss and Newton from no change on.
+fn fit_skin(seen: &[[f64; 3]], real: &[[f64; 3]], to_xyz: &Matrix, white: [f64; 3]) -> [f64; 4] {
+    let real: Vec<_> = real.iter().map(|x| lab(*x, white)).collect();
+    let pale = real.iter().filter(|l| l[0] >= 62.0).count();
+    let errors = |p: &[f64]| -> Vec<f64> {
+        let one = seen.iter().zip(&real).flat_map(|(rgb, b)| {
+            let a = lab(apply(to_xyz, skin(*rgb, p)), white);
+            let count = if b[0] >= 62.0 {
+                pale
+            } else {
+                real.len() - pale
+            };
+            let (chroma, count) = (b[1].hypot(b[2]), (count as f64).sqrt());
+            let (da, db) = (a[1] - b[1], a[2] - b[2]);
+            [
+                (da * b[1] + db * b[2]) / chroma / (1.0 + 0.045 * chroma) / count,
+                (db * b[1] - da * b[2]) / chroma / (1.0 + 0.015 * chroma) / count,
+            ]
+        });
+        one.collect()
+    };
+    let mut p = [0.0, 0.0, 1.0, 1.0];
+    for _ in 0..30 {
+        let now = errors(&p);
+        let slopes = [0, 1, 2, 3].map(|k| {
+            let mut q = p;
+            q[k] += 1e-6;
+            let there = errors(&q);
+            there
+                .iter()
+                .zip(&now)
+                .map(|(a, b)| (a - b) / 1e-6)
+                .collect::<Vec<_>>()
+        });
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        let normal = slopes
+            .iter()
+            .map(|a| slopes.iter().map(|b| dot(a, b)).collect());
+        let step = solve(
+            normal.collect(),
+            slopes.iter().map(|a| -dot(a, &now)).collect(),
+        );
+        p.iter_mut().zip(&step).for_each(|(p, s)| *p += s);
+    }
+    p
+}
+
 fn dot3(v: [f64; 3]) -> f64 {
     v.iter().map(|v| v * v).sum()
 }
@@ -206,6 +282,15 @@ fn main() {
         }
     }
 
+    // People's skin: a row each, of a name and the values.
+    let people: Vec<Vec<f64>> = std::env::args().nth(2).map_or(Vec::new(), |path| {
+        let text = std::fs::read_to_string(path).expect("a table of spectra");
+        let number = |v: &str| v.parse().expect("a number");
+        let row = |l: &str| l.split(',').skip(1).map(number).collect();
+        text.lines().map(row).collect()
+    });
+    let mut skins = Vec::new();
+
     let mut files: Vec<_> = std::fs::read_dir(dir.join("camera"))
         .expect("camera data")
         .collect();
@@ -238,6 +323,48 @@ fn main() {
             name("manufacturer"),
             name("model")
         );
+        if !people.is_empty() {
+            let of = |by: &[Vec<f64>], skin: Option<&Vec<f64>>| {
+                let at = |k: usize, i: usize| lights[0][i] * by[i][k] * skin.map_or(1.0, |s| s[i]);
+                [0, 1, 2].map(|k| (0..N).map(|i| at(k, i)).sum::<f64>())
+            };
+            // As people see it, their eyes used to the light (Bradford).
+            const CONES: Matrix = [
+                [0.8951, 0.2664, -0.1614],
+                [-0.7502, 1.7135, 0.0367],
+                [0.0389, -0.0685, 1.0296],
+            ];
+            let white = of(&observer, None);
+            let (from, to) = (
+                apply(&CONES, white.map(|v| v / white[1])),
+                apply(&CONES, d50.1),
+            );
+            let real = people.iter().map(|skin| {
+                let cones = apply(&CONES, of(&observer, Some(skin)).map(|v| v / white[1]));
+                apply(
+                    &inverse(&CONES),
+                    [0, 1, 2].map(|k| cones[k] * to[k] / from[k]),
+                )
+            });
+            let real: Vec<_> = real.collect();
+            const TO_XYZ: Matrix = [
+                [0.7976749, 0.1351917, 0.0313534],
+                [0.2880402, 0.7118741, 0.0000857],
+                [0.0, 0.0, 0.82521],
+            ];
+            let neutral = of(&curves, None);
+            let seen = people.iter().map(|skin| {
+                let raw = of(&curves, Some(skin));
+                let xyz = apply(&forward[0], [0, 1, 2].map(|k| raw[k] / neutral[k]));
+                apply(&inverse(&TO_XYZ), xyz)
+            });
+            let p = fit_skin(&seen.collect::<Vec<_>>(), &real, &TO_XYZ, d50.1);
+            eprintln!(
+                "  skin: hue {:+.2} {:+.2}, saturation {:.3} {:.3}",
+                p[0], p[1], p[2], p[3]
+            );
+            skins.push(p);
+        }
         let whole = |m: &[Matrix]| {
             let one = |m: &Matrix| {
                 let v = m
@@ -256,4 +383,12 @@ fn main() {
         );
     }
     println!("];");
+    if !skins.is_empty() {
+        let middle = [0, 1, 2, 3].map(|k| {
+            let mut all: Vec<f64> = skins.iter().map(|p| p[k]).collect();
+            all.sort_by(f64::total_cmp);
+            (all[(all.len() - 1) / 2] + all[all.len() / 2]) / 2.0
+        });
+        eprintln!("skin, the middle of {} cameras: {middle:.3?}", skins.len());
+    }
 }
