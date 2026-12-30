@@ -54,6 +54,8 @@ jobs:
         run: cargo test --locked
         env:
           FCS_RAW_GPU: ${{ matrix.os != 'macos-latest' && '1' || '' }}
+          # Vulkan's loader 1.4.341 can crash where two threads open a card at once.
+          RUST_TEST_THREADS: 1
 
   sanitizers:
     name: C client under sanitizers
