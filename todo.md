@@ -307,6 +307,11 @@ and validate its workflow before publishing each companion crate.
   display stages for 60 fps 2560px+ previews on low-core-count machines, verified within 1 LSB of
   the CPU reference.
   - **Result** — Built, in `crates/fcs-raw-gpu`; at most 1 level apart in 27 settings × 4 views.
+  - **Result, Linux** — Its tests crashed now and then on GitHub, in Vulkan's own loader (1.4.341): it frees the
+    drivers that found no card while another thread may be looking through them. Tests in parallel crashed 7 times in 135;
+    one at a time, as `companions.yml` now runs them, 0 in 245, and there
+    [they pass](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52661051502). A release build in parallel, 0 in 466:
+    that is no proof for a program that opens two cards at once.
   - **Not done** — Publishing: it needs a consumer. `fcs-raw` 0.3.0, which has `edit::stage`, is out.
 - [x] **Acceptance test** — Measure cold start, transfers, readback, peak memory and p95
   latency on named hardware. For supported adjustments, target 16.7 ms per warm preview
