@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Tags run whatever they change.
+    paths-ignore: ["todo.md", "docs/**"]
   pull_request:
   workflow_dispatch:
 

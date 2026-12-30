@@ -5,6 +5,7 @@ name: Companions
 on:
   push:
     branches: [main]
+    paths-ignore: ["todo.md", "docs/**"]
   pull_request:
     paths: ["crates/**", "src/**", "Cargo.*", ".github/workflows/companions.yml"]
   workflow_dispatch:
