@@ -372,11 +372,12 @@ pub fn recorded(editor: &Editor, json: &str) -> Result<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../photo.rs"]
+mod photo;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[path = "../../../../../photo.rs"]
-    mod photo;
 
     #[test]
     fn a_grey_area_is_where_the_picture_shows_it() {
