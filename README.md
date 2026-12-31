@@ -68,9 +68,9 @@ out, with the crates it needs:
 | `jxl` | Reading JPEG XL, alone and in DNGs, which are `Unsupported` without it | jxl-oxide |
 
 ```toml
-fcs-raw = "0.3"                                                         # all of it
-fcs-raw = { version = "0.3", default-features = false }                 # decode and develop
-fcs-raw = { version = "0.3", default-features = false, features = ["edit", "jxl"] }
+fcs-raw = "0.4"                                                         # all of it
+fcs-raw = { version = "0.4", default-features = false }                 # decode and develop
+fcs-raw = { version = "0.4", default-features = false, features = ["edit", "jxl"] }
 ```
 
 All of it is 61 crates; decoding and developing alone, 28.

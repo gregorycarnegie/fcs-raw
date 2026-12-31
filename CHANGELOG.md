@@ -6,6 +6,8 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - `DevelopParams::measured_colors` can be 2: `Rendering::Calibrated` and `Rendering::Neutral` then turn skin
@@ -225,7 +227,8 @@ First release.
 - Damaged files open with what survives, flagged by `Raw::partial`.
 - `Error`, which tells an unrecognized file from an unsupported, oversized or damaged one.
 
-[Unreleased]: https://github.com/gregorycarnegie/fcs-raw/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/gregorycarnegie/fcs-raw/compare/v0.4.0...HEAD
+[0.4.0]: https://crates.io/crates/fcs-raw/0.4.0
 [0.3.0]: https://crates.io/crates/fcs-raw/0.3.0
 [0.2.0]: https://github.com/gregorycarnegie/fcs-raw/tree/85e0812db659507195fb33e0226811acd33c63b5
 [0.1.0]: https://crates.io/crates/fcs-raw/0.1.0

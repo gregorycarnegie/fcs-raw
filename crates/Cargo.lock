@@ -507,7 +507,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fcs-raw"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "jpeg-encoder",
  "jxl-oxide",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-capi"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "cbindgen",
  "fcs-raw",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-codecs"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "fcs-raw",
  "image-webp",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-gpu"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "fcs-raw",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "fcs-raw-py"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "fcs-raw",
  "fcs-raw-capi",

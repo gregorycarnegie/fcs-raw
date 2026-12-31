@@ -1,5 +1,5 @@
 //! Edits that earlier releases saved open in this one, and give the picture that they gave: what is in
-//! `recipes/0.2.0` and `recipes/0.3.0` was written by those releases themselves. A new release adds its own by
+//! the folders of `recipes` was written by those releases themselves. A new release adds its own by
 //! `FCS_RAW_PIN=1 cargo test --test recipes`.
 #![cfg(all(feature = "edit", feature = "metadata"))]
 
@@ -151,7 +151,7 @@ const APART: u16 = 2;
 
 #[rstest]
 fn saved_edits_open_and_look_as_they_did(
-    #[values("0.2.0", "0.3.0")] release: &str,
+    #[values("0.2.0", "0.3.0", "0.4.0")] release: &str,
     #[values("everything", "few", "profiles", "mask", "later")] name: &str,
 ) {
     let read = |kind: &str| std::fs::read(folder().join(release).join(format!("{name}.{kind}")));

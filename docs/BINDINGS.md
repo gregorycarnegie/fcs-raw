@@ -23,7 +23,7 @@ it is built on.
 
 | | Rust | C | Python |
 |---|---|---|---|
-| Version | `fcs-raw`, after 0.3.0 | Interface 1.1 | After 0.1.1 |
+| Version | `fcs-raw` 0.4 | Interface 1.1 | 0.2 |
 | What a file holds and says, and what can be done with it | `inspect`, `metadata::read`, `metadata::capabilities` | `fcs_inspect`, `fcs_metadata`, `fcs_capabilities` | `inspect`, `metadata`, `capabilities` |
 | Decoded samples | `decode` | `fcs_open`, `fcs_samples` | `Photo`, `samples` |
 | Renders of 8 and 16 bits and floats, whole or in part | `render_rgb8`, `render_rgb16`, `render` | `fcs_render`, `fcs_size` | `render`, `size` |
@@ -97,7 +97,7 @@ use. One wheel for the stable ABI serves Python 3.11 and later.
 
 - A mask for `set_alpha` is rows of 32-bit floats by the same protocol, such as a numpy array.
 
-To build it: `maturin build --release` in `crates/fcs-raw-py`. From the next release there is a source distribution on
+To build it: `maturin build --release` in `crates/fcs-raw-py`. From version 0.2 there is a source distribution on
 PyPI too, for systems without a wheel, such as Alpine Linux: `pip` builds that with Rust 1.100 or later.
 
 ## Graphics card
@@ -157,4 +157,4 @@ setting does by a hundred-thousandth, which is what the test below compares it w
 **Not tried yet:** the whole C client on Windows, whose own C has no POSIX threads; and, as far as is known, a card
 through Metal: the card's tests pass on macOS, but would without a card too.
 
-Before publishing: release the `fcs-raw` they need, 0.3.0, which `crates/Cargo.toml` names.
+Before publishing: release the `fcs-raw` they need, 0.4.0, which `crates/Cargo.toml` names.

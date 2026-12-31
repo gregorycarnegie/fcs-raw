@@ -22,7 +22,7 @@ jxl = ["dep:jixel"]
 webp = ["dep:webp", "dep:image-webp"]
 
 [dependencies]
-fcs-raw = { version = "0.3.0", path = "../..", default-features = false, features = ["export"] }
+fcs-raw = { version = "0.4.0", path = "../..", default-features = false, features = ["export"] }
 image-webp = { version = "0.2.5", optional = true }
 jixel = { version = "0.6.1", default-features = false, features = ["avx", "neon", "sse"], optional = true }
 rav1e = { version = "0.8.1", default-features = false, features = ["threading"], optional = true }

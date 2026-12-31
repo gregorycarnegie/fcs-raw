@@ -22,5 +22,5 @@ workspace = true
 
 [dependencies]
 fcs-raw.workspace = true
-fcs-raw-capi = { version = "0.1.1", path = "../fcs-raw-capi" }
+fcs-raw-capi = { version = "0.2.0", path = "../fcs-raw-capi" }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
