@@ -71,7 +71,7 @@ sample to the bit, the 16-bit ones as NumPy rounds them.
 These need encoders with `unsafe` code or C, which this crate's rules leave out. So they are in a crate of their own,
 [`fcs-raw-codecs`](https://github.com/gregorycarnegie/fcs-raw/tree/main/crates/fcs-raw-codecs), which is given an
 `Export` and a `Picture` as this one's exporter is: `Export::keep`, `Export::redact` and the colour space have the same
-meaning there. It is not published yet. For an encoder of your own, `Export::parts` gives what goes in a file: size, samples, colour space,
+meaning there. For an encoder of your own, `Export::parts` gives what goes in a file: size, samples, colour space,
 ICC profile, EXIF and XMP.
 
 One 24 MP photo at full size in Display P3, December 2026, on 16 cores: AVIF of 10 bits at speed 6 without `rav1e`'s

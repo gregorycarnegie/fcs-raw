@@ -7,7 +7,8 @@ The Python wheels are [on PyPI](https://pypi.org/project/fcs-raw/), and the C li
 [releases](https://github.com/gregorycarnegie/fcs-raw/releases) called `companions-v…`. A tag of that name puts
 them there, by
 [`publish-companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/publish-companions.yml).
-`fcs-raw-gpu` and `fcs-raw-codecs` are not published.
+[`fcs-raw-gpu`](https://crates.io/crates/fcs-raw-gpu) and
+[`fcs-raw-codecs`](https://crates.io/crates/fcs-raw-codecs) are on crates.io.
 
 | Crate | What | Unsafe code |
 |---|---|---|

@@ -44,9 +44,9 @@ release history and the [SDK guide](docs/GUIDE.md) for compatibility guarantees.
 - [x] **Releases** — The [photo comparison](.github/workflows/photos.yml) gates Rust releases.
   C libraries and Python wheels shipped as [companions 0.1.1](docs/BINDINGS.md).
 
-**Since 0.3.0** — The [unreleased changes](CHANGELOG.md#unreleased) include a white-level fix
+**Since 0.3.0** — [0.4.0](CHANGELOG.md#040---2026-12-31) includes a white-level fix
 for dim photos and opt-in `measured_colors = 2` for warm light. New recipes still use `1`.
-The [GPU prototype](crates/fcs-raw-gpu/README.md) is available in the repository.
+The [GPU renderer](crates/fcs-raw-gpu/README.md) and the [lossy encoders](crates/fcs-raw-codecs/README.md) are on crates.io.
 
 ## 1. Image quality and lens accuracy
 
@@ -271,7 +271,7 @@ Keep `#![forbid(unsafe_code)]` and permissive licensing in `fcs-raw`. Put codecs
 ## 5. Bindings, GPU and downstream adoption
 
 What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `fcs-raw-gpu` and
-`fcs-raw-codecs` are unpublished.
+`fcs-raw-codecs` are on crates.io since 31 December 2026, as 0.2.0.
 
 ### C ABI (`fcs-raw-capi`) and Python (`fcs-raw-py`)
 
@@ -287,10 +287,10 @@ What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `
   (`Picture::hdr`), and **metadata updates and redaction on copies** (`metadata::updated`,
   `Redact`).
   *All five done in C and Python: the same 14 renders, files and maps as Rust's, to the byte.*
-- [ ] Publish a **Python source distribution (sdist)** alongside wheels so musl/Alpine and
+- [x] Publish a **Python source distribution (sdist)** alongside wheels so musl/Alpine and
   unlisted architectures can build `fcs-raw-py`.
   - [x] It builds with `pip` on Alpine Linux and passes the tests there. [CI](.github/workflows/companions.yml) does that too.
-  - [ ] It goes to PyPI with the next `companions-v…` tag.
+  - [x] It is [on PyPI](https://pypi.org/project/fcs-raw/0.2.0/#files) with 0.2.0, 31 December 2026.
 - [x] Add **fuzz targets** for `fcs-raw-capi` JSON/buffer entry points and `fcs-raw-py`
   conversions. Run the full C client on macOS and ARM64. The [wheel jobs](.github/workflows/companions.yml)
   already run Python tests on six platforms. Supply `FCS_RAW_LARGE` to exercise the optional
@@ -328,6 +328,8 @@ What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `
   and DirectX's angles were off by up to 1 in 10,000.*
 - [ ] Validate `fcs-raw-gpu` in a real downstream consumer and **publish `fcs-raw-gpu`** to
   crates.io.
+  - [x] [Published](https://crates.io/crates/fcs-raw-gpu) as 0.2.0, 31 December 2026.
+  - [ ] A program that uses it: Face Crop Studio.
 - [ ] **Acceptance test** — Achieve ≤ 16.7 ms p95 warm 2560px preview latency on discrete GPUs
   (Vulkan, DirectX 12, Metal) with ≤ 1 8-bit LSB (or ≤ 1e-4 linear) error versus CPU `Editor`,
   and clean CPU fallback when no adapter is present or VRAM is exhausted.
@@ -387,7 +389,7 @@ supports cancellation. Inspection, decoding and encoding currently finish once s
 ### For each release candidate
 
 Copy this checklist into the candidate report and link results to its commit. The next Rust
-release compares with **0.3.0** (`5e1030d`). The companion baseline is **0.1.1** (`38fee8b`).
+release compares with **0.4.0** (`4720d88`). The companion baseline is **0.2.0** (`4720d88`).
 Advance each baseline only after its release.
 
 - [ ] **Compatibility** — Run `cargo-semver-checks` against the last release. Build external

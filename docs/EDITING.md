@@ -157,8 +157,8 @@ The threads are rayon's; each photo at once has one of its own beside them.
 
 Yes, for large previews on small processors, and for edits it knows: `Editor::stage` gives `None` for one
 that uses most of the tools added after version 0.3 (tables, black and white, primaries, vignette, grain,
-and what was added to local edits), and the processor renders it. `Editor::stage_as` says which. `fcs-raw-gpu`, a crate of its own that is
-[not published yet](BINDINGS.md#graphics-card), does colour, tone, curves, local edits and display on a
+and what was added to local edits), and the processor renders it. `Editor::stage_as` says which.
+[`fcs-raw-gpu`](BINDINGS.md#graphics-card), a crate of its own, does colour, tone, curves, local edits and display on a
 card: a 2560-pixel preview takes 3 to 4 ms on a GeForce RTX 4090, where 4 threads take 52 to 262, at most one
 8-bit level apart. On the graphics built into a processor it is about as fast as 32 threads.
 
