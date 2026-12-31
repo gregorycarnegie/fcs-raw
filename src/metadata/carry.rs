@@ -1,9 +1,10 @@
 //! What a picture made from a photo says of it: EXIF and XMP of the photo's own, without what is
 //! no longer so once it has been rendered.
 
+use super::revise::degrees;
 use super::update::{IDENTIFIERS, KNOWN, redacted};
 use super::xmp::{Xmp, ns};
-use super::{Editorial, Field, FieldValue, Metadata, Namespace, Redact, Tag, Value};
+use super::{Editorial, Field, FieldValue, Metadata, Namespace, Redact, Regions, Tag, Value};
 use crate::Result;
 use crate::inspect::GPS_IFD;
 use crate::tiff::tags::{EXIF_IFD, ORIENTATION};
@@ -24,7 +25,7 @@ pub enum Keep {
 }
 
 /// The fields [`Keep::Rights`] keeps.
-const RIGHTS: [Field; 7] = [
+const RIGHTS: [Field; 11] = [
     Field::Creators,
     Field::CreatorTitle,
     Field::Rights,
@@ -32,6 +33,10 @@ const RIGHTS: [Field; 7] = [
     Field::RightsUrl,
     Field::Credit,
     Field::SourceType,
+    Field::Owners,
+    Field::Licensors,
+    Field::DataMining,
+    Field::Constraints,
 ];
 
 /// IFD0's: make, model, software and date.
@@ -94,17 +99,6 @@ pub(crate) fn resolution(directory: &mut Directory) {
     directory.short(0x0128, &[2]);
 }
 
-/// Degrees as EXIF has them: whole ones, minutes, and seconds to a ten-thousandth.
-fn degrees(angle: f64) -> Value {
-    let parts = (angle.abs() * 36e6).round() as u64;
-    let (seconds, minutes) = (parts % 600_000, parts / 600_000);
-    Value::Rational(vec![
-        ((minutes / 60) as u32, 1),
-        ((minutes % 60) as u32, 1),
-        (seconds as u32, 10_000),
-    ])
-}
-
 fn fraction(v: f64) -> (u32, u32) {
     // Most exposure times are one over a whole number, but for their rounding.
     let over = (1.0 / v).round();
@@ -116,12 +110,14 @@ fn fraction(v: f64) -> (u32, u32) {
 
 /// The picture that metadata is to go with.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Rendered {
+pub(crate) struct Rendered<'a> {
     pub size: (usize, usize),
     /// Whether that is what its samples are of.
     pub srgb: bool,
     /// Whether it is a raw file's still, for which settings to render it by are good.
     pub raw: bool,
+    /// What is where in it.
+    pub regions: Option<&'a Regions>,
 }
 
 impl Metadata {
@@ -130,7 +126,12 @@ impl Metadata {
         &self,
         keep: Keep,
         redact: Redact,
-        Rendered { size, srgb, raw }: Rendered,
+        Rendered {
+            size,
+            srgb,
+            raw,
+            regions,
+        }: Rendered,
     ) -> Result<(Directory<'static>, Option<String>)> {
         let mut main = Directory::default();
         if keep == Keep::Nothing {
@@ -159,6 +160,11 @@ impl Metadata {
             places.for_each(|f| said.remove(f));
         }
         said.write_to(&mut xmp)?;
+        if keep == Keep::All
+            && let Some(regions) = regions
+        {
+            regions.write_to(&mut xmp);
+        }
         redacted(&mut xmp, redact);
         if keep == Keep::All && !redact.location {
             self.place(&mut main, &said);

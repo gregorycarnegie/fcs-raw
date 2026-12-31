@@ -1,9 +1,10 @@
 #![no_main]
 //! Edit recipes and the pictures they make: JSON, a NUL, and a raw file. The recipe that reads must
 //! be written and read as itself, the render must not panic, and a DNG saved must open again, which
-//! saving checks. A mask from elsewhere is called `a`.
+//! saving checks. A mask from elsewhere is called `a`, and a lookup table `t`.
 
-use fcs_raw::edit::{Alpha, Control, DevelopParams, Editor, View};
+use fcs_raw::edit::stage::Output;
+use fcs_raw::edit::{Alpha, Control, DevelopParams, Editor, Lut, View};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(init: {
@@ -31,6 +32,8 @@ fuzz_target!(init: {
     let mut editor = Editor::new(raw);
     let alpha = Alpha::new(3, 2, vec![0.0, 0.5, 1.0, 1.0, 0.25, 0.0]).expect("a mask");
     editor.set_alpha("a", Some(alpha));
+    let turned = "LUT_3D_SIZE 2\n0 0 0\n0 1 0\n0 0 1\n0 1 1\n1 0 0\n1 1 0\n1 0 1\n1 1 1\n";
+    editor.set_lut(Some(Lut::from_cube("t", turned).expect("a table")));
     let _ = editor.render_rgb8(&params, &View::full(), &Control::default());
     let _ = editor.render_scopes(&params, &View::fit(64), &Control::default());
     if let Ok(Some(stage)) = editor.stage(&params, &View::fit(16), &Control::default()) {
@@ -38,6 +41,11 @@ fuzz_target!(init: {
         assert_eq!(stage.light().len(), w * h);
         let places = stage.places().len();
         assert!(places == 1 || places == w * h * 5, "{places} numbers for {w} x {h}");
+    }
+    if let Ok(Ok(stage)) = editor.stage_as(&params, &View::fit(16), &Control::default(), Output::Light) {
+        let light = stage.light();
+        stage.rgb8(light.clone()).expect("as many pixels as it has");
+        stage.rgb16(light).expect("as many pixels as it has");
     }
     let _ = editor.render(&params, &View::fit(16), &Control::default());
 });

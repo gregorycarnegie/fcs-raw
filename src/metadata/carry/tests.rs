@@ -8,6 +8,7 @@ use googletest::prelude::*;
 use std::collections::BTreeMap;
 
 const SIZE: Rendered = Rendered {
+    regions: None,
     size: (30, 20),
     srgb: true,
     raw: false,

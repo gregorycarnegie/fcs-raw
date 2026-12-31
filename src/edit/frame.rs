@@ -12,7 +12,7 @@ pub(crate) struct Frame {
     /// The default crop: its corner in the active area, and its size.
     corner: [f64; 2],
     stored: [f64; 2],
-    orientation: u16,
+    pub orientation: u16,
     /// The size of the upright frame, and of the straightened one.
     pub upright: [f64; 2],
     sin_cos: (f64, f64),

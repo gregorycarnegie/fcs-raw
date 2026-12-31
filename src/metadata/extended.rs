@@ -67,8 +67,8 @@ pub(crate) fn segments(mut xmp: Xmp, added: &str) -> Result<Vec<Vec<u8>>> {
     }
 }
 
-/// RFC 1321's digest, which the specification asks for as a name, not for safety.
-fn md5(bytes: &[u8]) -> [u8; 16] {
+/// RFC 1321's digest, which the specifications ask for as a name or to see a change, not for safety.
+pub(super) fn md5(bytes: &[u8]) -> [u8; 16] {
     const TURNS: [[u32; 4]; 4] = [
         [7, 12, 17, 22],
         [5, 9, 14, 20],

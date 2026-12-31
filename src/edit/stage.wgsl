@@ -57,11 +57,14 @@ fn from_lab(c: vec3f) -> vec3f {
         dot(vec3f(-1.268438, 2.6097574, -0.3413194), lms),
         dot(vec3f(-0.0041960863, -0.7034186, 1.7076147), lms));
 }
-// Degrees and chroma. `atan2` of two zeros is left open by WGSL.
+// Degrees and chroma. `atan2` of two zeros is left open by WGSL, and DirectX has it roughly only: the
+// second term is what it left out.
 fn hue(c: vec3f) -> vec2f {
     let chroma = length(c.yz);
     if (chroma == 0.0) { return vec2f(0.0); }
-    return vec2f(turned(degrees(atan2(c.z, c.y))), chroma);
+    let first = atan2(c.z, c.y);
+    let left = (c.z * cos(first) - c.y * sin(first)) / chroma;
+    return vec2f(turned(degrees(first + left)), chroma);
 }
 
 struct Around { fine: vec2f, coarse: vec2f, clear: vec2f, colour: vec2f }
@@ -241,6 +244,10 @@ fn sigmoid(v: f32) -> f32 {
     let s = SIGMOID;
     let ev = log2(max(v, 1e-9) / 0.18);
     let x = clamp((ev - n[s]) / n[s + 1u], 0.0, 1.0);
+    // Black and white are the editor's own, not to within what `pow` leaves of them: a strong colour or
+    // a steep curve makes much of that.
+    if (x <= 0.0) { return n[s + 9u]; }
+    if (x >= 1.0) { return n[s + 10u]; }
     let away = n[s + 4u] * (x - n[s + 2u]);
     let end = s + select(5u, 7u, away > 0.0);
     let reach = n[end];
@@ -249,6 +256,27 @@ fn sigmoid(v: f32) -> f32 {
     var bent = 0.0;
     if (u > 0.0) { bent = reach * u / pow(1.0 + pow(u, power), 1.0 / power); }
     return decode(clamp(n[s + 3u] + select(-bent, bent, away > 0.0), 0.0, 1.0));
+}
+// The curve up to where it is left for a display brighter than white: `Hdr::map` in tone.rs.
+fn brighter(v: f32) -> f32 {
+    let start = n[HDR];
+    if (v <= start) {
+        let at = whole(TONE_CURVE_AT);
+        if (at == 0u) { return v; }
+        return between(at, n[TONE_CURVE_LAST], clamp(v, 0.0, 1.0) * n[TONE_CURVE_LAST]);
+    }
+    let room = n[HDR + 3u];
+    let most = n[HDR + 4u];
+    let t = min(n[HDR + 2u] * (v - start) / room, most);
+    return n[HDR + 1u] + room * t * (1.0 + t / (most * most)) / (1.0 + t);
+}
+fn for_hdr(own: vec3f) -> vec3f {
+    let c = max(own, vec3f(0.0));
+    let least = min(min(c.x, c.y), c.z);
+    let most = max(max(c.x, c.y), c.z);
+    let low = brighter(least);
+    if (most <= least) { return vec3f(low); }
+    return low + (brighter(most) - low) * (c - least) / (most - least);
 }
 fn displayed(c: vec3f, how: u32) -> vec3f {
     if (how == 2u) {
@@ -307,7 +335,8 @@ fn curved(own: vec3f) -> vec3f {
         }
         let at = whole(CHANNELS_AT + c);
         if (at > 0u) { v = between(at, last, v * last); }
-        out[c] = decode(v);
+        // What is brighter than white stays as much brighter as it was.
+        out[c] = decode(v) * select(1.0, max(out[c], 1.0), whole(DISPLAY) == 5u);
     }
     return out;
 }
@@ -430,6 +459,8 @@ fn pixel(p: vec3f, i: u32) -> vec3f {
         out = toned(mapped(LOOK, out));
     } else if (how == 1u) {
         out = profiled(q * lift * creative);
+    } else if (how == 5u) {
+        out = for_hdr(mapped(LOOK, profiled(q * lift * creative)));
     } else {
         out = displayed(profiled(q * lift * creative * n[MIDDLE]), how);
     }
@@ -446,7 +477,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (id.x >= width || id.y >= whole(HEIGHT)) { return; }
     let i = id.y * width + id.x;
     let p = vec3f(light[3u * i], light[3u * i + 1u], light[3u * i + 2u]);
-    let v = vec3u(clamp(pixel(p, i), vec3f(0.0), vec3f(1.0)) * 65535.0 + 0.5);
+    let done = pixel(p, i);
+    if (n[LINEAR] > 0.0) {
+        made[3u * i] = bitcast<u32>(done.x);
+        made[3u * i + 1u] = bitcast<u32>(done.y);
+        made[3u * i + 2u] = bitcast<u32>(done.z);
+        return;
+    }
+    let v = vec3u(clamp(done, vec3f(0.0), vec3f(1.0)) * 65535.0 + 0.5);
     let at = whole(LEVELS_AT);
     let c = vec3u(vec3f(n[at + v.x], n[at + v.y], n[at + v.z]));
     made[i] = c.x | (c.y << 8u) | (c.z << 16u) | (255u << 24u);

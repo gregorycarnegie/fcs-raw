@@ -50,20 +50,24 @@
 //! ```
 
 mod dng;
+mod exr;
 mod gain_map;
 mod ljpeg;
 mod png;
 
 use crate::develop::color::{self, held};
 use crate::develop::hdr;
+use crate::dng::SAMPLE_FORMAT;
 pub use dng::Dng;
 
-use crate::metadata::{Keep, Metadata, Redact, Rendered, Value, Xmp, extended, resolution};
+use crate::metadata::{
+    Keep, Metadata, Redact, Regions, Rendered, Value, Xmp, extended, resolution,
+};
 use crate::tiff::tags as tag;
 use crate::tiff::write::{self, Directory};
 use crate::{ColorSpace, Error, IccProfile, Result, Rgb8, Rgb16, RgbF32, orient};
 use gain_map::{GainMap, Hdr};
-use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder};
+use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -84,7 +88,8 @@ pub enum Codec {
     },
     /// 8 or 16 bits of grey, or of red, green and blue.
     Png,
-    /// 8 or 16 bits of grey, of red, green and blue, or of four inks, up to 4 GiB.
+    /// 8 or 16 bits of grey, of red, green and blue, or of four inks, or 32-bit floats of
+    /// [linear light](Picture::linear), up to 4 GiB.
     Tiff {
         /// Whether to deflate it, without losses. Every current program reads that.
         compress: bool,
@@ -92,6 +97,27 @@ pub enum Codec {
     /// 8 or 16 bits of red, green and blue, without losses, in a [`ColorSpace`]: it names its
     /// colours in its own way, which has no room for a device's profile.
     JpegXl,
+    /// OpenEXR, for programs that compose pictures: [linear light](Picture::linear) in floats, without losses
+    /// but for the rounding of `half`. It says what its primaries are, and nothing of the photo's
+    /// metadata, which it has no agreed place for.
+    OpenExr {
+        /// Whether to round to floats of 16 bits, which most such programs work with: 11 bits of each number,
+        /// up to 65,504. They are 32 bits long otherwise.
+        half: bool,
+    },
+}
+
+/// How finely a JPEG keeps colour, which the eye sees less finely than light. An edge between two strong
+/// colours, such as red text, shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Chroma {
+    /// For every pixel (4:4:4).
+    Full,
+    /// For every two beside each other (4:2:2).
+    HalfWidth,
+    /// For every four in a square (4:2:0).
+    Half,
 }
 
 /// A picture's samples, row by row, those of a pixel together.
@@ -102,6 +128,8 @@ pub enum Samples<'a> {
     Eight(&'a [u8]),
     /// 16 bits each.
     Sixteen(&'a [u16]),
+    /// Linear light in 32-bit floats: 1 is white, and more is brighter.
+    Light(&'a [f32]),
 }
 
 /// A picture to be saved, and what its samples mean.
@@ -141,6 +169,17 @@ impl<'a> Picture<'a> {
         Self::of((image.width, image.height), samples, space)
     }
 
+    /// `image` as the light it is, brighter than white and out of its space too, for a TIFF of floats or
+    /// [`Codec::OpenExr`]. [`Editor::render_linear`](crate::edit::Editor::render_linear) gives the
+    /// scene's, before any tone curve.
+    pub fn linear(image: &'a RgbF32) -> Self {
+        let samples = Samples::Light(&image.pixels);
+        Self {
+            profile: IccProfile::linear(image.space),
+            ..Self::of((image.width, image.height), samples, image.space)
+        }
+    }
+
     /// Samples of the device `profile` is of, as [`IccTransform`](crate::IccTransform) makes them.
     pub fn device(width: usize, height: usize, samples: Samples<'a>, profile: &IccProfile) -> Self {
         Self {
@@ -177,6 +216,9 @@ pub struct Export<'a> {
     keep: Keep,
     redact: Redact,
     profile: bool,
+    regions: Option<&'a Regions>,
+    chroma: Option<Chroma>,
+    progressive: bool,
 }
 
 impl<'a> Export<'a> {
@@ -188,7 +230,34 @@ impl<'a> Export<'a> {
             keep: Keep::All,
             redact: Redact::default(),
             profile: true,
+            regions: None,
+            chroma: None,
+            progressive: false,
         }
+    }
+
+    /// How finely a JPEG keeps colour. Unless this is called, that goes by its quality: [`Chroma::Full`]
+    /// from 90 on, and else [`Chroma::Half`]. Other codecs keep all of it.
+    pub fn chroma(mut self, chroma: Chroma) -> Self {
+        self.chroma = Some(chroma);
+        self
+    }
+
+    /// Whether a JPEG's picture is stored coarse first and then finer, for a web page to show at once.
+    /// It loses no more, and takes longer to write and to open. Other codecs pass this over.
+    pub fn progressive(mut self, progressive: bool) -> Self {
+        self.progressive = progressive;
+        self
+    }
+
+    /// With `regions`, such as faces and their names, placed on the picture as it will be saved:
+    /// upright, and cropped as it is. [`Editor::regions`](crate::edit::Editor::regions) moves a
+    /// photo's own there. The photo's own are never taken along by themselves, as a crop may have
+    /// moved them; and none are written with [`Keep`] at less than all or anything to
+    /// [redact](Export::redact), as they say who is in the picture.
+    pub fn regions(mut self, regions: &'a Regions) -> Self {
+        self.regions = Some(regions);
+        self
     }
 
     /// With what `metadata` says of the photo as EXIF and XMP, but for what [`Export::keep`] and
@@ -218,9 +287,25 @@ impl<'a> Export<'a> {
         self
     }
 
-    /// The file. An error is for a picture `codec` cannot hold, or one whose samples do not fill
-    /// its size.
-    pub fn encode(&self, picture: &Picture) -> Result<Vec<u8>> {
+    /// What a file of `picture` has in it, for an encoder this crate has none of, such as those of
+    /// `fcs-raw-codecs`. The [`Codec`] is passed over.
+    pub fn parts<'p>(&self, picture: &'p Picture) -> Result<Parts<'p>> {
+        if picture.hdr.is_some() {
+            return Err(Error::Unsupported("only JPEG holds a gain map".into()));
+        }
+        let (picture, about) = self.prepared(picture)?;
+        Ok(Parts {
+            exif: about.exif()?,
+            xmp: about.xmp,
+            icc: about.icc,
+            chroma: self.chroma,
+            brightness: png::brightness(&picture),
+            picture,
+        })
+    }
+
+    /// `picture` upright, and what goes beside it.
+    fn prepared<'p>(&self, picture: &'p Picture) -> Result<(Upright<'p>, About<'p>)> {
         let channels = picture.profile.channels();
         let turned = turned(picture, channels)?;
         let (width, height) = (turned.width, turned.height);
@@ -229,13 +314,17 @@ impl<'a> Export<'a> {
                 "8 bits are too few for PQ or HLG: render in 16".into(),
             ));
         }
-        let srgb = picture.space == Some(ColorSpace::Srgb);
-        let (tags, xmp) = match self.metadata {
+        let light = matches!(picture.samples, Samples::Light(_));
+        let srgb = picture.space == Some(ColorSpace::Srgb) && !light;
+        let nothing = Metadata::default();
+        let about = self.metadata.or(self.regions.map(|_| &nothing));
+        let (tags, xmp) = match about {
             Some(m) => {
                 let new = Rendered {
                     size: (width, height),
                     srgb,
                     raw: false,
+                    regions: self.regions,
                 };
                 m.carried(self.keep, self.redact, new)?
             }
@@ -246,6 +335,13 @@ impl<'a> Export<'a> {
             xmp,
             icc: self.profile.then(|| picture.profile.bytes()),
         };
+        Ok((turned, about))
+    }
+
+    /// The file. An error is for a picture `codec` cannot hold, or one whose samples do not fill
+    /// its size.
+    pub fn encode(&self, picture: &Picture) -> Result<Vec<u8>> {
+        let (turned, about) = self.prepared(picture)?;
         let hdr = match (picture.hdr, self.codec) {
             (None, _) => None,
             (Some(hdr), Codec::Jpeg { .. }) => {
@@ -261,11 +357,81 @@ impl<'a> Export<'a> {
             _ => return Err(Error::Unsupported("only JPEG holds a gain map".into())),
         };
         match self.codec {
-            Codec::Jpeg { quality } => jpeg(&turned, about, quality, hdr),
+            Codec::Jpeg { quality } => {
+                let least = if quality < 90 {
+                    Chroma::Half
+                } else {
+                    Chroma::Full
+                };
+                let kind = (quality, self.chroma.unwrap_or(least), self.progressive);
+                jpeg(&turned, about, kind, hdr)
+            }
             Codec::Png => png::encode(&turned, about),
             Codec::Tiff { compress } => tiff(&turned, about, compress),
             Codec::JpegXl => jpeg_xl(&turned, about),
+            Codec::OpenExr { half } => exr::encode(&turned, half),
         }
+    }
+}
+
+/// What goes in a file of a picture: see [`Export::parts`].
+pub struct Parts<'a> {
+    picture: Upright<'a>,
+    exif: Option<Vec<u8>>,
+    xmp: Option<String>,
+    icc: Option<&'a [u8]>,
+    chroma: Option<Chroma>,
+    brightness: Option<(f64, f64)>,
+}
+
+impl Parts<'_> {
+    /// Width and height in pixels, upright.
+    pub fn size(&self) -> (usize, usize) {
+        (self.picture.width, self.picture.height)
+    }
+
+    /// Samples to a pixel: 1 of grey, 3 of red, green and blue, 4 of inks.
+    pub fn channels(&self) -> usize {
+        self.picture.channels
+    }
+
+    /// All of them, upright, as many as the size says.
+    pub fn samples(&self) -> Samples<'_> {
+        match &self.picture.data {
+            Data::Eight(all) => Samples::Eight(all),
+            Data::Sixteen(all) => Samples::Sixteen(all),
+            Data::Light(all) => Samples::Light(all),
+        }
+    }
+
+    /// The space they are of; `None` for a device's, which only the profile tells.
+    pub fn space(&self) -> Option<ColorSpace> {
+        self.picture.space
+    }
+
+    /// The ICC profile, unless it is to be left out.
+    pub fn icc(&self) -> Option<&[u8]> {
+        self.icc
+    }
+
+    /// What of the photo's metadata is kept, as EXIF: a TIFF without a picture.
+    pub fn exif(&self) -> Option<&[u8]> {
+        self.exif.as_deref()
+    }
+
+    /// The same as an XMP packet.
+    pub fn xmp(&self) -> Option<&str> {
+        self.xmp.as_deref()
+    }
+
+    /// [`Export::chroma`], if it was called.
+    pub fn chroma(&self) -> Option<Chroma> {
+        self.chroma
+    }
+
+    /// The brightest pixel of a PQ picture and the mean of all, in cd/m²: CTA-861.3's MaxCLL and MaxFALL.
+    pub fn brightness(&self) -> Option<(f64, f64)> {
+        self.brightness
     }
 }
 
@@ -281,6 +447,7 @@ struct Upright<'a> {
 enum Data<'a> {
     Eight(Cow<'a, [u8]>),
     Sixteen(Cow<'a, [u16]>),
+    Light(Cow<'a, [f32]>),
 }
 
 /// What goes in a file beside its samples.
@@ -304,6 +471,7 @@ impl Upright<'_> {
         match self.data {
             Data::Eight(_) => 8,
             Data::Sixteen(_) => 16,
+            Data::Light(_) => 32,
         }
     }
 
@@ -314,6 +482,7 @@ impl Upright<'_> {
         match &self.data {
             Data::Eight(all) => Cow::Borrowed(&all[at]),
             Data::Sixteen(all) => all[at].iter().flat_map(|&v| order(v)).collect(),
+            Data::Light(all) => all[at].iter().flat_map(|v| v.to_le_bytes()).collect(),
         }
     }
 
@@ -358,6 +527,13 @@ fn turned<'a>(picture: &Picture<'a>, channels: usize) -> Result<Upright<'a>> {
             let (w, h, all) = turn(size, orientation, channels, all)?;
             (w, h, Data::Sixteen(all))
         }
+        Samples::Light(all) => {
+            let (w, h, all) = turn(size, orientation, channels, all)?;
+            if !all.iter().all(|v| v.is_finite()) {
+                return Err(Error::Inconsistent("light is not a number".into()));
+            }
+            (w, h, Data::Light(all))
+        }
     };
     Ok(Upright {
         width,
@@ -398,11 +574,15 @@ fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize,
                 for sy in picks(y, h, picture.height) {
                     for sx in picks(x, w, picture.width) {
                         let at = (sy * picture.width + sx) * 3;
-                        let light =
-                            space.decode_rgb(std::array::from_fn(|c| match &picture.data {
-                                Data::Eight(all) => f32::from(all[at + c]) / 255.0,
-                                Data::Sixteen(all) => f32::from(all[at + c]) / 65535.0,
-                            }));
+                        let of = |c: usize| match &picture.data {
+                            Data::Eight(all) => f32::from(all[at + c]) / 255.0,
+                            Data::Sixteen(all) => f32::from(all[at + c]) / 65535.0,
+                            Data::Light(all) => all[at + c],
+                        };
+                        let light = match &picture.data {
+                            Data::Light(_) => [0, 1, 2].map(of),
+                            _ => space.decode_rgb([0, 1, 2].map(of)),
+                        };
                         (0..3).for_each(|c| sum[c] += light[c]);
                         count += 1.0;
                     }
@@ -418,7 +598,13 @@ fn small(picture: &Upright, most: usize, quality: u8) -> Option<(Vec<u8>, usize,
     done.ok().map(|()| (jpeg, w, h))
 }
 
-fn jpeg(picture: &Upright, about: About, quality: u8, hdr: Option<Hdr>) -> Result<Vec<u8>> {
+/// `picture` as a JPEG of a quality, with its colour so fine, and coarse first or not.
+fn jpeg(
+    picture: &Upright,
+    about: About,
+    (quality, chroma, progressive): (u8, Chroma, bool),
+    hdr: Option<Hdr>,
+) -> Result<Vec<u8>> {
     let refused = |what: &str| Error::Unsupported(format!("JPEG {what}"));
     let Data::Eight(samples) = &picture.data else {
         return Err(refused("holds 8-bit samples only: render in 8 bits"));
@@ -441,6 +627,12 @@ fn jpeg(picture: &Upright, about: About, quality: u8, hdr: Option<Hdr>) -> Resul
     let mut out = Vec::new();
     let mut encoder = Encoder::new(&mut out, quality);
     encoder.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
+    encoder.set_sampling_factor(match chroma {
+        Chroma::Full => SamplingFactor::F_1_1,
+        Chroma::HalfWidth => SamplingFactor::F_2_1,
+        Chroma::Half => SamplingFactor::F_2_2,
+    });
+    encoder.set_progressive(progressive);
     // EXIF comes first of all, where readers look for it.
     if !about.tags.0.is_empty() {
         let small = small(picture, THUMBNAIL, 80);
@@ -492,6 +684,9 @@ fn tiff(picture: &Upright, about: About, compress: bool) -> Result<Vec<u8>> {
                 let row = picture.row(y, u16::to_le_bytes);
                 if !compress {
                     strip.extend_from_slice(&row);
+                } else if let Data::Light(all) = &picture.data {
+                    let run = picture.width * channels;
+                    strip.extend(dng::planes(&all[y * run..][..run], run, channels));
                 } else if bits == 8 {
                     // Each sample less the one before it of its colour (TIFF's predictor 2).
                     let last = |i: usize| i.checked_sub(channels).map_or(0, |i| row[i]);
@@ -529,7 +724,10 @@ fn tiff(picture: &Upright, about: About, compress: bool) -> Result<Vec<u8>> {
     main.long(0x0116, &[runs[0].len()])?;
     main.short(0x011C, &[1]);
     if compress {
-        main.short(0x013D, &[2]);
+        main.short(0x013D, &[if bits == 32 { 3 } else { 2 }]);
+    }
+    if bits == 32 {
+        main.short(SAMPLE_FORMAT, &vec![3; channels]);
     }
     if let Some(xmp) = about.xmp {
         main.set(0x02BC, Value::Byte(xmp.into_bytes()));
@@ -553,6 +751,11 @@ fn jpeg_xl(picture: &Upright, about: About) -> Result<Vec<u8>> {
         Data::Sixteen(all) => {
             let bytes = all.par_iter().flat_map_iter(|v| v.to_ne_bytes());
             (BitDepth::Sixteen, Cow::Owned(bytes.collect()))
+        }
+        Data::Light(_) => {
+            return Err(Error::Unsupported(
+                "JPEG XL is not written in floats: render in 16 bits".into(),
+            ));
         }
     };
     let threads = rayon::current_num_threads().min(255) as u8;

@@ -21,3 +21,4 @@ wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"
 
 [dev-dependencies]
 fcs-raw.workspace = true
+proptest = "1.12.0"

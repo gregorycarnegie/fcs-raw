@@ -1,6 +1,6 @@
 name: Companions
 
-# fcs-raw-gpu, fcs-raw-capi and fcs-raw-py: crates/. Nothing here publishes them: publish-companions.yml
+# fcs-raw-gpu, fcs-raw-capi, fcs-raw-py and fcs-raw-codecs: crates/. Nothing here publishes them: publish-companions.yml
 # calls this, and then does.
 on:
   push:
@@ -55,8 +55,6 @@ jobs:
         run: cargo test --locked
         env:
           FCS_RAW_GPU: ${{ matrix.os != 'macos-latest' && '1' || '' }}
-          # Vulkan's loader 1.4.341 can crash where two threads open a card at once.
-          RUST_TEST_THREADS: 1
 
   sanitizers:
     name: C client under sanitizers
@@ -116,14 +114,43 @@ jobs:
           python -m zipfile -l fcs-raw-py/dist/*.whl | grep LICENSE-THIRD-PARTY
           if [ "$RUNNER_OS" = Linux ]; then ls fcs-raw-py/dist/*-manylinux_2_28_*.whl; fi
           python -m pip install numpy fcs-raw-py/dist/*.whl
-          cargo run -q --locked -p fcs-raw-capi --example photo -- photo.dng
-          export FCS_RAW_PHOTO=photo.dng
+          cargo run -q --locked -p fcs-raw-capi --example photo -- photo.dng large.dng
+          export FCS_RAW_PHOTO=photo.dng FCS_RAW_LARGE=large.dng
           export FCS_RAW_PARITY="$(cargo run -q --locked -p fcs-raw-capi --example parity -- photo.dng)"
           python -m unittest discover -s fcs-raw-py/tests -v
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.name }}
           path: crates/fcs-raw-py/dist/*.whl
+          if-no-files-found: error
+
+  # For systems without a wheel, and tried on one: Alpine Linux, whose C library is musl.
+  source:
+    name: Python source distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Put the licences of what it is built from in it
+        run: python notices.py fcs-raw-py fcs-raw-py/LICENSE-THIRD-PARTY.txt
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/fcs-raw-py
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          command: sdist
+          args: --out dist
+      - name: Build it on Alpine Linux and test that
+        run: docker run --rm -v "$PWD/..:/repository:ro" -e RUST_TOOLCHAIN python:3.13-alpine sh /repository/crates/fcs-raw-py/alpine.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: crates/fcs-raw-py/dist/*.tar.gz
           if-no-files-found: error
 
   # The oldest Linux there is a machine for: the library runs on that and later ones.
@@ -151,6 +178,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Pack it, and build a program with what is packed
         run: ./fcs-raw-capi/package.sh ${{ matrix.name }}
+      # Not on Windows, which has no POSIX threads.
+      - name: Test all of it from C
+        if: runner.os != 'Windows'
+        run: ./fcs-raw-capi/check.sh plain
       - uses: actions/upload-artifact@v7
         with:
           name: library-${{ matrix.name }}

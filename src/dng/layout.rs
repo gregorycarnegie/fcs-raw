@@ -401,20 +401,20 @@ pub(crate) fn read_floats(
 
 /// How a tile of floating-point samples is stored.
 pub(crate) struct FloatTile {
-    pub(super) deflated: bool,
+    pub(crate) deflated: bool,
     /// 1, or one of [`FLOAT_PREDICTORS`].
-    pub(super) predictor: u32,
-    pub(super) scale: f32,
+    pub(crate) predictor: u32,
+    pub(crate) scale: f32,
     /// 2, 3 or 4: half, DNG's 24-bit and single floats.
-    pub(super) bytes: usize,
+    pub(crate) bytes: usize,
     /// Samples per pixel, the step of the differencing.
-    pub(super) cpp: usize,
-    pub(super) little: bool,
+    pub(crate) cpp: usize,
+    pub(crate) little: bool,
 }
 
 impl FloatTile {
     /// `rows` rows of `row_len` samples, rounded to whole stored units.
-    pub(super) fn decode(&self, tile: &[u8], row_len: usize, rows: usize) -> Result<Vec<f32>> {
+    pub(crate) fn decode(&self, tile: &[u8], row_len: usize, rows: usize) -> Result<Vec<f32>> {
         let row_bytes = row_len * self.bytes;
         let need = row_bytes * rows;
         let inflated;

@@ -16,9 +16,18 @@ camera writes for "not known" (65535, dashes, a date of zeros) is `None` too.
 ## The camera's own data
 
 Maker notes are read for Canon, Fujifilm, Nikon, Olympus/OM System, Panasonic, Pentax and Sony, and
-the lens number for Sigma and Minolta. [METADATA_MODELS.md](METADATA_MODELS.md) lists what each
-model's sample files gave, with their firmware. For other makers, and for data not listed here, the
-tags are in `tags` as they are.
+the lens number for Sigma and Minolta. For other makers, and for data not listed here, the tags are in
+`tags` as they are.
+
+### What the models' table says
+
+[METADATA_MODELS.md](METADATA_MODELS.md) lists what each model's sample files gave. `Firmware` is what
+the files state. `Modes` are how the camera wrote them, as [raw.pixls.us](https://raw.pixls.us) names the samples,
+and which of them open only as their preview, or not. `Samples` is what the picture is made from: a colour
+mosaic, a monochrome sensor, linear colours, or a finished picture. `Colours` is where an editor
+takes them from with `Rendering::Calibrated`: a profile or matrix in the file, one measured for the model, the
+maker's typical camera, or what the preview shows. `Lens corrected` is whether the file has a correction that the
+editor applies. The others are these:
 
 | Column | Field | Notes |
 |---|---|---|
@@ -33,7 +42,8 @@ tags are in `tags` as they are.
 
 Not read:
 
-- the shutter count of other Canon bodies, which is not where it is published to be, or not published;
+- the shutter count of other Canon bodies, which is not where it is published to be, or not published:
+  the number that ExifTool names for the R6 Mark III is of images, not of the shutter;
   of Sony's DSLR-A100, A200, A300, A350, A700 and A900 and its compact cameras, which have something
   else there; and of the 1D and 1Ds Mark III, where it is said to be wrong on some;
 - the firmware of Nikon cameras, which is only in an encrypted part whose layout changes with it;
@@ -81,27 +91,54 @@ picture's even parts, and falls back to an estimate from the ISO.
 
 ## Compared with ExifTool
 
-1,723 sample files of 988 camera models, read by this crate and by ExifTool 13.71:
+1,729 sample files of 989 camera models, read by this crate and by ExifTool 13.71:
 
-| Field | The same | Different | Only here | Only ExifTool |
-|---|---|---|---|---|
-| Model | 1,657 | 1 | 6 | 0 |
-| ISO | 1,563 | 76 | 0 | 2 |
-| Shutter speed | 1,617 | 17 | 4 | 1 |
-| Aperture | 1,580 | 11 | 7 | 1 |
-| Focal length | 1,596 | 0 | 0 | 1 |
-| Time taken | 1,632 | 4 | 15 | 0 |
-| Orientation | 1,576 | 6 | 141 | 0 |
-| Lens name | 559 | 0 | 180 | 0 |
-| Shutter count | 415 | 0 | 86 | 2 |
-| Mechanical shutter count | 67 | 0 | 0 | 0 |
+| Field | The same | Another of its values | Different | Only here | Only ExifTool |
+|---|---|---|---|---|---|
+| Model | 1,659 | 0 | 0 | 8 | 0 |
+| ISO | 1,640 | 0 | 0 | 0 | 2 |
+| Shutter speed | 1,625 | 0 | 10 | 5 | 1 |
+| Aperture | 1,584 | 0 | 7 | 7 | 6 |
+| Focal length | 1,596 | 0 | 0 | 0 | 1 |
+| Focal length, 35 mm | 1,099 | 0 | 0 | 0 | 4 |
+| Exposure compensation | 1,530 | 0 | 0 | 0 | 21 |
+| Time taken | 1,633 | 1 | 3 | 17 | 2 |
+| Its fraction of a second | 763 | 0 | 0 | 42 | 0 |
+| Its offset from UTC | 406 | 0 | 0 | 1 | 0 |
+| Orientation | 1,577 | 1 | 6 | 145 | 0 |
+| Lens name | 559 | 0 | 0 | 180 | 0 |
+| Shutter count | 498 | 0 | 1 | 2 | 2 |
+| Mechanical shutter count | 63 | 0 | 0 | 4 | 0 |
+| Exposure programme | 1,476 | 0 | 0 | 0 | 2 |
+| Metering | 1,498 | 0 | 0 | 0 | 19 |
+| Flash | 1,491 | 0 | 0 | 0 | 1 |
+| Artist | 319 | 0 | 0 | 0 | 0 |
+| Copyright | 241 | 0 | 1 | 0 | 0 |
+| Body's serial number | 430 | 0 | 0 | 24 | 338 |
+| Lens's serial number | 229 | 0 | 0 | 3 | 252 |
+| Latitude | 56 | 3 | 0 | 3 | 1 |
+| Longitude | 35 | 24 | 0 | 3 | 1 |
 
-Zeros, dashes and clocks that were never set are not counted as values: they are `None` here, never 0.
-Nearly all the differences are two tags of one file that disagree. ExifTool gives Pentax's ISO as the
-maker note's code number, which is 61 of the 76, and takes the exposure of Canon's CRWs from measured
-values where this crate takes the ones set. The two shutter counts missing here are of the EOS-1D and
-1Ds Mark III; Fujifilm's 86 are images, which ExifTool lists by another name. All lens numbers, focus
-areas and styles were checked on the sample files when they were added, not in this table.
+ExifTool lists every tag of a name. The first is taken here, EXIF's own directory before others, and a file
+where another agrees is counted beside it: those of the places are the sign, which EXIF has in a tag of its
+own. Zeros, dashes, places past the poles and clocks that were never set are not counted as values: they are
+`None` here, never 0.
+
+What differs was looked at, file by file:
+
+- All 17 exposures are Canon's CRWs. ExifTool gives the measured values, this crate those that were set.
+- The six orientations are five files that state 9, which there is not, and are taken as upright; and
+  a Phase One H 25, whose own field says that the back was turned where its EXIF does not.
+- The three times are two that a camera wrote with spaces or without zeros, and a Pentax K-1 Mark II's DNG
+  whose maker note is from three seconds later than its EXIF, and so its shutter count.
+- Exposure compensation and metering are missing here where only the maker note has them: Canon's CRWs,
+  and Sigma's SD9 and SD10, which have letters for them. Leaf's file states a zero.
+- Serial numbers are EXIF's own here, as programs show them. Those that are only in a maker note are left there:
+  a redacted copy has no maker note, so they go with it.
+- The two shutter counts are those of the EOS-1D and 1Ds Mark III, which are said to be wrong on some.
+
+`examples/fields.rs` and `tools/corpus/fields.py` repeat this for any folder, and list each file that differs.
+Lens numbers, focus areas and styles were checked on the sample files when they were added, not in this table.
 
 ## Which value counts
 
@@ -113,8 +150,11 @@ The same field can be in several places. The first that says anything wins:
 4. EXIF, Windows's own tags among them.
 
 `sources` keeps what each place says and `conflicts` lists the fields on which they disagree. Text
-that IPTC had to cut short is not a conflict; the whole text is used. IPTC's digest, which some
-programs use to see whether the legacy records were changed later, is not checked.
+that IPTC had to cut short is not a conflict; the whole text is used.
+
+Photoshop keeps a digest of the legacy records beside them, by which a program can tell whether another
+one has changed them since. `Metadata::iptc_digest` says whether it still fits, or `None` where there is none.
+It does not change which value counts. Whenever this crate writes the records, it writes the digest too.
 
 ## Sidecars
 
@@ -135,23 +175,37 @@ opened, saving gives `Error::Changed` and writes nothing. RAW files are never wr
 | `Hierarchies` | `lr:hierarchicalSubject` | Lightroom, darktable and digiKam, with a bar between levels. digiKam's own `TagsList` is read when there is no other, and removed when the hierarchies are changed |
 | `Caption`, `Title`, `Rights` | `dc:description`, `dc:title`, `dc:rights` | All, by language |
 | Places, credit, people, events | IPTC Core and Extension | `Field` names each property |
+| Releases, artworks, owners, licensors, data mining | IPTC Extension and PLUS | `Artwork`, `Owner` and `Licensor` are the records' fields; a file can hold several |
 | Edit settings | `Develop` in this crate's namespace | Only this crate. Adobe's `crs:` settings and darktable's history are kept but not applied, as each program renders in its own way |
 
 Edit settings are stored by `Xmp::set_recipe` as versioned JSON. Settings of a later version are
 kept, and `Xmp::recipe` gives an error for them rather than a guess.
 
-`xmp:MetadataDate` is not updated, because the crate does not ask for the time.
-
 ## Changing a copy of a file
 
-`metadata::updated` gives a changed copy of a JPEG, TIFF or DNG file's bytes; what is done with
-them is up to the caller. The picture's bytes stay as they are, and in a TIFF or DNG they and the maker
+`metadata::updated` gives a changed copy of a JPEG, TIFF, DNG, PNG or JPEG XL file's bytes; what is done
+with them is up to the caller. The picture's bytes stay as they are, and in a TIFF or DNG they and the maker
 note stay where they are, so offsets inside the maker note still work. Where a changed field is also
 in EXIF, IPTC or Windows's tags, those are changed with it.
 
+| | Read | Sidecar | Changed copy | Redacted copy | Written by an export |
+|---|---|---|---|---|---|
+| JPEG | EXIF, XMP, IPTC, ICC | yes | yes | yes | EXIF, XMP, ICC |
+| TIFF | EXIF, XMP, IPTC, ICC | yes | yes | yes | EXIF, XMP, ICC |
+| DNG | EXIF, XMP, IPTC, maker note, private data | yes | yes | yes | EXIF, XMP |
+| PNG | EXIF, XMP, ICC | yes | yes | yes | EXIF, XMP, ICC or cICP |
+| JPEG XL | EXIF, XMP | yes | yes, but where they are compressed | yes | EXIF, XMP |
+| Other raw formats | EXIF, XMP, maker note | yes | no: a sidecar | no | |
+
 It gives an error, and no copy, when that cannot be done safely: for other raw formats, for XMP that does
 not read, for a file with values outside itself, and for other layouts it cannot follow. Use a sidecar
-for those.
+for those. `metadata::capabilities` says beforehand which of the two a file needs, and why; and whether what
+an edit would start from is the sensor's or a finished picture, as a Nikon High Efficiency file's is.
+
+A JPEG XL file without a container is put in one, as only that has room for metadata. The data by which
+some can be turned back into the very JPEG they were made from is taken out, since it would bring back the old
+metadata. A PNG's metadata in ImageMagick's own text form (`Raw profile type`) is neither read nor changed,
+and a redacted copy has no text but its XMP.
 
 XMP too long for one JPEG segment goes on in others, as the XMP specification's part 3 has it: the
 longest properties move there, under the MD5 digest of what they are written as. Segments already
@@ -161,6 +215,50 @@ old ones go. If the old ones do not read whole, a change that needs them written
 XMP is written again from what it says. The prefix of a namespace this crate does not know can come
 out as another, which XML allows, and `rdf:about` as empty. Data that a phone keeps after the end of a
 TIFF or DNG stays there, but is no longer the last thing in the file, so Samsung's is not found again.
+
+### The time, the place and the credentials
+
+`Update` changes what is not a text, together with the XMP or by itself:
+
+- `time` shifts, sets or clears when the photo was taken. A shift moves when it was taken and digitized
+  by the same seconds, over the ends of days, months and years, and keeps fractions of a second. XMP and IPTC
+  move with EXIF where they said the same; where they said something else, or a day alone, they keep it. The maker
+  note's own time and those of pictures inside the file stay.
+- `offset` states the offset from UTC in minutes. By itself it does not move the clock.
+- `gps` sets or clears the whole place: position, height, direction and UTC time.
+- `credentials` says what becomes of Content Credentials (C2PA).
+
+`xmp:MetadataDate` is the caller's to set, because the crate does not ask for the time.
+
+**Content Credentials** sign the bytes of a file, so any change to it makes them wrong. A file with some
+is refused unless the caller says what is to happen: `Remove` takes them out; `Keep` leaves them in, and a
+validator then says that the file was changed since it was signed, which is true. Redaction always takes
+them out, as they can hold a thumbnail and a name. `metadata::credentials` finds them in JPEG, PNG, TIFF, DNG,
+JPEG XL and CR3 files and gives their bytes; it does not check who signed. An export never takes them along. Credentials
+that are only named by a link in the XMP are not looked for. c2pa-python 0.39.2 judged signed files of
+four formats so: kept, their data's hash does not match; removed, there are none.
+
+`Xmp::history` reads the steps that programs wrote in `xmpMM:History`, and `Xmp::add_history` adds one. Nothing
+adds one by itself.
+
+### Face and other regions
+
+`Regions` are the rectangles that programs draw around faces, pets, bar codes and the focus, with names. They are read
+from the Metadata Working Group's schema and from Microsoft's, and written in the first, and in the second too
+where the file has it. What else a program said of a region is kept.
+
+Areas are parts of the *stored* picture, before EXIF's orientation turns it, as the Working Group's guidance 2.0
+has it (section 5.9). `upright` and `stored` turn them there and back. Some programs write them for the upright
+picture; the size they wrote beside them tells, and `fit` compares it with the picture's.
+
+An edit moves them: `Editor::regions` takes a photo's regions through its lens correction, straightening and crop to
+where they are in the picture it renders. A region cut by the crop keeps the part inside, and one that is outside
+is left out. An export has only the regions it is given, and none with `Redact` or a `Keep` below all. A DNG keeps
+the photo's own, as it is not cropped.
+
+digiKam 9.0 was given two of them in eight JPEGs, one for each orientation, a PNG and a TIFF. It had both names and
+rectangles to the pixel, and what it wrote into the same pictures without any was read back the same. It has faces
+only, so it saves a pet as one.
 
 ### Taking out the location and identifiers
 
@@ -174,15 +272,21 @@ parts of the file go as well, and so does the metadata of the previews inside it
 for the serial numbers and the owner's name that were read, and refused if one is still there. If the raw picture
 would change, the copy is refused too.
 
-Checked on 1,564 files: every DNG, TIFF and JPEG of the sample files, and the largest JPEG inside each
+Checked on 1,563 files: every DNG, TIFF and JPEG of the sample files, and the largest JPEG inside each
 other one (`tests/corpus.rs`). Each was given a caption in two languages and 70,000 characters of XMP,
-with and without redaction. 1,560 were changed and 1,559 redacted. All of those kept their samples,
-orientation, shot and profile; the changed ones their maker notes; and no redacted one had a place, a
-serial number or a maker note that this crate can read. Four were refused as another raw format, and one
-because a serial number was in a part that is not known. In copies of 139 of them, ExifTool 13.71 read the
-same fields and ffmpeg the same pixels. Then ExifTool wrote marked places and serial numbers into 32
-fields of EXIF, GPS, IPTC, XMP and comments of 12 files, and no redacted copy had one left anywhere in
-its bytes.
+with and without redaction. 1,561 were changed and 1,560 redacted. A small PNG and a small JPEG XL were
+made of each with its metadata: all of those were changed, and 1,562 of each redacted. Every copy kept its
+samples, orientation, shot and profile; the changed ones their maker notes; and no redacted one had a
+place, a serial number or a maker note that this crate can read. What was refused: two files of another raw
+format, twice each, and one photo, in all three formats, because a serial number was in a part that is not
+known. In copies of 139 of the first, ExifTool 13.71 read the same fields and ffmpeg the same pixels. Then
+ExifTool wrote marked places and serial numbers into 32 fields of EXIF, GPS, IPTC, XMP and comments of 12
+files, and no redacted copy had one left anywhere in its bytes.
+
+Twelve pictures that Pillow, imagecodecs, tifffile and ExifTool made, PNG and JPEG XL among them, were changed
+and redacted as well. ExifTool read each changed time, offset, place, region, release and digest as it was set, and
+none of the places was left in a redacted copy; the three libraries read the same pixels from all 24.
 
 It does not look at keywords, captions, titles or names of people, and it cannot see what the picture
-itself shows. The artist and the copyright notice stay.
+itself shows. The artist and the copyright notice stay. Face regions go, names and all, with either of the
+two: they say who is in the picture, and where.

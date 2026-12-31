@@ -13,17 +13,22 @@
 //! | 2 | [`Stage::weights`] | `storage, read` |
 //! | 3 | [`Stage::around`] | `storage, read` |
 //! | 4 | [`Stage::numbers`] | `storage, read` |
-//! | 5 | The result: for each pixel red, green and blue from the lowest byte up, then 255 | `storage, read_write` |
+//! | 5 | The result: for each pixel red, green and blue from the lowest byte up, then 255; or of a [`Output::Light`], three 32-bit floats | `storage, read_write` |
 //!
 //! Its entry point is `main`, for workgroups of [`GROUP`] pixels each way. What the numbers mean is
 //! between this version's shader and its numbers, and no promise. `fcs-raw-gpu` runs it with `wgpu`.
+//!
+//! The bytes are the picture. Light still has to go through [`Stage::rgb8`], [`Stage::rgb16`] or
+//! [`Stage::rgbf32`], which sharpen it and encode it as the editor does.
 
 use super::look::Look;
 use super::mask::{Ready, SHAPE};
-use super::{Block, Control, DevelopParams, Editor, Plan, Progress, View, detail, look};
+use super::{
+    Block, Control, DevelopParams, Editor, Plan, Progress, ROWS, Sharpen, View, detail, look,
+};
 use crate::develop::color::Matrix;
 use crate::develop::{CLIPPING, KNEE};
-use crate::{Raw, Result};
+use crate::{ColorSpace, Error, Raw, Result, Rgb8, Rgb16, RgbF32};
 use rayon::prelude::*;
 use std::borrow::Borrow;
 use std::sync::{Arc, Mutex};
@@ -32,7 +37,7 @@ use std::sync::{Arc, Mutex};
 pub const GROUP: u32 = 8;
 
 /// The numbers there always are, and how many of each. Those named `_AT` say where a table starts.
-const LAYOUT: [(&str, usize); 49] = [
+const LAYOUT: [(&str, usize); 51] = [
     ("WIDTH", 1),
     ("HEIGHT", 1),
     ("WEIGHTS", 1),
@@ -61,7 +66,7 @@ const LAYOUT: [(&str, usize); 49] = [
     ("RANGED", 1),
     ("DISPLAY", 1),
     ("MOST", 1),
-    ("SIGMOID", 9),
+    ("SIGMOID", 11),
     ("FILM", 2),
     ("DISPLAY_TO", 9),
     ("DISPLAY_BACK", 9),
@@ -82,7 +87,41 @@ const LAYOUT: [(&str, usize); 49] = [
     ("GRADING", 12),
     ("BALANCE", 1),
     ("LEVELS_AT", 1),
+    ("LINEAR", 1),
+    ("HDR", 5),
 ];
+
+/// What [`shader`] makes of each pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Output {
+    /// Finished 8-bit samples.
+    Bytes,
+    /// Linear light of the view's space, not clipped to it, for [`Stage`] to finish.
+    Light,
+}
+
+/// Why there is no [`Stage`] of a render: [`Editor::render_rgb8`] and the others make it all the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Beyond {
+    /// A setting that [`shader`] does not have, by its name for people.
+    Setting(&'static str),
+    /// Only as [`Output::Light`]: output sharpening and the HDR spaces.
+    Bytes,
+    /// The picture is too large for the editor to keep.
+    Size,
+}
+
+impl std::fmt::Display for Beyond {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Setting(name) => write!(f, "{name} is not done on a graphics card"),
+            Self::Bytes => f.write_str("the picture is not finished in bytes on a graphics card"),
+            Self::Size => f.write_str("the picture is too large to keep"),
+        }
+    }
+}
 
 /// Numbers of a local edit.
 const LOCAL: usize = 23;
@@ -142,6 +181,7 @@ impl Numbers {
 
 /// What is left to do of a render once its picture is placed. See the [module](self).
 pub struct Stage<'a> {
+    /// Of the pixels to make, which for output sharpening are more than the picture's.
     width: usize,
     height: usize,
     light: Arc<Block>,
@@ -151,18 +191,39 @@ pub struct Stage<'a> {
     origin: (usize, usize),
     levels: &'static [u8],
     placed: bool,
+    output: Output,
+    space: ColorSpace,
+    /// The picture in what is made: left, top, width and height.
+    inside: (usize, usize, usize, usize),
+    sharp: Sharpen,
+    /// How far that looks.
+    reach: usize,
 }
 
 impl<R: Borrow<Raw>> Editor<R> {
     /// The picture of [`Editor::render_rgb8`] with all done but its last stages, or `None` if these
-    /// have a part that only this crate can do: output sharpening, a gain table, a DNG's corrections
-    /// after its lens's, the HDR spaces, and pictures too large to keep.
+    /// have a part that only this crate can do: see [`Editor::stage_as`], which says which.
     pub fn stage<'a>(
         &'a self,
         params: &'a DevelopParams,
         view: &View,
         control: &Control,
     ) -> Result<Option<Stage<'a>>> {
+        let stage = self.stage_as(params, view, control, Output::Bytes)?;
+        Ok(stage.ok())
+    }
+
+    /// The picture of a render with all done but its last stages, for [`shader`] to give as `output`. If only
+    /// this crate can do those, why: a gain table, a DNG's corrections after its lens's, a lookup table, black
+    /// and white, other primaries, the effects, a local edit's curve, hue or detail, and pictures too large to
+    /// keep; for [`Output::Bytes`] output sharpening and the HDR spaces too.
+    pub fn stage_as<'a>(
+        &'a self,
+        params: &'a DevelopParams,
+        view: &View,
+        control: &Control,
+        output: Output,
+    ) -> Result<std::result::Result<Stage<'a>, Beyond>> {
         let raw = self.ready(params)?;
         let progress = Progress {
             control,
@@ -176,19 +237,30 @@ impl<R: Borrow<Raw>> Editor<R> {
         let guide = look::needs_guide(params, false).then(|| self.guide(&params.sensor));
         let look = Look::new(
             raw,
-            self.profile.as_ref(),
+            self.given(plan.frame.size),
             params,
             guide,
-            &self.alphas,
             view.space,
             false,
         )?;
-        let large = w * h * size_of::<[f32; 3]>() > self.limit / 2;
-        let sharp = detail::output_reach(params.detail.output) > 0;
-        if large || sharp || view.space.is_hdr() || look.has_tables() {
-            return Ok(None);
+        let sharp = params.detail.output;
+        let reach = detail::output_reach(sharp);
+        let (left, top) = (x.min(reach), y.min(reach));
+        let (inside, (fw, fh)) = ((left, top, w, h), plan.frame.size);
+        let (xs, ys) = (
+            x - left..(x + w + reach).min(fw),
+            y - top..(y + h + reach).min(fh),
+        );
+        let (x, y, w, h) = (xs.start, ys.start, xs.len(), ys.len());
+        if let Some(name) = look.beyond_a_shader() {
+            return Ok(Err(Beyond::Setting(name)));
         }
-        let (xs, ys) = (x..x + w, y..y + h);
+        if output == Output::Bytes && (reach > 0 || view.space.is_hdr()) {
+            return Ok(Err(Beyond::Bytes));
+        }
+        if w * h * size_of::<[f32; 3]>() > self.limit / 2 {
+            return Ok(Err(Beyond::Size));
+        }
         let light = match self.find(&plan.place, &xs, &ys) {
             Some(light) => light,
             None => {
@@ -198,7 +270,7 @@ impl<R: Borrow<Raw>> Editor<R> {
             }
         };
         progress.check()?;
-        Ok(Some(Stage {
+        Ok(Ok(Stage {
             width: w,
             height: h,
             placed: look.is_placed() || plan.lens.is_lit(),
@@ -208,14 +280,105 @@ impl<R: Borrow<Raw>> Editor<R> {
             origin: (x, y),
             levels: super::levels(view.space),
             plan,
+            output,
+            space: view.space,
+            inside,
+            sharp,
+            reach,
         }))
     }
 }
 
 impl Stage<'_> {
-    /// The picture's width and height.
+    /// How many pixels to make, across and down: the picture's, and with output sharpening those around it.
     pub fn size(&self) -> (usize, usize) {
         (self.width, self.height)
+    }
+
+    /// The picture in 8 bits of the `light` that was made of it, as [`Editor::render_rgb8`] has it.
+    pub fn rgb8(&self, light: Vec<[f32; 3]>) -> Result<Rgb8> {
+        let pixels = match self.space.is_hdr() {
+            true => {
+                let level = |v: f32| (v * 255.0 + 0.5) as u8;
+                self.finished(light, |p| self.space.encode_rgb(p).map(level))?
+            }
+            false => {
+                let at =
+                    |v: f32| (crate::develop::color::held(v, 0.0, 1.0) * 65535.0 + 0.5) as usize;
+                self.finished(light, |p| p.map(|v| self.levels[at(v)]))?
+            }
+        };
+        let (_, _, width, height) = self.inside;
+        Ok(Rgb8 {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// The picture in 16 bits of the `light` that was made of it, as [`Editor::render_rgb16`] has it.
+    pub fn rgb16(&self, light: Vec<[f32; 3]>) -> Result<Rgb16> {
+        let level = |v: f32| (v * 65535.0 + 0.5) as u16;
+        let pixels = self.finished(light, |p| self.space.encode_rgb(p).map(level))?;
+        let (_, _, width, height) = self.inside;
+        Ok(Rgb16 {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// The picture in floats of the `light` that was made of it, as [`Editor::render`] has it.
+    pub fn rgbf32(&self, light: Vec<[f32; 3]>) -> Result<RgbF32> {
+        let pixels = self.finished(light, |p| p)?;
+        let (_, _, width, height) = self.inside;
+        Ok(RgbF32 {
+            width,
+            height,
+            pixels,
+            space: self.space,
+        })
+    }
+
+    /// `light` sharpened and as `level` has it, without what is around the picture.
+    fn finished<T: Copy + Default + Send>(
+        &self,
+        light: Vec<[f32; 3]>,
+        level: impl Fn([f32; 3]) -> [T; 3] + Sync,
+    ) -> Result<Vec<T>> {
+        if self.output != Output::Light || light.len() != self.width * self.height {
+            let (n, w, h) = (light.len(), self.width, self.height);
+            return Err(Error::Inconsistent(format!(
+                "{n} pixels of light are not a stage's of {w} x {h}"
+            )));
+        }
+        let (x, y, w, h) = self.inside;
+        let mut out = vec![T::default(); w * h * 3];
+        let mut all = Block::new(0..0, 0..0);
+        (all.w, all.h, all.data) = (self.width, self.height, light);
+        let bands = out.par_chunks_mut(w * 3 * ROWS).enumerate();
+        bands.for_each(|(k, band)| {
+            let (top, rows) = (y + k * ROWS, band.len() / (w * 3));
+            let ys = top.saturating_sub(self.reach)..(top + rows + self.reach).min(self.height);
+            let made;
+            let (from, first) = match self.reach {
+                0 => (&all, top),
+                _ => {
+                    let mut own = all.part(0..self.width, ys.clone());
+                    detail::sharpen_output(&mut own.data, own.w, own.h, self.sharp);
+                    made = own;
+                    (&made, top - ys.start)
+                }
+            };
+            let lines = from.data.chunks_exact(self.width).skip(first);
+            for (row, line) in band.chunks_exact_mut(w * 3).zip(lines) {
+                let row = row.as_chunks_mut::<3>().0;
+                row.iter_mut()
+                    .zip(&line[x..])
+                    .for_each(|(o, p)| *o = level(*p));
+            }
+        });
+        Ok(out)
     }
 
     /// Names [`Stage::light`]: no other has the same name, of other editors either.
@@ -323,11 +486,35 @@ impl Stage<'_> {
         self.look.numbers(&mut n);
         let levels = n.table(self.levels.iter().map(|&v| f32::from(v)));
         n.put("LEVELS_AT", &[levels]);
+        let linear = self.output == Output::Light;
+        n.put("LINEAR", &[f32::from(u8::from(linear))]);
         n.0
     }
 }
 
 impl Look<'_> {
+    /// What it does that [`shader`] does not.
+    fn beyond_a_shader(&self) -> Option<&'static str> {
+        let p = self.params;
+        let local = |of: fn(&super::look::Local, &DevelopParams) -> bool| {
+            self.local.iter().any(|l| of(l, p))
+        };
+        let all = [
+            (self.has_tables(), "a gain table or correction of a DNG's"),
+            (self.primaries.is_some(), "calibration"),
+            (self.lut.is_some(), "a lookup table"),
+            (p.color.black_and_white.is_some(), "black and white"),
+            (p.effects != Default::default(), "a vignette or grain"),
+            (local(|l, _| l.curve.is_some()), "a local edit's curve"),
+            (local(|l, _| l.edit.hue != 0.0), "a local edit's hue"),
+            (
+                local(|l, p| l.edit.detailed(p).is_some()),
+                "a local edit's detail",
+            ),
+        ];
+        all.into_iter().find(|(is, _)| *is).map(|(_, name)| name)
+    }
+
     fn numbers(&self, n: &mut Numbers) {
         use super::params::Highlights;
         let flag = |v: bool| [f32::from(u8::from(v))];
@@ -400,6 +587,9 @@ impl Look<'_> {
         n.put("LOCALS_AT", &[locals]);
 
         n.put("MOST", &[self.most()]);
+        if let Some(hdr) = &self.hdr {
+            n.put("HDR", &hdr.numbers());
+        }
         super::tone::display_numbers(&self.mapping, self.params.display, |name, v| n.put(name, v));
         for (name, map) in [("MAP", self.map.as_ref()), ("LOOK", self.look)] {
             let Some(map) = map else { continue };

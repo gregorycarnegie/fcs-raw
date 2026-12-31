@@ -3,9 +3,13 @@
 
 use super::WhiteBalance;
 use super::curve::Curve;
-use super::heal::Spot;
+use super::denoiser::DenoiserParams;
+use super::effects::EffectParams;
+use super::heal::{Spot, Stroke};
+use super::lut::LutParams;
 use super::made_with::MadeWith;
 use super::mask::{Kind, Mask};
+use crate::develop::hdr;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +61,9 @@ pub struct DevelopParams {
     pub curves: CurveParams,
     /// Colour.
     pub color: ColorParams,
+    /// What is laid over the finished composition.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub effects: EffectParams,
     /// How the scene's light becomes the display's.
     pub display: Display,
     /// Crop, rotation and perspective.
@@ -66,6 +73,15 @@ pub struct DevelopParams {
     /// Spots to take out, such as those of dust on the sensor.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spots: Vec<Spot>,
+    /// Paths to take out, such as wires, after the spots.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<Stroke>,
+}
+
+/// Whether settings that later releases added are not used: an edit without them is saved as it was,
+/// and earlier releases still read it.
+fn is_plain<T: Default + PartialEq>(settings: &T) -> bool {
+    *settings == T::default()
 }
 
 /// The [`DevelopParams::measured_colors`] of a new edit, and the newest.
@@ -88,10 +104,12 @@ impl Default for DevelopParams {
             tone: ToneParams::default(),
             curves: CurveParams::default(),
             color: ColorParams::default(),
+            effects: EffectParams::default(),
             display: Display::default(),
             frame: FrameParams::default(),
             local: Vec::new(),
             spots: Vec::new(),
+            strokes: Vec::new(),
         }
     }
 }
@@ -223,6 +241,9 @@ pub struct DetailParams {
     pub capture: Sharpen,
     /// Sharpening for display or print, of the pixels at the size they are rendered.
     pub output: Sharpen,
+    /// Noise reduction the program brings, before all of these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denoiser: Option<DenoiserParams>,
 }
 
 /// An unsharp mask of brightness.
@@ -234,6 +255,10 @@ pub struct Sharpen {
     pub amount: f32,
     /// The size of the detail, as a Gaussian's deviation in pixels: 0.3 to 3.
     pub radius: f32,
+    /// How much of an edge it takes to be sharpened: 0 sharpens everything, 1 only strong edges,
+    /// which leaves skin and skies as they are.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub masking: f32,
 }
 
 impl Default for Sharpen {
@@ -241,6 +266,7 @@ impl Default for Sharpen {
         Self {
             amount: 0.0,
             radius: 0.8,
+            masking: 0.0,
         }
     }
 }
@@ -308,6 +334,52 @@ pub struct ColorParams {
     pub mixer: [Mix; 8],
     /// Tints of the dark tones, the middle ones, the bright ones, and all.
     pub grading: Grading,
+    /// The picture in greys, by how bright each hue becomes. [`ColorParams::grading`] tints them:
+    /// `global` for sepia, `shadows` and `highlights` for a split tone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black_and_white: Option<BlackAndWhite>,
+    /// What red, green and blue are, before anything else is done to colour.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub calibration: Calibration,
+    /// A lookup table, after all else that is done to colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lut: Option<LutParams>,
+}
+
+/// A picture without colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct BlackAndWhite {
+    /// How much brighter the hues of [`ColorParams::mixer`] become. Black and white stay so, whatever
+    /// is asked for.
+    pub mixer: [f32; 8],
+}
+
+/// Another hue and strength for the three primaries, sRGB's, and all that is made of them. Greys stay
+/// as they are but for `shadow_tint`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Calibration {
+    /// Red, towards yellow and away from it.
+    pub red: Primary,
+    /// Green, towards aqua and away from it.
+    pub green: Primary,
+    /// Blue, towards magenta and away from it.
+    pub blue: Primary,
+    /// More magenta in the dark tones (more than 0), or greener.
+    pub shadow_tint: f32,
+}
+
+/// A change to a primary colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Primary {
+    /// Hue, 25 degrees of CIE 1976's u'v' at 1.
+    pub hue: f32,
+    /// Saturation, half as much again at 1.
+    pub saturation: f32,
 }
 
 /// A change to colours of about one hue.
@@ -368,6 +440,36 @@ pub enum Display {
     Agx,
     /// Close to ACES 1.0's rendering for SDR displays, by Narkowicz's fit, in ACEScg.
     Aces,
+    /// For displays that show brighter than white: as [`Display::Rendering`] up to the middle tones,
+    /// and from there on less rolled off, up to the display's brightest instead of white. A picture
+    /// made with each goes together as the two of a gain map, or as one file for either display.
+    Hdr(HdrDisplay),
+}
+
+/// A display that shows brighter than white.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct HdrDisplay {
+    /// How much brighter than white the brightest it is to show is, in EV: 0 to 5.6. White is
+    /// 203 cd/m², so 2.3 is a display of 1000 cd/m².
+    pub headroom: f32,
+}
+
+impl HdrDisplay {
+    /// One whose brightest is `nits` cd/m², held to 203 to 10,000.
+    pub fn from_nits(nits: f32) -> Self {
+        let nits = crate::develop::color::held(nits, hdr::WHITE, hdr::PQ_PEAK);
+        Self {
+            headroom: (nits / hdr::WHITE).log2(),
+        }
+    }
+}
+
+impl Default for HdrDisplay {
+    fn default() -> Self {
+        Self::from_nits(1000.0)
+    }
 }
 
 /// A film-like curve, from the logarithm of light to the display's encoded value. Middle grey is
@@ -456,6 +558,38 @@ pub struct LocalEdit {
     pub tint: f32,
     /// Saturation.
     pub saturation: f32,
+    /// Hue, 45 degrees at 1, as [`Mix::hue`].
+    #[serde(skip_serializing_if = "is_plain")]
+    pub hue: f32,
+    /// A curve like [`CurveParams::master`], after those.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub curve: Curve,
+    /// Added to [`DetailParams::capture`]'s amount, which stays 0 to 3: -3 to 3.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub sharpness: f32,
+    /// Added to [`DetailParams::luminance_noise`], which stays 0 to 1.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub luminance_noise: f32,
+    /// Added to [`DetailParams::color_noise`], which stays 0 to 1.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub color_noise: f32,
+    /// Added to [`OpticsParams::defringe`], which stays 0 to 1.
+    #[serde(skip_serializing_if = "is_plain")]
+    pub defringe: f32,
+}
+
+impl LocalEdit {
+    /// `params` with this edit's detail for the whole picture; `None` if it has none of its own.
+    pub(super) fn detailed(&self, params: &DevelopParams) -> Option<DevelopParams> {
+        let mut own = params.clone();
+        let add = |to: &mut f32, by: f32, most: f32| *to = (*to + by).clamp(0.0, most);
+        add(&mut own.detail.capture.amount, self.sharpness, 3.0);
+        add(&mut own.detail.luminance_noise, self.luminance_noise, 1.0);
+        add(&mut own.detail.color_noise, self.color_noise, 1.0);
+        add(&mut own.optics.defringe, self.defringe, 1.0);
+        let same = own.detail == params.detail && own.optics == params.optics;
+        (!same).then_some(own)
+    }
 }
 
 impl DevelopParams {
@@ -555,6 +689,9 @@ impl DevelopParams {
         within("optics.defringe", &[o.defringe], 0.0, 1.0);
         let d = &self.detail;
         within("detail", &[d.luminance_noise, d.color_noise], 0.0, 1.0);
+        if let Some(own) = &d.denoiser {
+            within("detail.denoiser", &[own.amount], 0.0, 1.0);
+        }
         within(
             "detail.amount",
             &[d.capture.amount, d.output.amount],
@@ -567,6 +704,8 @@ impl DevelopParams {
             0.3,
             3.0,
         );
+        let masking = [d.capture.masking, d.output.masking];
+        within("detail.masking", &masking, 0.0, 1.0);
         for tone in [&self.tone]
             .into_iter()
             .chain(self.local.iter().map(|l| &l.tone))
@@ -611,6 +750,28 @@ impl DevelopParams {
             within("color.grading", &[tint.saturation], 0.0, 1.0);
             within("color.grading", &[tint.luminance], -1.0, 1.0);
         }
+        if let Some(bw) = &c.black_and_white {
+            within("color.black_and_white", &bw.mixer, -1.0, 1.0);
+        }
+        let p = &c.calibration;
+        for one in [&p.red, &p.green, &p.blue] {
+            within("color.calibration", &[one.hue, one.saturation], -1.0, 1.0);
+        }
+        within("color.calibration", &[p.shadow_tint], -1.0, 1.0);
+        if let Some(lut) = &c.lut {
+            within("color.lut", &[lut.amount], 0.0, 1.0);
+        }
+        let v = &self.effects.vignette;
+        within("effects.vignette", &[v.amount, v.roundness], -1.0, 1.0);
+        let parts = [v.midpoint, v.feather, v.highlights];
+        within("effects.vignette", &parts, 0.0, 1.0);
+        let g = &self.effects.grain;
+        let parts = [g.amount, g.size, g.roughness];
+        within("effects.grain", &parts, 0.0, 1.0);
+        if let Display::Hdr(d) = &self.display {
+            let most = (hdr::PQ_PEAK / hdr::WHITE).log2();
+            within("display.hdr", &[d.headroom], 0.0, most);
+        }
         if let Display::Filmic(f) = &self.display {
             within("display.filmic", &[f.contrast], 1.0, 5.0);
             within("display.filmic", &[f.toe, f.shoulder], 0.5, 5.0);
@@ -639,16 +800,24 @@ impl DevelopParams {
         }
         for l in &self.local {
             within("local.exposure", &[l.exposure], -16.0, 16.0);
-            within("local", &[l.warmth, l.tint, l.saturation], -1.0, 1.0);
+            let parts = [l.warmth, l.tint, l.saturation, l.hue];
+            within("local", &parts, -1.0, 1.0);
+            within("local.sharpness", &[l.sharpness], -3.0, 3.0);
+            let parts = [l.luminance_noise, l.color_noise, l.defringe];
+            within("local", &parts, -1.0, 1.0);
         }
         let curves = [&self.curves.master]
             .into_iter()
-            .chain(&self.curves.channels);
+            .chain(&self.curves.channels)
+            .chain(self.local.iter().map(|l| &l.curve));
         if curves.into_iter().any(|curve| !curve.is_usable()) {
             wrong = Some("curves");
         }
         if self.local.iter().any(|l| !l.mask.is_usable()) {
             wrong = Some("local.mask");
+        }
+        if !self.strokes.iter().all(Stroke::is_usable) {
+            wrong = Some("strokes");
         }
         match wrong {
             Some(name) => Err(Error::Inconsistent(format!(

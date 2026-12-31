@@ -12,6 +12,55 @@ Notable changes to fcs-raw, newest first, in the format of
   from the pink that tungsten light gives it on the 63 cameras with measured colours. By the spectra of
   2202 people its error there goes from about 2.3 to 0.8 (ΔE00). New edits still have 1, until it has been
   judged on portraits, and saved ones do not change.
+- PNG, TIFF and JPEG XL pictures open in `decode`, `inspect` and an `Editor` as JPEGs do, with 8 or 16 bits or
+  floats, in the colours their ICC profile says. `Format::Png` and `Format::Jxl` name them, and
+  `metadata::read` reads their EXIF and XMP.
+- `Denoiser`, `Editor::set_denoiser` and `DetailParams::denoiser`: a program's own noise reduction, such as a neural
+  network, run and kept as a stage of the editor.
+- Lookup tables: `Lut::from_cube`, `Editor::set_lut` and `ColorParams::lut`.
+- `ColorParams::black_and_white`, lighter or darker by hue, and `ColorParams::calibration`, which turns and
+  strengthens the primaries.
+- `DevelopParams::effects`: a vignette of the crop, and grain.
+- `Sharpen::masking` keeps sharpening to edges, off skin and skies.
+- `Display::Hdr`, for displays that show brighter than white.
+- Local edits have a curve, hue, sharpness, noise reduction and defringing.
+- `DevelopParams::strokes` takes out wires, hairs and scratches, and `Editor::find_source` finds where to
+  copy from for them and for spots.
+- `Kind::Polygon` and `Kind::Airbrush`, and `Editor::render_mask`, which shows where a local edit is.
+- Fisheyes: `LensProfile::straight_from_lensfun`, `LensProfile::straightened` and `Projection`.
+- `metadata::updated` changes and redacts PNG and JPEG XL files too, and `metadata::Update` sets, shifts or
+  clears the time, its offset from UTC and the GPS place in a copy.
+- `Regions`: faces and other areas with names, read from and written to XMP as the Metadata Working Group and
+  Microsoft have them. `Editor::regions` moves them with an edit, and `Export::regions` saves them.
+- `metadata::credentials` finds Content Credentials (C2PA), and `Update::credentials` says what becomes of them.
+- `Xmp::history` and `Xmp::add_history`, for the steps in `xmpMM:History`.
+- `metadata::capabilities` says what can be done with a file: what an edit starts from, whether it can be saved
+  as DNG, and whether changes to its metadata go in a copy or a sidecar.
+- 11 more `Field`s: releases, models, artworks, owners, licensors, data mining and other constraints.
+- `Metadata::iptc_digest` says whether the legacy IPTC records are as they were when their digest was made.
+- `Export::chroma` and `Export::progressive`: how finely a JPEG keeps colour, and whether it comes coarse first.
+- `Picture::linear` saves linear light as it is, in a TIFF of 32-bit floats or as OpenEXR (`Codec::OpenExr`).
+- `Export::parts` gives what goes in a file, for an encoder of a program's own, and `ColorSpace::cicp` a space's numbers
+  in H.273. `fcs-raw-codecs`, a crate beside this one, uses them to write AVIF, lossy JPEG XL and WebP.
+- `Dng::lens` writes a camera's own lens data into a DNG as opcodes, so that other programs correct its
+  distortion, lateral colour and vignetting too; `Dng::keeps_lens` says whether they can be written.
+- `Editor::find_red_blue_scale` finds the lens's colour fringes from the picture, and `Editor::find_upright` the
+  frame that makes drawn lines upright and level.
+- `Editor::stage_as` gives light for a graphics card to make besides bytes, so that output sharpening, 16 bits, floats
+  and the HDR spaces can start there, and says what a card cannot do (`Beyond`). `Display::Hdr` is in the shader.
+
+Edits that use none of these are saved as before, and version 0.3 still opens them.
+
+### Changed
+
+- `LensProfile::from_lcp` straightens the picture of a fisheye, whose distortion it left out before.
+  `Editor::problems` tells of it for edits saved with such a profile.
+- `metadata::updated` refuses a file with Content Credentials, which a changed copy would not agree with, unless
+  something is to be redacted: then they are taken out. `metadata::Update` can remove or keep them.
+- Copies with changed IPTC records have the records' digest changed with them.
+- `Field::ALL` has 45 fields, for 34.
+- zune-jpeg 0.5.19 is the least taken. With 0.5.15, JPEG samples, those in lossy DNGs too, came out rounded
+  a little differently.
 
 ### Fixed
 

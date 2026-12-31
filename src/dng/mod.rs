@@ -4,6 +4,8 @@
 pub(crate) mod colour;
 pub(crate) mod gain_table;
 pub(crate) mod layout;
+#[cfg(feature = "export")]
+pub(crate) mod lens;
 #[cfg(feature = "edit")]
 mod measured;
 pub(crate) mod opcodes;

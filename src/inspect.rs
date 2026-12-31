@@ -7,7 +7,7 @@ use crate::codecs::bzip2;
 use crate::dng::{self, NEW_SUBFILE_TYPE};
 use crate::tiff::tags::*;
 use crate::tiff::{Ifd, Tiff};
-use crate::{Error, MAX_PIXELS, Result, Rgb8, Shot, jpeg_file, rendered};
+use crate::{Error, MAX_PIXELS, Result, Rgb8, Shot, jpeg_file, raster, rendered};
 use jpeg_file::be32;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -42,7 +42,8 @@ const COLOR_SPACE: u16 = 0xA001;
 pub enum Format {
     /// Adobe's Digital Negative.
     Dng,
-    /// A camera maker's own format built on TIFF: NEF, CR2, ARW, RW2, ORF, PEF, SRW and more.
+    /// A camera maker's own format built on TIFF: NEF, CR2, ARW, RW2, ORF, PEF, SRW and more. Or a
+    /// TIFF that is a finished picture: its [`Inspection::source`] is [`Source::Rendered`].
     Tiff,
     /// Fujifilm RAF.
     Raf,
@@ -66,12 +67,16 @@ pub enum Format {
     Cam,
     /// None of these: perhaps nothing but samples.
     Headerless,
+    /// PNG.
+    Png,
+    /// JPEG XL.
+    Jxl,
 }
 
 impl Format {
     pub(crate) fn of(bytes: &[u8]) -> Self {
         type Test = (fn(&[u8]) -> bool, Format);
-        let tests: [Test; 11] = [
+        let tests: [Test; 13] = [
             (dng::is_dng, Self::Dng),
             (fuji::is_raf, Self::Raf),
             (phaseone::is_iiq, Self::Iiq),
@@ -83,6 +88,8 @@ impl Format {
             (light::is_lri, Self::Lri),
             (rendered::is_jpeg, Self::Jpeg),
             (rendered::is_cam, Self::Cam),
+            (raster::is_png, Self::Png),
+            (raster::is_jxl, Self::Jxl),
         ];
         let found = tests.iter().find(|(is, _)| is(bytes)).map(|t| t.1);
         found.unwrap_or(match Tiff::new(bytes) {
@@ -282,7 +289,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Inspection> {
 /// read, but takes its length in address space.
 ///
 /// Read whole all the same: files compressed with bzip2, those that are nothing but samples,
-/// Casio's CAM and Light's LRI, and a Raspberry Pi's JPEG, whose samples have to be searched for.
+/// Casio's CAM and Light's LRI, PNG and JPEG XL, and a Raspberry Pi's JPEG, whose samples have to be searched for.
 pub fn inspect_from<R: Read + Seek>(reader: R) -> Result<Inspection> {
     inspect(&load(reader)?.bytes)
 }
@@ -294,7 +301,9 @@ pub(crate) fn load<R: Read + Seek>(reader: R) -> Result<Sparse<R>> {
     let format = Format::of(&file.bytes);
     match format {
         // What bzip2 compressed is of no format either.
-        Format::Lri | Format::Cam | Format::Headerless => file.fill(0, file.bytes.len())?,
+        Format::Lri | Format::Cam | Format::Headerless | Format::Png | Format::Jxl => {
+            file.fill(0, file.bytes.len())?;
+        }
         Format::Ari => {}
         Format::Dng | Format::Tiff => file.tiff(0)?,
         Format::Iiq => {
@@ -393,6 +402,9 @@ fn source(bytes: &[u8], format: Format) -> Source {
     {
         return Source::LinearRaw;
     }
+    if format == Format::Tiff && raster::is_finished_tiff(bytes) {
+        return Source::Rendered;
+    }
     let found = main_tiff(bytes, format).and_then(|(tiff, ifds)| match format {
         Format::Dng => {
             let raw = dng::main_image(&tiff, ifds.first()?).ok()??;
@@ -413,7 +425,7 @@ fn source(bytes: &[u8], format: Format) -> Source {
         _ => None,
     });
     found.unwrap_or(match format {
-        Format::Jpeg | Format::Cam => Source::Rendered,
+        Format::Jpeg | Format::Cam | Format::Png | Format::Jxl => Source::Rendered,
         Format::X3f => Source::LinearRaw,
         _ => Source::Mosaic,
     })
@@ -430,6 +442,7 @@ fn orientation(bytes: &[u8], format: Format) -> u16 {
         Format::Dng => Tiff::new(bytes).and_then(first),
         Format::Raf => fuji::exif(bytes).and_then(first),
         Format::Jpeg => Tiff::of_jpeg(bytes).and_then(first),
+        Format::Png => raster::exif(bytes).and_then(first),
         Format::Mrw => minolta::exif(bytes).and_then(first),
         Format::Cr3 => cr3::metadata(bytes, b"CMT1").and_then(first),
         Format::Crw => crw::orientation(bytes),

@@ -2,59 +2,12 @@
 
 use super::{About, Data, Upright};
 use crate::develop::hdr;
+use crate::raster::{chunk, paeth};
 use crate::{ColorSpace, Error, Result};
 use miniz_oxide::DataFormat;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output};
 use rayon::prelude::*;
-
-const CRC: [u32; 256] = {
-    let mut table = [0; 256];
-    let mut i = 0;
-    while i < 256 {
-        let mut v = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            v = if v & 1 == 1 {
-                0xEDB8_8320 ^ (v >> 1)
-            } else {
-                v >> 1
-            };
-            bit += 1;
-        }
-        table[i] = v;
-        i += 1;
-    }
-    table
-};
-
-fn crc(parts: &[&[u8]]) -> u32 {
-    let step = |crc: u32, b: &u8| CRC[usize::from(crc as u8 ^ b)] ^ (crc >> 8);
-    !parts.iter().copied().flatten().fold(u32::MAX, step)
-}
-
-fn chunk(out: &mut Vec<u8>, name: &[u8; 4], parts: &[&[u8]]) -> Result<()> {
-    let body = parts.concat();
-    let len = u32::try_from(body.len()).ok().filter(|&n| n < 1 << 31);
-    let len = len.ok_or_else(|| Error::TooLarge("PNG chunk would pass 2 GiB".into()))?;
-    out.extend(len.to_be_bytes());
-    out.extend(name);
-    out.extend(&body);
-    out.extend(crc(&[name, &body]).to_be_bytes());
-    Ok(())
-}
-
-/// PNG's guess at `a` from its left, upper and upper left neighbours: the nearest to
-/// left + up - corner.
-fn paeth(left: u8, up: u8, corner: u8) -> u8 {
-    let [a, b, c] = [left, up, corner].map(i32::from);
-    let far = |v: i32| (a + b - c - v).abs();
-    match () {
-        _ if far(a) <= far(b) && far(a) <= far(c) => left,
-        _ if far(b) <= far(c) => up,
-        _ => corner,
-    }
-}
 
 /// Adds `row` to `out`, by the filter that leaves the least, as the PNG standard advises. `step`
 /// is the bytes of a pixel.
@@ -140,7 +93,7 @@ fn deflated(data: &[u8], last: bool) -> Result<Vec<u8>> {
 
 /// The brightest pixel of a PQ picture and the mean of all, by the brightest of a pixel's three
 /// parts, in cd/m²: CTA-861.3's MaxCLL and MaxFALL.
-fn brightness(picture: &Upright) -> Option<(f64, f64)> {
+pub(super) fn brightness(picture: &Upright) -> Option<(f64, f64)> {
     let (Some(ColorSpace::Rec2100Pq), Data::Sixteen(all)) = (picture.space, &picture.data) else {
         return None;
     };
@@ -165,6 +118,11 @@ pub(super) fn encode(picture: &Upright, about: About) -> Result<Vec<u8>> {
         3 => 2,
         _ => return Err(Error::Unsupported("PNG has no inks: use TIFF".into())),
     };
+    if picture.bits() == 32 {
+        return Err(Error::Unsupported(
+            "PNG has no floats: use TIFF or render in 16 bits".into(),
+        ));
+    }
     let size = |v: usize| {
         let v = u32::try_from(v).ok().filter(|&v| v < 1 << 31);
         v.ok_or_else(|| Error::TooLarge("PNG has at most 2^31 pixels a side".into()))
@@ -177,15 +135,10 @@ pub(super) fn encode(picture: &Upright, about: About) -> Result<Vec<u8>> {
         &[picture.bits(), kind, 0, 0, 0],
     ];
     chunk(&mut out, b"IHDR", &head)?;
-    let curve = match picture.space {
-        Some(ColorSpace::Rec2100Pq) => Some(16),
-        Some(ColorSpace::Rec2100Hlg) => Some(18),
-        _ => None,
-    };
-    if let Some(curve) = curve {
-        // BT.2020's primaries, the curve, RGB, and all of the range: before the profile, which it
-        // counts more than.
-        chunk(&mut out, b"cICP", &[&[9, curve, 0, 1]])?;
+    let hdr = picture.space.filter(|space| space.is_hdr());
+    if let Some((primaries, curve)) = hdr.and_then(ColorSpace::cicp) {
+        // Then RGB, and all of the range: before the profile, which it counts more than.
+        chunk(&mut out, b"cICP", &[&[primaries, curve, 0, 1]])?;
     }
     if let Some((most, mean)) = brightness(picture) {
         // In ten thousandths of a cd/m².

@@ -240,6 +240,50 @@ impl LensProfile {
     }
 }
 
+/// `values` at `at` steps, held to their ends.
+#[cfg(any(feature = "edit", feature = "export"))]
+pub(crate) fn between(values: &[f32], at: f64) -> f64 {
+    let last = values.len() - 1;
+    let at = at.clamp(0.0, last as f64);
+    let i = (at as usize).min(last.saturating_sub(1));
+    let (a, b) = (f64::from(values[i]), f64::from(values[(i + 1).min(last)]));
+    a + (b - a) * (at - i as f64)
+}
+
+/// How many times larger to show a picture at the least, so that no edge of it is empty: every point of its
+/// edge is found inside it. `half` is half its size, and `source(c, p)` where colour `c` of `p` comes from, both
+/// from its middle.
+#[cfg(any(feature = "edit", feature = "export"))]
+pub(crate) fn filling(half: [f64; 2], source: impl Fn(usize, [f64; 2]) -> [f64; 2]) -> f64 {
+    const POINTS: usize = 32;
+    let inside = |p: [f64; 2], zoom: f64| {
+        (0..3).all(|c| {
+            let from = source(c, p.map(|v| v / zoom));
+            (0..2).all(|k| from[k].abs() <= half[k] + 0.5)
+        })
+    };
+    // A quarter of the edge stands for all: the profile is the same all round.
+    let edge = (0..=POINTS).flat_map(|i| {
+        let part = i as f64 / POINTS as f64;
+        [[half[0], half[1] * part], [half[0] * part, half[1]]]
+    });
+    edge.fold(0.5, |least, p| {
+        if inside(p, least) {
+            return least;
+        }
+        let (mut out, mut fits) = (least, 2.0);
+        for _ in 0..24 {
+            let middle = (out + fits) / 2.0;
+            if inside(p, middle) {
+                fits = middle;
+            } else {
+                out = middle;
+            }
+        }
+        fits
+    })
+}
+
 /// Black levels: a repeating pattern plus per-row and per-column deltas.
 #[derive(Clone, Debug)]
 pub struct Black {

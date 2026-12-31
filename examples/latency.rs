@@ -7,14 +7,15 @@
 //! LATENCY_CACHE=<MB> sets the editor's cache, and LATENCY_SETTING=<name> tries that one alone.
 
 use fcs_raw::edit::{
-    Control, DevelopParams, Editor, Join, Kind, LocalEdit, Mask, Shape, View, WhiteBalance,
+    BlackAndWhite, Control, DevelopParams, Editor, Join, Kind, LocalEdit, Lut, LutParams, Mask,
+    Shape, View, WhiteBalance,
 };
 use std::time::Instant;
 
 type Slider = (&'static str, fn(&mut DevelopParams, f32));
 
 /// Each moves its setting to `v`, 0 to 1.
-const SLIDERS: [Slider; 8] = [
+const SLIDERS: [Slider; 13] = [
     ("exposure", |p, v| p.exposure = v),
     ("white balance", |p, v| {
         p.white_balance = WhiteBalance::Temperature {
@@ -45,9 +46,33 @@ const SLIDERS: [Slider; 8] = [
     }),
     ("straightening", |p, v| p.frame.angle = 4.0 * v),
     ("noise", |p, v| p.detail.luminance_noise = 0.1 + 0.9 * v),
+    ("black and white", |p, v| {
+        let mut own = BlackAndWhite::default();
+        own.mixer[5] = -v;
+        p.color.black_and_white = Some(own);
+    }),
+    ("primaries", |p, v| p.color.calibration.red.hue = v),
+    ("lookup table", |p, v| {
+        let mut own = LutParams::default();
+        (own.name, own.amount) = ("table".into(), v);
+        p.color.lut = Some(own);
+    }),
+    ("vignette", |p, v| p.effects.vignette.amount = -v),
+    ("grain", |p, v| p.effects.grain.amount = 0.1 + 0.9 * v),
 ];
 
 const COUNT: usize = 60;
+
+/// A table of 33 colours each way that darkens a little.
+fn table() -> Lut {
+    let level = |i: usize| (i as f32 / 32.0).powf(1.1);
+    let mut text = "LUT_3D_SIZE 33\n".to_owned();
+    for i in 0..33 * 33 * 33 {
+        let [r, g, b] = [i % 33, i / 33 % 33, i / 1089].map(level);
+        text += &format!("{r} {g} {b}\n");
+    }
+    Lut::from_cube("table", &text).unwrap()
+}
 
 fn main() {
     println!("| File | MP | View | Setting | Median | p95 |\n|---|---|---|---|---|---|");
@@ -57,6 +82,7 @@ fn main() {
         let raw = fcs_raw::decode(&bytes).unwrap();
         let decoded = start.elapsed();
         let mut editor = Editor::new(&raw);
+        editor.set_lut(Some(table()));
         if let Ok(limit) = std::env::var("LATENCY_CACHE") {
             editor.set_cache_limit(limit.parse::<usize>().unwrap() << 20);
         }

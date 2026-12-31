@@ -269,3 +269,60 @@ fn the_first_of_two_as_long_counts() {
     expect_that!(conflicts, is_empty());
     expect_that!(all.text(Field::Created), some(eq("2020-12-31T10:00:00.25")));
 }
+
+/// Structures of IPTC's and PLUS's are read from XMP as other programs write it and written so that
+/// what they say besides stays.
+#[gtest]
+fn works_owners_and_licensors_are_read_and_written() {
+    let old = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+     <rdf:Description rdf:about="" xmlns:e="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/"
+      plus:ModelReleaseStatus="http://ns.useplus.org/ldf/vocab/MR-UMR" plus:DataMining="http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED">
+      <e:ArtworkOrObject><rdf:Bag><rdf:li rdf:parseType="Resource">
+       <e:AOTitle><rdf:Alt><rdf:li xml:lang="x-default">Night Watch</rdf:li></rdf:Alt></e:AOTitle>
+       <e:AOCreator><rdf:Seq><rdf:li>Rembrandt</rdf:li></rdf:Seq></e:AOCreator>
+       <e:AOSourceInvURL>https://example.org/1</e:AOSourceInvURL></rdf:li></rdf:Bag></e:ArtworkOrObject>
+      <plus:Licensor><rdf:Seq><rdf:li plus:LicensorName="Agency" plus:LicensorURL="https://example.org" plus:LicensorCity="Berlin"/></rdf:Seq></plus:Licensor>
+     </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let mut xmp = Xmp::parse(old.as_bytes()).unwrap();
+    let mut said = Editorial::from_xmp(&xmp);
+    expect_that!(
+        said.text(Field::ModelRelease),
+        some(eq("http://ns.useplus.org/ldf/vocab/MR-UMR"))
+    );
+    expect_that!(said.text(Field::DataMining), some(ends_with("PROHIBITED")));
+    let Some(FieldValue::Artworks(mut works)) = said.get(Field::Artworks).cloned() else {
+        panic!("no works")
+    };
+    expect_that!(works[0].title, eq("Night Watch"));
+    expect_that!(works[0].creators, eq(&["Rembrandt"]));
+    works[0].date = "1642".into();
+    works.push(Artwork {
+        title: "Another".into(),
+        ..Artwork::default()
+    });
+    said.set(Field::Artworks, FieldValue::Artworks(works));
+    let owner = Owner {
+        name: "Ada".into(),
+        id: "PLUS-1".into(),
+    };
+    said.set(Field::Owners, FieldValue::Owners(vec![owner]));
+    let Some(FieldValue::Licensors(mut licensors)) = said.get(Field::Licensors).cloned() else {
+        panic!("no licensors")
+    };
+    licensors[0].email = "a@example.org".into();
+    said.set(Field::Licensors, FieldValue::Licensors(licensors));
+    said.set(Field::ModelAges, vec!["31".to_owned()]);
+    said.set(Field::Constraints, "Not for covers");
+    said.write_to(&mut xmp).unwrap();
+    let text = xmp.to_sidecar().unwrap();
+    let again = Xmp::parse(text.as_bytes()).unwrap();
+    expect_that!(Editorial::from_xmp(&again), eq(&said));
+    expect_that!(text, contains_substring("example.org/1"));
+    expect_that!(text, contains_substring("Berlin"));
+    expect_that!(
+        Editorial::default()
+            .write_to(&mut xmp)
+            .map(|()| xmp.properties.len()),
+        ok(eq(0))
+    );
+}

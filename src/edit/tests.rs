@@ -66,7 +66,7 @@ pub(super) fn quiet() -> Control<'static> {
 }
 
 /// Settings that use every stage.
-fn everything() -> DevelopParams {
+pub(super) fn everything() -> DevelopParams {
     let mut p = DevelopParams {
         exposure: 0.4,
         white_balance: WhiteBalance::Temperature {
@@ -1607,6 +1607,7 @@ fn what_is_kept_fits_its_limit() {
     params.detail.output = Sharpen {
         amount: 0.5,
         radius: 1.5,
+        ..Sharpen::default()
     };
     let (editor, reach) = (
         Editor::new(&raw),

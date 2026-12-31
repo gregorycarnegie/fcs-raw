@@ -265,6 +265,44 @@ fn xmp_too_long_for_a_segment_goes_in_a_jpeg_whole() {
     expect_that!(xmp.text(ns::DC, "source"), some(eq(long.as_str())));
 }
 
+/// What an encoder of another crate is given is what a file made here has in it.
+#[gtest]
+fn parts_are_what_a_file_has() {
+    let (image, photo) = (sixteen(3, 2), photo());
+    let picture = Picture::rgb16(&image, ColorSpace::DisplayP3).orientation(6);
+    let export = Export::new(TIFF).metadata(&photo);
+    let parts = export.parts(&picture).unwrap();
+    expect_eq!((parts.size(), parts.channels()), ((2, 3), 3));
+    let Samples::Sixteen(all) = parts.samples() else {
+        panic!("not 16 bits");
+    };
+    // Turned a quarter to the right, the lower left pixel comes first.
+    expect_eq!((all.len(), &all[..3]), (18, &image.pixels[9..12]));
+    expect_eq!(parts.space(), Some(ColorSpace::DisplayP3));
+    let profile = IccProfile::of(ColorSpace::DisplayP3);
+    expect_eq!(parts.icc(), Some(profile.bytes()));
+    let mut held = metadata::read(parts.exif().unwrap()).unwrap();
+    expect_eq!(held.shot.model.as_deref(), Some("One"));
+    held.add_sidecar(&Xmp::parse(parts.xmp().unwrap().as_bytes()).unwrap());
+    let saved = about(&export.encode(&picture).unwrap());
+    expect_eq!(held.editorial, saved.editorial);
+    expect_true!(parts.chroma().is_none() && parts.brightness().is_none());
+    let bare = Export::new(TIFF).profile(false).chroma(Chroma::Full);
+    let parts = bare.parts(&picture).unwrap();
+    expect_true!(parts.icc().is_none() && parts.exif().is_none() && parts.xmp().is_none());
+    expect_eq!(parts.chroma(), Some(Chroma::Full));
+    // The top of PQ is 10,000 cd/m², here of one pixel in two.
+    let bright = Rgb16 {
+        width: 2,
+        height: 1,
+        pixels: vec![0, 0, 0, 0, 65535, 0],
+    };
+    let bright = Picture::rgb16(&bright, ColorSpace::Rec2100Pq);
+    let (most, mean) = export.parts(&bright).unwrap().brightness().unwrap();
+    expect_that!(most, near(10_000.0, 1.0));
+    expect_that!(mean, near(5_000.0, 1.0));
+}
+
 /// The EXIF and XMP in a file of any kind, as those of a TIFF.
 fn about(file: &[u8]) -> Metadata {
     if file.starts_with(b"\x89PNG") {
@@ -515,6 +553,197 @@ fn a_thumbnail_is_the_light_in_small() {
     expect_that!((w, h), eq((20, 10)));
 }
 
+/// Light under black, over white and between any two whole numbers.
+fn light(width: usize, height: usize, space: ColorSpace) -> RgbF32 {
+    let of = |i: usize| (i as f32 * 0.37).sin() * 2f32.powi((i % 23) as i32 - 9);
+    RgbF32 {
+        width,
+        height,
+        pixels: (0..width * height * 3).map(of).collect(),
+        space,
+    }
+}
+
+/// Floats come back to the bit, turned upright, and are taken for the light of their space.
+#[rstest]
+#[googletest::test]
+fn light_is_saved_as_it_is(
+    #[values(true, false)] compress: bool,
+    #[values(1, 6)] orientation: u16,
+    #[values(ColorSpace::AcesCg, ColorSpace::Srgb)] space: ColorSpace,
+) {
+    let light = light(31, 700, space);
+    let picture = Picture::linear(&light).orientation(orientation);
+    let about = photo();
+    let export = Export::new(Codec::Tiff { compress }).metadata(&about);
+    let file = export.encode(&picture).unwrap();
+    let raw = crate::decode(&file).unwrap();
+    let (w, h, own) = turn((31, 700), orientation, 3, &light.pixels).unwrap();
+    expect_that!((raw.width, raw.height), eq((w, h)));
+    let info = super::super::metadata::read(&file).unwrap();
+    expect_that!(info.shot.iso, eq(about.shot.iso));
+    let profile = IccProfile::new(info.icc.as_deref().unwrap()).unwrap();
+    let name = if space == ColorSpace::Srgb {
+        "Linear sRGB"
+    } else {
+        "ACEScg"
+    };
+    expect_that!(profile.name(), some(eq(name)));
+    let tiff = crate::tiff::Tiff::new(&file).unwrap();
+    let ifd = tiff.ifd(tiff.first_ifd).unwrap();
+    let get = |t: u16| tiff.get(&ifd, t).unwrap().unwrap();
+    expect_that!(get(339), eq(&vec![3.0; 3]));
+    let parts = get(tag::STRIP_OFFSETS)
+        .into_iter()
+        .zip(get(tag::STRIP_BYTE_COUNTS));
+    let run = w * 3;
+    let bytes: Vec<u8> = parts
+        .flat_map(|(at, len)| {
+            let part = &file[at as usize..][..len as usize];
+            if !compress {
+                return part.to_vec();
+            }
+            let mut part = miniz_oxide::inflate::decompress_to_vec_zlib(part).unwrap();
+            for row in part.chunks_mut(run * 4) {
+                (3..row.len()).for_each(|i| row[i] = row[i].wrapping_add(row[i - 3]));
+                let planes = row.to_vec();
+                for i in 0..run {
+                    (0..4).for_each(|b| row[i * 4 + 3 - b] = planes[b * run + i]);
+                }
+            }
+            part
+        })
+        .collect();
+    let back: Vec<f32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    expect_true!(back == own.as_ref());
+}
+
+/// An EXR's lines, blue, green and red after another, and its attributes by name.
+fn read_exr(file: &[u8], width: usize, height: usize) -> (Vec<u8>, Vec<(String, Vec<u8>)>) {
+    let (mut at, mut told) = (8, Vec::new());
+    let text = |at: &mut usize| {
+        let len = file[*at..].iter().position(|&b| b == 0).unwrap();
+        let text = String::from_utf8(file[*at..][..len].to_vec()).unwrap();
+        *at += len + 1;
+        text
+    };
+    loop {
+        let name = text(&mut at);
+        if name.is_empty() {
+            break;
+        }
+        text(&mut at);
+        let len = u32::from_le_bytes(file[at..][..4].try_into().unwrap()) as usize;
+        told.push((name, file[at + 4..][..len].to_vec()));
+        at += 4 + len;
+    }
+    let step = if told[0].1[2] == 1 { 2 } else { 4 };
+    let mut out = Vec::new();
+    for k in 0..height.div_ceil(16) {
+        let from = u64::from_le_bytes(file[at + k * 8..][..8].try_into().unwrap()) as usize;
+        let word =
+            |i: usize| u32::from_le_bytes(file[from + i..][..4].try_into().unwrap()) as usize;
+        assert_eq!(word(0), k * 16);
+        let part = &file[from + 8..][..word(4)];
+        let len = (height - k * 16).min(16) * width * 3 * step;
+        if part.len() == len {
+            out.extend(part);
+            continue;
+        }
+        let mut part = miniz_oxide::inflate::decompress_to_vec_zlib(part).unwrap();
+        assert_eq!(part.len(), len);
+        (1..len).for_each(|i| part[i] = part[i].wrapping_add(part[i - 1]).wrapping_sub(128));
+        let half = len.div_ceil(2);
+        out.extend((0..len).map(|i| part[if i % 2 == 0 { i / 2 } else { half + i / 2 }]));
+    }
+    (out, told)
+}
+
+#[googletest::test]
+fn an_exr_has_every_sample_in_its_place() {
+    let light = light(37, 50, ColorSpace::AcesCg);
+    let file = |half| {
+        Export::new(Codec::OpenExr { half })
+            .encode(&Picture::linear(&light))
+            .unwrap()
+    };
+    let (bytes, told) = read_exr(&file(false), 37, 50);
+    let at = |x: usize, y: usize, c: usize| (y * 3 + 2 - c) * 37 + x;
+    let floats = bytes.as_chunks::<4>().0;
+    let (halves, _) = read_exr(&file(true), 37, 50);
+    let halves = halves.as_chunks::<2>().0;
+    for (i, v) in light.pixels.iter().enumerate() {
+        let at = at(i / 3 % 37, i / 111, i % 3);
+        assert_eq!(f32::from_le_bytes(floats[at]), *v);
+        // Of 11 bits: the first bits of the float but for its larger exponent.
+        let bits = u32::from(u16::from_le_bytes(halves[at]) & 0x7FFF);
+        let back = f32::from_bits((bits << 13) + (112 << 23));
+        assert!(
+            bits < 1024 || (back / v.abs() - 1.0).abs() <= 0.0005,
+            "{v} {back}"
+        );
+    }
+    let of = |name: &str| told.iter().find(|t| t.0 == name).unwrap().1.clone();
+    expect_that!(of("dataWindow")[8..], eq([36, 0, 0, 0, 49, 0, 0, 0]));
+    let red = of("chromaticities")[..4].try_into().unwrap();
+    expect_that!(
+        f32::from_le_bytes(red),
+        eq(ColorSpace::AcesCg.primaries()[0][0])
+    );
+    // What it does not hold.
+    let eight = eight(8, 8);
+    let whole = Picture::rgb8(&eight, ColorSpace::Srgb);
+    expect_true!(
+        Export::new(Codec::OpenExr { half: true })
+            .encode(&whole)
+            .is_err()
+    );
+    for codec in [Codec::Png, Codec::JpegXl, Codec::Jpeg { quality: 90 }] {
+        expect_true!(Export::new(codec).encode(&Picture::linear(&light)).is_err());
+    }
+    let mut none = light.clone();
+    none.pixels[5] = f32::NAN;
+    expect_true!(Export::new(TIFF).encode(&Picture::linear(&none)).is_err());
+}
+
+/// The frame's header says how finely colour is kept and whether it comes in passes; the picture is the
+/// same with passes as without.
+#[rstest]
+#[case::by_quality(80, None, 0x22)]
+#[case::by_high_quality(90, None, 0x11)]
+#[case::full(80, Some(Chroma::Full), 0x11)]
+#[case::half_width(95, Some(Chroma::HalfWidth), 0x21)]
+#[case::half(95, Some(Chroma::Half), 0x22)]
+#[googletest::test]
+fn a_jpeg_keeps_colour_as_finely_as_told(
+    #[case] quality: u8,
+    #[case] chroma: Option<Chroma>,
+    #[case] sampling: u8,
+) {
+    let image = eight(70, 50);
+    let picture = Picture::rgb8(&image, ColorSpace::Srgb);
+    let pictures = [false, true].map(|progressive| {
+        let mut export = Export::new(Codec::Jpeg { quality }).progressive(progressive);
+        if let Some(chroma) = chroma {
+            export = export.chroma(chroma);
+        }
+        let file = export.encode(&picture).unwrap();
+        // The segment of the frame, past the profile's.
+        let (mut at, frame) = (2, if progressive { 0xC2 } else { 0xC0 });
+        while file[at + 1] != frame {
+            at += 2 + usize::from(u16::from_be_bytes([file[at + 2], file[at + 3]]));
+        }
+        expect_that!(file[at + 11], eq(sampling));
+        crate::decode(&file).unwrap().data
+    });
+    expect_true!(pictures[0] == pictures[1]);
+}
+
 /// Rows go in runs of about a megabyte, all of them once.
 #[googletest::test]
 fn rows_go_in_runs() {
@@ -617,6 +846,29 @@ fn a_thumbnail_has_the_pictures_light(#[case] space: ColorSpace) {
     // sRGB's 89 of 255 is a tenth of the light.
     let near = |v: &u8| v.abs_diff(89) <= 1;
     assert!(decoder.decode().unwrap().iter().all(near));
+}
+
+/// The thumbnail of a picture saved as light is in its colours: green on the left, blue on the right.
+#[googletest::test]
+fn lights_thumbnail_has_its_colours() {
+    let of = |i: usize| f32::from(u8::from(i % 3 == 1 + usize::from(i / 3 % 32 >= 16)));
+    let light = RgbF32 {
+        width: 32,
+        height: 32,
+        pixels: (0..32 * 32 * 3).map(of).collect(),
+        space: ColorSpace::LinearSrgb,
+    };
+    let picture = turned(&Picture::linear(&light), 3).unwrap();
+    let (jpeg, _, _) = super::small(&picture, 160, 98).unwrap();
+    let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&jpeg));
+    let made = decoder.decode().unwrap();
+    let row = made.len() / 2;
+    let (left, right) = (&made[row..row + 3], &made[made.len() - 3..]);
+    expect_true!(left[1] > 230 && left[0] < 25 && left[2] < 25, "{left:?}");
+    expect_true!(
+        right[2] > 230 && right[0] < 25 && right[1] < 25,
+        "{right:?}"
+    );
 }
 
 #[googletest::test]
@@ -855,4 +1107,36 @@ fn hdr_files_name_their_curve(#[case] space: ColorSpace, #[case] curve: u8) {
     let coarse = light.to_rgb8();
     let coarse = Picture::rgb8(&coarse, space);
     expect_that!(Export::new(Codec::Png).encode(&coarse).is_err(), eq(true));
+}
+
+/// Regions are written where they are asked for, and only with everything else that is said.
+#[gtest]
+#[rstest]
+#[case::jpeg(JPEG)]
+#[case::png(Codec::Png)]
+#[case::tiff(Codec::Tiff { compress: false })]
+#[case::jpeg_xl(Codec::JpegXl)]
+fn regions_go_along_only_when_given(#[case] codec: Codec) {
+    use crate::metadata::{Region, Regions};
+    let image = eight(24, 16);
+    let picture = Picture::rgb8(&image, ColorSpace::Srgb);
+    let mut regions = Regions::new(24, 16);
+    regions
+        .list
+        .push(Region::face(0.5, 0.5, 0.25, 0.5, Some("Ada")));
+    let mut photo = photo();
+    let read = |export: Export| {
+        let xmp = crate::metadata::read(&export.encode(&picture).unwrap())
+            .unwrap()
+            .xmp;
+        Regions::from_xmp(&xmp.unwrap_or_default())
+    };
+    expect_that!(read(Export::new(codec).regions(&regions)), eq(&regions));
+    let all = Export::new(codec).metadata(&photo).regions(&regions);
+    expect_that!(read(all.clone()), eq(&regions));
+    expect_that!(read(all.clone().keep(Keep::Rights)).list, is_empty());
+    expect_that!(read(all.redact(Redact::ALL)).list, is_empty());
+    // The photo's own may not be where they were.
+    regions.write_to(photo.xmp.get_or_insert_default());
+    expect_that!(read(Export::new(codec).metadata(&photo)).list, is_empty());
 }

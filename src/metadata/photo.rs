@@ -11,6 +11,7 @@ use crate::camera::{fuji, headerless, phaseone, sigma};
 use crate::codecs::bzip2;
 use crate::inspect::{self, Format};
 use crate::jpeg_file;
+use crate::raster;
 use crate::shot::date;
 use crate::{MAX_PIXELS, Result, Shot};
 use std::fmt;
@@ -70,6 +71,10 @@ pub struct Metadata {
     pub xmp: Option<Xmp>,
     /// The legacy IPTC records in the file.
     pub iptc: Vec<IptcRecord>,
+    /// Whether those are as they were when a program last wrote them and XMP together, by the digest
+    /// that it left. If they are not, one that knows of no XMP has changed them since, and what
+    /// they say may be newer. `None` without a digest.
+    pub iptc_digest: Option<bool>,
     /// The ICC profile the file holds: a finished picture's colours.
     pub icc: Option<Vec<u8>>,
     /// What only the maker note says.
@@ -274,6 +279,8 @@ pub fn read(bytes: &[u8]) -> Result<Metadata> {
     let held = Held::of(bytes, format, &directories);
     out.icc = held.icc;
     out.iptc = held.iptc.map(iptc::read).unwrap_or_default();
+    let digest = held.iptc.zip(held.blocks);
+    out.iptc_digest = digest.and_then(|(iptc, blocks)| iptc::agrees(blocks, iptc));
     out.xmp = held.xmp;
     if let Some(xmp) = &out.xmp {
         let length = xmp.text(ns::EXIF, "FocalLength").and_then(ratio);
@@ -292,6 +299,8 @@ pub fn read(bytes: &[u8]) -> Result<Metadata> {
 struct Held<'a> {
     xmp: Option<Xmp>,
     iptc: Option<&'a [u8]>,
+    /// Photoshop's resources.
+    blocks: Option<&'a [u8]>,
     icc: Option<Vec<u8>>,
 }
 
@@ -305,9 +314,12 @@ impl<'a> Held<'a> {
         match format {
             Format::Jpeg => {
                 let blocks = jpeg_file::named(bytes, jpeg_file::APP13, jpeg_file::PHOTOSHOP);
+                let mut own = blocks.into_iter();
+                let own = own.find_map(|b| Some((b, iptc::in_blocks(b)?)));
                 Self {
                     xmp: Xmp::of_jpeg(bytes),
-                    iptc: blocks.into_iter().find_map(iptc::in_blocks),
+                    iptc: own.map(|(_, iptc)| iptc),
+                    blocks: own.map(|(blocks, _)| blocks),
                     icc: jpeg_file::icc(bytes),
                 }
             }
@@ -321,6 +333,11 @@ impl<'a> Held<'a> {
                     ..Self::default()
                 }
             }
+            Format::Png | Format::Jxl => Self {
+                xmp: raster::xmp(bytes).and_then(|b| Xmp::parse(&b).ok()),
+                icc: raster::icc(bytes),
+                ..Self::default()
+            },
             Format::Cr3 => Self {
                 xmp: cr3::xmp(bytes).and_then(|b| Xmp::parse(b).ok()),
                 ..Self::default()
@@ -337,6 +354,7 @@ impl<'a> Held<'a> {
                     iptc: find(IPTC_RECORDS)
                         .filter(|b| b[0] == 0x1C)
                         .or_else(|| iptc::in_blocks(find(PHOTOSHOP_BLOCKS)?)),
+                    blocks: find(PHOTOSHOP_BLOCKS),
                     icc: find(ICC_PROFILE).map(<[u8]>::to_vec),
                 }
             }

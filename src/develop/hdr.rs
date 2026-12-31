@@ -23,7 +23,6 @@ pub(crate) fn pq(light: f32) -> f32 {
 }
 
 /// [`pq`] undone.
-#[cfg(any(test, feature = "export"))]
 pub(crate) fn from_pq(v: f32) -> f32 {
     let v = f64::from(v).powf(1.0 / M2);
     let y = ((v - C1).max(0.0) / (C2 - C3 * v)).powf(1.0 / M1);
@@ -57,7 +56,6 @@ pub(crate) fn hlg(light: [f32; 3]) -> [f32; 3] {
 }
 
 /// [`hlg`] undone.
-#[cfg(any(test, feature = "export"))]
 pub(crate) fn from_hlg(v: [f32; 3]) -> [f32; 3] {
     let scene = v.map(|v| match v <= 0.5 {
         true => v * v / 3.0,

@@ -79,11 +79,11 @@ pub(crate) fn parse(list: &[u8], n: usize) -> Result<Vec<Opcode<'_>>> {
     Ok(out)
 }
 
-/// The list 3 of `warp` and what follows it, none of which a reader may leave out; and the second
-/// part of the DNG version that has all of it.
-pub(crate) fn list3(warp: Option<&Warp>, late: &Late) -> (Vec<u8>, u8) {
+/// The list 3 of `warp`, or `older` for those that do not know its kind, and what follows it, none of
+/// which a reader may leave out; and the second part of the DNG version that has all of it.
+pub(crate) fn list3(warp: Option<&Warp>, older: Option<&Warp>, late: &Late) -> (Vec<u8>, u8) {
     let mut ops: Vec<(u32, Vec<u8>)> = Vec::new();
-    if let Some(warp) = warp {
+    for warp in warp.into_iter().chain(older) {
         let mut params = (warp.planes.len() as u32).to_be_bytes().to_vec();
         let mut put = |values: &[f64]| values.iter().for_each(|v| params.extend(v.to_be_bytes()));
         let id = match &warp.radial {
@@ -115,11 +115,15 @@ pub(crate) fn list3(warp: Option<&Warp>, late: &Late) -> (Vec<u8>, u8) {
     let mut least = 3;
     for (id, params) in ops {
         let version = if id == WARP_RECTILINEAR_2 { 6 } else { 3 };
-        least = version.max(least);
+        // One that an older stands in for may be passed over.
+        let optional = version == 6 && older.is_some();
+        if !optional {
+            least = version.max(least);
+        }
         for word in [
             id,
             0x0100_0000 | u32::from(version) << 16,
-            0,
+            u32::from(optional),
             params.len() as u32,
         ] {
             out.extend(word.to_be_bytes());
@@ -548,6 +552,14 @@ pub(crate) struct Asked {
 pub struct Late(Vec<(u32, Vec<u8>, f32)>);
 
 impl Late {
+    /// The FixVignetteRadial of `terms` about `centre`.
+    #[cfg(feature = "export")]
+    pub(crate) fn vignette(terms: [f64; 5], centre: [f64; 2]) -> Self {
+        let all = terms.into_iter().chain(centre);
+        let params = all.flat_map(f64::to_be_bytes).collect();
+        Self(vec![(FIX_VIGNETTE_RADIAL, params, 1.0)])
+    }
+
     /// Ready to run on rows of an image of `width` x `height`: see [`RowOp`]. Damaged ones were
     /// refused when read.
     pub(crate) fn of(&self, width: usize, height: usize) -> Vec<RowOp<'_, f32>> {
@@ -1730,7 +1742,7 @@ mod tests {
                 centre: [0.5; 2],
                 radial,
             };
-            let (bytes, _) = list3(Some(&warp), &Late::default());
+            let (bytes, _) = list3(Some(&warp), None, &Late::default());
             u32::from_be_bytes(bytes[8..12].try_into().unwrap())
         };
         let wide = Radial::Powers {

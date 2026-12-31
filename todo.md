@@ -1,472 +1,437 @@
-# fcs-raw roadmap from 0.2.0 to 1.0
+# fcs-raw 0.3.0 to 1.0 — Professional RAW editing and metadata SDK
 
-**Next up** — Make the real-file tests mandatory for release candidates, capture a 0.2.0
-baseline, then improve color and detail against it. In parallel, make saved edits portable
-before changing profile defaults. Track progress by the acceptance tests below.
+**Next up** — Check portrait color and fine detail on real photographs before changing
+rendering defaults. In parallel, make metadata support visible to callers and exercise the
+editor in a real application. A camera that opens still needs separate checks for color,
+lens corrections and metadata.
 
-| Priority | Work | Evidence |
+| Priority | Work | Evidence for completion |
 |---|---|---|
-| First | Release validation and recipe portability | A reproducible corpus report and edits that survive a move to another machine |
-| Before 1.0 | Color, image quality, metadata reliability and API stability | Held-out comparisons, round trips and real application results |
-| As demand warrants | Retouching, HDR, compression, GPU and language bindings | Separate benchmarks and compatibility tests for each addition |
+| First | Color, detail, denoising and highlight recovery (§1) | Held-out photographs, blind comparisons and repeatable regression tests |
+| Before 1.0 | Lens accuracy, metadata reliability and saved edits (§1–3) | Physical measurements, independent readers and old recipes reopened on another machine |
+| Before 1.0 | Downstream use, bindings and API stability (§5–6) | Interactive and batch results, supported API matrix and release reports |
+| As needed | Creative tools, new formats and GPU expansion (§2, §4–5) | A host workflow, quality checks and benchmarks for each addition |
 
-See the [changelog](CHANGELOG.md) for shipped features and the [SDK guide](docs/GUIDE.md)
-for compatibility guarantees. Numeric goals below are proposed targets unless marked as
-measured results. Record the test conditions and actual results before checking an item off.
+The feature lists are proposals. A new codec, creative tool or GPU backend can ship separately
+from 1.0. Record the commit, fixtures, settings, hardware and results with each completed check.
+Numbers marked as targets are proposed thresholds. See the [changelog](CHANGELOG.md) for
+release history and the [SDK guide](docs/GUIDE.md) for compatibility guarantees.
 
-## Already shipped in 0.2.0
+## Shipped through 0.3.0
 
-- [x] **Decoding and DNG** — The [reported corpus run](README.md#how-it-is-checked) opened
-  1,726 of 1,729 files, including partial images and rendered fallbacks. Native `Raw::floats`,
-  all 14 DNG opcodes, third-illuminant profiles and both profile gain table maps are supported.
-  Verus covers selected readers and codec loops. Lean covers geometry and orientation.
-- [x] **Inspection & previews** — `inspect` / `inspect_from` with bounded `Read + Seek`,
-  `Source` classification, structured `Warning`s, and selective `Preview::extract_from`.
-- [x] **Staged editor (`edit`)** — Five-stage `Editor` with a 512 MiB default cache limit, `Ticket`
-  cancellation, seamless ROI tiles, proxy downsampling, versioned JSON `DevelopParams`, LMMSE
-  Bayer and one- and three-pass X-Trans demosaicing, spatial highlight recovery, noise reduction,
-  Lensfun/LCP optics, filmic/AgX tone mapping, Oklab grading, and geometric + range masks.
-- [x] **Color and ICC** — Standalone DCP loading, wide linear and display spaces,
-  ICC v2/v4 transforms and soft proofing with `moxcms`. Use `Editor` for profile gain tables.
-- [x] **Metadata and sidecars** — EXIF, GPS, timestamp offsets, IPTC, XMP and selected
-  fields from eight makers' notes. Atomic sidecar updates detect conflicts. JPEG, TIFF and
-  DNG updates work on copies. Proofs cover selected byte operations. See the
-  [redaction limits](docs/METADATA.md#taking-out-the-location-and-identifiers).
-- [x] **Export** — JPEG, 8/16-bit PNG and TIFF with ICC, lossless JPEG XL with named color
-  encoding, and uncompressed DNG with sample verification. See [format differences](docs/EXPORT.md).
+- [x] **Decoding & DNG** — The [manifest](tools/corpus/manifest.tsv) records 1,729 files.
+  Of 1,726 opened, 1,603 give complete sensor data, 101 complete linear RAW, 6 partial sensor
+  data, 12 embedded JPEGs and 4 other finished pictures. Three are refused. Keep these counts
+  separate when reporting coverage. The decoder supports native `Raw::floats`, all 14 DNG
+  opcodes, third-illuminant profiles and both profile gain table maps. Verus checks selected
+  readers and codec loops. Lean checks geometry and the straightening formulas.
+- [x] **Staged editor (`edit`)** — Five-stage cached `Editor`, `Ticket` cancellation, proxy
+  previews and seamless tiles at a given output size. Versioned JSON recipes support
+  `Editor::recorded` dependency fingerprints and `Editor::problems`. Editing tools include
+  LMMSE Bayer and one- and three-pass X-Trans demosaics, highlight recovery, wavelet denoising,
+  Lensfun/LCP and embedded optics, Filmic/AgX/ACES, Oklab grading, geometric, range and external
+  masks, spot healing and cloning, scopes and soft proofs.
+- [x] **Color & ICC** — DCP loading, dual-illuminant profiles for 52 measured models and 11
+  sharing sensors, wide linear, display and HDR spaces, and ICC v2/v4 transforms via `moxcms`.
+  [`Rendering::File`](src/edit/params.rs) is the default. `Calibrated` and `Neutral` use
+  measured profiles when neither the caller nor the file provides one.
+- [x] **Metadata & sidecars** — EXIF, GPS, timestamps, typed IPTC/XMP fields, conflict
+  tracking, selected MakerNotes, atomic sidecar saves and extended JPEG XMP. Updates and
+  redaction return copies of supported JPEG, TIFF and DNG files. Use sidecars for proprietary
+  RAWs. See [metadata behavior and limits](docs/METADATA.md).
+- [x] **Export & HDR** — JPEG, 8/16-bit PNG and TIFF, device profiles and CMYK TIFF, lossless
+  JPEG XL, PQ/HLG, gain-map JPEGs and lossless compressed DNG. See [export checks](docs/EXPORT.md).
+- [x] **Releases** — The [photo comparison](.github/workflows/photos.yml) gates Rust releases.
+  C libraries and Python wheels shipped as [companions 0.1.1](docs/BINDINGS.md).
 
-## First priority — release validation and portable edits
+**Since 0.3.0** — The [unreleased changes](CHANGELOG.md#unreleased) include a white-level fix
+for dim photos and opt-in `measured_colors = 2` for warm light. New recipes still use `1`.
+The [GPU prototype](crates/fcs-raw-gpu/README.md) is available in the repository.
 
-### Make real-file coverage visible
+## 1. Image quality and lens accuracy
 
-- [x] Add a release job alongside [regular CI](.github/workflows/ci.yml). Keep local tests
-  usable without external files. Require `FCS_RAW_CORPUS` for [corpus tests](tests/corpus.rs)
-  and `FCS_RAW_SAMPLES` for [DNG parity](tests/rawler_parity.rs) in the release job.
-  Reject missing or empty datasets and unexpected sampling via `FCS_RAW_EVERY`.
-  **Result** — `.github/workflows/photos.yml`, called for release tags by `ci.yml`, runs
-  `tools/corpus/release.ps1` with `FCS_RAW_RELEASE` set: a missing or empty folder, or
-  `FCS_RAW_EVERY`, fails it. The photos are private, so it needs a self-hosted runner labelled
-  `raw-photos`. One is registered for a single job when a release is due: a release tag waits until it is.
-- [x] Version the fixture manifest. Check expected cameras, formats, charts and large images.
-  Record discovered, attempted, compared, skipped and refused counts with reasons. Separate
-  sensor data, linear RAW and rendered fallbacks. Count damage independently of source.
-  **Result** — `tools/corpus/manifest.tsv` has 1,730 files with their size, camera, format and what
-  each must give; the report counts found, tried, compared, skipped and refused files with reasons,
-  by source, and damage apart.
-- [x] Run [the report example](examples/report.rs) on 0.2.0 and the candidate using the same
-  fixtures and machine. Save sample and render differences, peak memory, timings and tool
-  versions. Review changes by camera before accepting a new baseline.
-  **Result** — December 2026, Rust 1.101 on Windows 11, 32 threads. Of 1,730 files none has other samples,
-  and none of 1,726 plain renders differs by over 0.1 of 255 levels on average. Decoding and developing 59
-  timed files take 99 to 104% of 0.2.0's time in five runs; 736 to 752 MB at the peak, for 746. No camera changed,
-  so there was nothing to review by camera.
-- [x] **Acceptance test** — Point the job at a missing directory, an empty folder and a test
-  set missing a required camera in three separate runs. Each must fail the release job.
-  A complete run must attach a comparison report to the candidate without publishing private photos or metadata.
-  **Result** — `release.ps1`, run by hand on the photos: it fails on a missing folder, an empty one, and one
-  without the EOS R5's photos, each by name. The complete run passes in 7 to 10 minutes, with 29 tests on photos,
-  and writes `summary.md`, which has no photo and none of their metadata. It found a wrong timing (the report's
-  thread limit reached the timed part) and a test that took any file for a photo; both are fixed. The
-  GitHub job passes too, on 0.3.0 in 11 minutes, and attaches the summary. Its log is public, and names the
-  runner's computer and folders, but no photo.
+### Portraits and camera profiles
 
-### Reopen an edit on another machine
+The [chart tests](docs/COLOR.md#cameras-with-measured-colours) cover 24 photographs. Only six
+from five models exercise the measured profiles, all outside tungsten light. On those six the
+median of photo medians improved from 2.5 to 1.9 ΔE00 and the worst patch from 9.6 to 6.9.
+Mean error on the two skin patches rose from 2.6 to 3.0. The [warm-light results](docs/COLOR.md#skin-in-warm-light)
+for version 2 come from spectra. Real portraits remain the deciding test.
 
-[`DevelopParams`](src/edit/params.rs) stores a DCP name. External lens profiles are supplied
-to [`Editor::set_lens`](src/edit/mod.rs) separately. A sidecar alone cannot identify all of
-the resources used for a render.
+- [ ] **Build a held-out set** — Keep calibration and validation captures separate. Record body,
+  lens, illuminant, ISO, exposure, white balance, picture style and profile source. Include
+  daylight, tungsten, warm LED and mixed light, neutral ramps, saturated cyan and portraits
+  spanning pale, medium and deep skin tones. Keep private photos out of public reports.
+- [ ] **Decide whether to promote version 2** — Blindly compare `1` and `2` on multiple measured
+  cameras with exposure and white balance fixed. Report preferences and failures by light and
+  skin tone. Check nearby reds, fabrics, neutrals and daylight controls. Keep `1` as the default
+  while regressions remain unexplained. Reopen saved recipes with `0`, `1` and `2` after any
+  default change, including older recipes where the field was omitted.
+- [ ] **Expand measured profiles** — Rank uncovered bodies by actual use and observed errors.
+  Record the data source and distinguish sensor-sharing assumptions from direct measurements.
+  Report median, worst and skin-patch ΔE00 per camera and light, with fallback cameras separate.
+  Retain the current six-photo limits of median below 2.0 and worst patch below 8.0.
 
-- [x] Save stable identifiers, versions and content fingerprints for external camera and lens
-  profiles. Record the resolved calibration when automatic lookup affects a saved edit.
-  Allow the host to locate resources without relying on an absolute file path.
-  **Result** — `Editor::recorded` puts names, versions and fingerprints of the camera and lens
-  profiles and masks in the edit, and the matrix that was looked up. No path is stored.
-- [x] Distinguish missing, changed, ambiguous and incompatible profiles. Require explicit
-  fallback when exact reproduction is requested. Preserve the original recipe on failure.
-  **Result** — `Editor::problems` tells `Missing`, `Changed`, `Ambiguous` and `Incompatible` apart.
-  A recorded edit renders with the same or gives an error, unless the caller sets `made_with` to
-  `None`; the recipe is never changed.
-- [x] Extend [saved-render tests](src/edit/saved.rs) with real Bayer and X-Trans edits,
-  old JSON and XMP sidecars, external profiles, masks and crops. Document the migration
-  policy for version 1 recipes with only a name or no recorded lens.
-  **Result** — Bayer and X-Trans, version 1 JSON and XMP, profiles, masks and crops are in
-  `src/edit/saved.txt`; [the guide](docs/GUIDE.md) has the migration policy.
-- [x] **Acceptance test** — Move an edit and its profiles to a clean machine. Compare with
-  the saved reference at a recorded pixel tolerance. Repeat with a missing lens and a
-  different DCP of the same name. Both must report the dependency problem.
-  **Result** — Moved from Windows to a clean Linux (WSL) folder: 0 difference, at a tolerance of
-  1/2000. The missing lens and the other DCP of the same name were both reported.
+### Demosaicing, noise and highlights
 
-## 1. Per-camera color, lens corrections and metadata
+- [ ] **Build a repeatable comparison** — Render identical Bayer and X-Trans crops in fcs-raw
+  and available versions of Lightroom, Capture One, DxO and darktable. Run defaults and matched
+  exposure/white balance separately. Record profiles, processing settings, output scale and
+  color space. Randomize labels and collect independent scores, ties and reviewer counts.
+- [ ] **Turn failures into tests** — Score high-ISO portraits, hair, fabric, foliage, grey rings,
+  lifted shadows and one-, two- and three-channel clipping for texture, false color, noise,
+  halos and highlight hue. Include dim skies with no stated white level. Keep reproducible
+  crops or synthetic equivalents for failures and compare fixes with the previous release.
+  - [x] Drawn ones run in every test run: one, two and three clipped channels, grey rings, a sharp grey
+    edge, halos, noise in lifted darks, smooth greys, and dim skies with no stated white level.
+  - [ ] High-ISO portraits, hair, fabric and foliage: need photographs, and people to score them.
+- [x] **Check quality and speed together** — Run [demosaics](examples/demosaics.rs) and
+  [latency](examples/latency.rs) on the same inputs before and after each change. Report peak
+  memory, detail and false color alongside p95 latency. The [7950X baseline](docs/EDITING.md)
+  is 14–24 ms for 1280px proxy denoising. Keep the target below 30 ms and check full-size
+  quality separately. Document the trade-offs before changing a default.
+  *Done against 0.3.0 on an EOS R5 Mark II and an R8: detail and false colour are the same to the last digit
+  for all six filters and ways. 1280px denoising takes 16 ms (p95 18). In 2560px previews the mixer
+  takes 7% longer and a mask 12% (about 3 ms), for the tools added since; straightening at 100% went from 22 to 13 ms.*
 
-### Calibrated camera profiles for non-DNGs
+### Lens corrections and HDR displays
 
-The [24-chart baseline](docs/COLOR.md) uses manufacturer matrices. The median of the
-photo medians is ΔE00 2.9 and the worst single patch is 15.3. Keep these charts held out.
+- [ ] **Measure real lenses** — Photograph grids, flat fields and high-contrast edges at
+  several focal lengths and apertures. Report before/after line deviation and red/blue
+  displacement in pixels, and corner falloff in EV. Cover embedded data, Lensfun and LCP.
+  Verify each correction runs once, in priority order from DNG opcodes to external profile
+  to embedded camera data. Record missing corrections in the model coverage table (§3).
+- [ ] **Check HDR displays** — Inspect PQ, HLG and Ultra HDR gain-map exports on calibrated
+  monitors and phones (macOS XDR, Windows HDR, iOS/Android). Record display settings, measured
+  headroom, highlight roll-off and how the SDR rendition compares with the reference export.
 
-- [ ] Capture separate calibration and validation sets under daylight, tungsten and mixed
-  light. Include skin tones, saturated cyan, neutral ramps and repeat shots under different
-  camera picture styles. Record the illuminant, white balance and exposure normalization.
-  **Not done** — needs cameras, charts, lights and people to photograph. No such set was made up.
-- [x] Design an optional clean-room camera-profile data source (bundled feature or sibling
-  `fcs-raw-profiles` crate). Derive per-camera dual-illuminant matrices from measured spectral
-  sensitivities or ColorChecker captures. Record sources and keep LGPL tables out.
-  **Result** — `src/dng/measured.rs`, in the crate: two-light matrices for 52 cameras, and 11 more
-  with the same sensors, worked out by `examples/calibrate.rs` from the ASWF's rawtoaces-data
-  (Apache-2.0). Sources are in [PROVENANCE.md](docs/PROVENANCE.md).
-- [x] Integrate automatic per-camera lookup into `Rendering::Calibrated` and `Rendering::Neutral`
-  after explicit and embedded profiles, before the manufacturer fallback. Report the exact
-  source in `ProfileUsed` and keep previously saved renders reproducible.
-  **Result** — After given and embedded profiles, before the maker's. `ProfileUsed` gives
-  `Measured` and the camera's row. `measured_colors` is 0 in edits of version 0.2, so they do not
-  change.
-- [x] **Acceptance test** — Run the same held-out charts with and without the new profiles.
-  Publish matched camera counts, per-light and per-camera errors, skin-tone results and
-  outliers. Target a median of photo medians below 2.0 and worst patch below 8.0 on covered
-  cameras. Keep the full fallback suite and report uncovered cameras separately.
-  **Result** — Six of the 24 photos are of covered cameras (five models). Median of medians 2.5
-  before and 1.9 after; worst patch 9.6 and 6.9; the two skin patches 2.6 and 3.0, a little worse.
-  The other 18 are listed apart. No covered chart is in tungsten light. See
-  [COLOR.md](docs/COLOR.md#cameras-with-measured-colours).
+---
 
-- [x] Correct skin in warm light, as version 2 of the measured colours, and check it from spectra at
-  every release.
-  **Result** — `measured_colors: 2`. ΔE00 of pale, medium and deep skin under bulbs 2.3, 2.3 and 1.8
-  before, 0.8, 0.8 and 0.7 after. See [COLOR.md](docs/COLOR.md#skin-in-warm-light).
-- [ ] Make version 2 the default, once raw portraits in tungsten, warm LED and mixed light have been
-  judged with it and without: pale, medium and deep skin, on several of the measured cameras.
-  **Not done** — There are no such portraits here.
+## 2. Editing tools and preview performance
 
-### Embedded lens corrections and remaining MakerNotes
+Version new settings in [`DevelopParams`](src/edit/params.rs). Keep older recipes visually
+stable and use the CPU path for any edit the GPU cannot reproduce.
 
-- [ ] Decode embedded in-camera lens correction parameters for distortion, lateral chromatic
-  aberration and vignetting where the files provide them.
-  - [ ] Canon RF / EF (CR3 & CR2 MakerNotes)
-    **Not done** — No permitted source says where Canon's correction data is or what it means, and
-    nothing was found by fitting.
-  - [ ] Nikon Z (NEF MakerNotes)
-    **Not done** — Distortion is read and applied (off by 7 to 13 after, 20 to 116 before, in
-    [these units](docs/COLOR.md#lenses)). What the block says of vignetting and colour could not be
-    told.
-  - [x] Panasonic / Leica L-mount & Micro Four Thirds (RW2 / RWL)
-    **Result** — Distortion, the only correction the files are known to have. Off by 8 to 26 after,
-    13 to 400 before.
-  - [x] Olympus / OM System Micro Four Thirds (ORF / ORI)
-    **Result** — Distortion and lateral colour; the files are not known to have vignetting. Off by
-    5 to 12 after, 35 to 264 before, on the cameras with enough to compare.
-- [ ] Expand MakerNote coverage where validated by corpus fixtures.
-  - [x] Canon shutter counts and remaining Sony DSLR, SLT, NEX and compact counts where available
-    **Result** — 14 more Canon and 28 more Sony models. All 415 counts that ExifTool 13.71 reads
-    too are the same. None for Sony's A100 to A700 and compacts, the 1D and 1Ds Mark III, R5 Mark
-    II, R6 Mark III and R50 V.
-  - [ ] Nikon DSLR / Pentax AF point coordinates where geometry is known
-    **Not done** — No permitted source gives the places of the points. Their numbers are given, and
-    live view's areas.
-  - [x] Broader clean-room `LensId` resolution for common modern lenses that omit `LensModel`
-    **Result** — 39 more lenses, each with one name in ExifTool's published tables that a sample
-    file's focal length fits.
-- [x] Update the [model coverage table](docs/METADATA_MODELS.md) from fixtures and compare
-  decoded fields with ExifTool and known camera settings. Keep unknowns distinct from zero.
-  **Result** — Written from the sample files; 1,723 of them compared with ExifTool 13.71 in
-  [METADATA.md](docs/METADATA.md#compared-with-exiftool). An unknown value is `None`, never 0.
-- [ ] **Acceptance test** — Measure straightness, corner brightness and channel alignment
-  on real grids, flat fields and edges at several focal lengths. Verify DNG, external and
-  embedded corrections take precedence in that order and never apply twice.
-  **Not done** — the order and the once-only rule are tested (`every_lens_correction_runs_once`),
-  and lenses were measured on a made-up grid and against the cameras' own JPEGs. Nobody has
-  photographed a real grid or flat field.
+### Creative color, tone & detail tools
 
-### Metadata writing and privacy
+- [x] **Lookup tables** — Parse `.cube` (and optionally `.3dl`). Use linear interpolation
+  for 1D tables and tetrahedral interpolation for 3D tables. Record the input color space,
+  domain and content fingerprint in the recipe. Test identity tables and out-of-range inputs.
+- [x] **Dedicated Black & White mixer** — Per-hue/channel luminance weights and optional split/
+  sepia toning in Oklab, preserving smooth tonal transitions without clipping.
+- [x] **RGB Primary Calibration** — Lightroom/ACR-style hue and saturation shifts on R/G/B
+  primaries (plus shadow tint) before creative grading.
+- [x] **Post-crop vignette & film grain** — Creative vignette applied in the cropped frame
+  (midpoint, roundness, feather and highlight preservation, independent of `optics.corners`)
+  and deterministic resolution-independent film grain (amount, size, roughness).
+- [x] **Sharpening edge masking & threshold** — Extend `Sharpen` with an edge-masking /
+  threshold control (and optional detail slider) so capture/output sharpening spares smooth
+  skin and skies.
+- [x] **HDR display tone mapper** — Add an HDR-aware `Display` mapping (configurable peak
+  headroom in stops/nits, coordinated SDR + HDR rendition) so PQ/HLG and Ultra HDR gain-map
+  exports do not require manual linear exposure guessing.
 
-- [x] Support editing extended JPEG XMP that no longer fits one APP1 segment. Test packet
-  reassembly, stale extension removal and preservation of unrelated properties. Document
-  what is discarded during redaction and keep unsafe layouts on the sidecar path.
-  **Result** — Long XMP is split as Adobe's part 3 says, in copies and exports. Reassembly, removal
-  of old segments, torn segments and what stays are tested;
-  [METADATA.md](docs/METADATA.md#changing-a-copy-of-a-file) says what is lost.
-- [x] Test conflicting sidecar writes, interrupted saves, multilingual captions, unknown
-  namespaces, duplicate fields and embedded previews across JPEG, TIFF and DNG.
-  **Result** — `metadata/sidecar.rs` has the first two,
-  `a_change_leaves_the_rest_in_every_kind_of_file` the rest, and `a_changed_copy_keeps_its_photo`
-  1,560 real files.
-- [x] **Acceptance test** — Reopen changed copies with independent readers. Verify image
-  samples, orientation, original file bytes, surviving MakerNotes and expected field changes.
-  Seed location and identifier tags in multiple containers and check every copy after
-  redaction. Document free text and visible image content outside the redaction scope.
-  **Result** — 1,560 of 1,564 files changed and 1,559 redacted, all with the same samples,
-  orientation and profile; ExifTool and ffmpeg agreed on copies of 139. Marked places and serial
-  numbers in 32 fields of 12 files: none left in any redacted copy.
+### Local edits & retouching
 
-## 2. Image quality and interactive editing
+- [x] **Expand `LocalEdit` controls** — Add a tone curve, hue rotation, sharpening,
+  luminance and chroma noise reduction, and defringing alongside the existing tone,
+  warmth, tint and saturation controls.
+- [x] **Stroke / brush healing** — Extend [spot healing](src/edit/heal.rs) (or add
+  `strokes`) to heal/clone along polyline paths (wires, hairs, scratches) with seamless
+  Poisson blending, plus an optional **auto-source finder** helper.
+- [x] **Mask authoring helpers** — Support per-point brush flow/opacity or polygon/lasso shapes
+  and a fast mask-overlay renderer for interactive UIs.
 
-### Demosaic, denoising and recovery
+### Optics, geometry & raster inputs
 
-- [ ] Build a repeatable blind comparison using matched crops from fcs-raw, Lightroom,
-  Capture One, DxO and darktable where available. Record versions, profiles, settings and
-  output scale. Compare default renders separately from matched exposure and white balance.
-  **Not done** — needs Lightroom, Capture One and DxO, and people to judge.
-- [ ] Include high-ISO portraits, hair, fabric, foliage, grey rings, deep shadow lifts and
-  one-, two- and three-channel clipping. Score texture, false color, halos, skin detail,
-  shadow noise and highlight hue. Keep failed examples as regression cases.
-  **Not done** — goes with the blind comparison.
-- [x] Compare `Fast` and LMMSE on Bayer, and one- and three-pass detail modes on X-Trans.
-  On [grey rings](docs/EDITING.md#demosaics), Bayer LMMSE scored 39.6 dB versus 46.6 dB
-  for `Fast`. Investigate that trade-off. Evaluate RCD only if a sufficient independent
-  description and compatible provenance become available.
-  **Result** — In [EDITING.md](docs/EDITING.md#demosaics). The loss on grey rings is in LMMSE's own
-  estimates: 28 other weighings reached 40.0 dB, and a perfect choice of direction 44.0, against
-  46.6 for `Fast`. The default stays. RCD was not taken up, for want of a description with a
-  licence that fits.
-- [x] Profile [CPU denoising](src/edit/noise.rs) and test SIMD and multiscale previews.
-  The [16-core measurements](docs/EDITING.md#how-fast-it-is) show 1280px proxy p95 of
-  70–120 ms and 2560px preview p95 of 210–556 ms. Keep final-quality rendering available.
-  **Result** — Small previews take fewer scales, and the work is done in tiles of 192 pixels. 1280
-  px p95 is 14 to 24 ms, 2560 px 48 to 296 ms; full-size pictures are unchanged.
-- [ ] **Acceptance test** — Run [demosaic](examples/demosaics.rs) and [latency](examples/latency.rs)
-  benchmarks on the same inputs before and after changes. Target proxy denoise p95 below
-  30 ms on the reference 7950X. Report memory, image-quality trade-offs and blind review
-  results by scene before changing defaults.
-  **Not done** — the measured part is done: proxy p95 of 14, 24 and 22 ms on the 7950X, under the
-  30 ms target. The blind review is not, and no default was changed by taste.
+- [x] **Fisheye lens models** — Support fisheye projection/distortion models in
+  [`LensProfile::from_lensfun`](src/edit/optics.rs) and `LensProfile::from_lcp`.
+- [x] **Automatic lateral CA & guided upright** — Add a helper to estimate `red_blue_scale`
+  from high-contrast edges and a guided-line perspective solver that computes `FrameParams`
+  (`angle`, `vertical`, `horizontal`) from user-drawn vertical/horizontal lines.
+- [x] **Non-RAW finished raster inputs into `Editor`** — Allow opening 8/16-bit **TIFF**,
+  **PNG**, and **JPEG XL** (and ideally HEIC/AVIF via companion crate) into `Editor` for
+  round-trip editing alongside RAWs and JPEGs.
+- [x] **Acceptance test** — Compare tiled regions with the same crop of a whole render at
+  each output size (≤ 1/50,000 of white). Exercise rotated crops, perspective, mask edges
+  and tile boundaries. Proxies average sensor samples before demosaicing, so check alignment
+  and visual consistency across sizes. Round-trip JSON/XMP and replay [saved edits](src/edit/saved.rs).
+  Target p95 below 20 ms for warm 1280px tone and color adjustments on the 7950X. Report
+  expensive stages such as denoising separately (§1).
 
-### Optional masking and retouching tools
+---
 
-- [x] Add an **external raster alpha mask** input (e.g. `Kind::Alpha` or attached normalized mask
-  plane in upright coordinates) so host apps can feed AI subject/sky/face segmentation straight
-  into `LocalEdit` without adding ML dependencies to `fcs-raw`.
-  **Result** — `Kind::Alpha` and `Editor::set_alpha`.
-- [x] Add **spot healing / sensor-dust removal** (cloning and seamless Poisson/patch healing in
-  upright coordinates, stored in `DevelopParams`, applied cleanly across proxy, ROI, and full-res).
-  **Result** — `DevelopParams::spots`, healing or cloning.
+## 3. Metadata & DNG interoperability
 
-### Optional display and proofing tools
+### Make coverage and limitations visible
 
-- [x] Expose fast **histogram, RGB parade / luminance stats, and shadow/highlight clipping masks**
-  from `Editor` renders without forcing apps to re-scan or re-render.
-  **Result** — `Editor::render_scopes`.
-- [x] Expose a direct **soft-proof + out-of-gamut overlay** helper combining `Editor` and
-  `IccTransform` for interactive display proofing.
-  **Result** — `Editor::render_proof`.
-- [x] **Acceptance test** — Check masks and heals across proxy, rotated crop, tiled ROI
-  and full-size export. Check histograms against a direct scan and gamut warnings against
-  `IccTransform`. Distinguish sensor clipping from clipping in the display space.
-  **Result** — `scopes_tests.rs`, `heal_tests.rs` and the alpha tests: proxy, rotated crop, tiles
-  and full size agree; histograms equal a direct scan; the overlay equals
-  `IccTransform::out_of_gamut`; sensor and display clipping are separate masks.
+- [x] **Publish a capability matrix** — Extend [model coverage](docs/METADATA_MODELS.md)
+  with camera, firmware, compression mode, sample source, color profile, lens corrections and
+  MakerNote fields seen in fixtures. List metadata read, sidecar, copy update, redaction and
+  export support separately by format. Distinguish untested features from unsupported ones.
+- [x] **Expose capabilities to callers** — Build on [`Source` and `Warning`](src/inspect.rs)
+  for file inspection and `Raw::partial` for damage discovered during decode. Let hosts
+  identify edits that require a sidecar and explain refused writes.
+  Test that Nikon HE previews cannot be mistaken for editable sensor samples.
+- [x] **Track field-level regressions** — Repeat the [ExifTool comparison](docs/METADATA.md#compared-with-exiftool)
+  on the same fixtures. The baseline covers 1,723 files from 988 models. Report agreement,
+  disagreement and values found by only one reader. Investigate conflicting ISO, exposure,
+  orientation and timestamp sources. Preserve unknowns as `None` and document precedence.
 
-## 3. Export fidelity and optional compressed or HDR formats
+### Expanded metadata read/write & pro schemas
 
-- [x] Track the [independent DNG validation results](docs/EXPORT.md#checked-with-other-programs).
-  Reproduce the three validator crashes with originals and rewritten files. Isolate the
-  Blackmagic exposure difference and document how to preserve the file's stated exposure.
-  **Result** — `dng_validate` 1.7.1 rebuilt on Linux: 265 saved DNGs are valid. Its crashes come
-  only when it writes a DNG itself, in its own `exif_tag_set`, for files with an ImageUniqueID: 17
-  of 239 originals and 19 rewritten ones; none without metadata. The Blackmagic difference is
-  the exposure alone: with the stated one put back, five of five render the same to the last bit.
-  [EXPORT.md](docs/EXPORT.md#dng) says how.
-- [x] **Acceptance test** — Run the existing export matrix through independent readers.
-  Compare lossless samples exactly, measure JPEG error and check orientation, color encoding
-  and metadata policy. Record validator crashes separately from successful validation.
-  **Result** — Four photos, three of them turned, in 11 colour spaces: ffmpeg reads the samples of
-  240 lossless files exactly; 36 JPEGs are 34.6 to 47.9 dB off. Windows reads PNG and TIFF exactly.
-  ExifTool finds orientation, profiles and all four metadata policies right. It also found that a
-  TIFF without metadata had no resolution: fixed. [All results](docs/EXPORT.md#checked-with-other-programs),
-  the validator's crashes apart from them.
+- [ ] **Face & region annotations (`mwg-rs:Regions` / `MP:RegionInfo`)** — Typed read/write
+  support for normalized region rectangles, names, and types (Face, Pet, Focus, BarCode) in
+  `Editorial`, `Xmp` and `Sidecar`. Test interchange with Lightroom, Apple Photos, digiKam
+  and Face Crop Studio where supported. Check all eight EXIF orientations, crops, scaling,
+  partially visible faces and removal of regions outside an exported crop.
+  - [x] Reading, writing, all eight orientations, crops, partly visible faces and exports; read back by
+    ExifTool 13.71.
+  - [x] digiKam 9.0 reads the names and rectangles written here to the pixel in all eight orientations, in JPEG, PNG and
+    TIFF, and those it writes are read back the same. It has no pets: it saves one as a face.
+  - [ ] Lightroom, Apple Photos and Face Crop Studio: needs those programs, and Face Crop Studio does not read or
+    write regions yet.
+- [x] **General EXIF & timestamp editing in `metadata::updated`** — Support shifting or setting
+  `DateTimeOriginal` / `OffsetTimeOriginal` (batch clock/timezone fixes), editing full GPS
+  metadata (altitude, direction, UTC timestamp), and updating `xmp:MetadataDate` when supplied
+  by the caller. Preserve subseconds and unknown offsets. Test day and year boundaries,
+  conflicting EXIF/XMP values and explicit clearing of fields.
+- [x] **Broaden `metadata::updated` container support** — Support lossless metadata updates and
+  redaction on **PNG** (`eXIf` / `iTXt`) and **JPEG XL** (`Exif` / `xml ` boxes) in addition to
+  JPEG, TIFF and DNG.
+- [x] **History & provenance** — Preserve and optionally append `xmpMM:History` / `stEvt`
+  entries. Detect C2PA / Content Credentials in JUMBF boxes, report how an edit affects
+  them and test with an independent validator. Define when to preserve, strip or refuse a
+  write. Never imply that a copied credential authenticates a changed export.
+- [x] **IPTC completeness** — Verify/update the legacy IPTC IIM digest when writing JPEG/TIFF
+  copies, and expand `Field` coverage for common IPTC Extension fields (model/property release
+  status, artwork/object, licensing/PLUS).
 
-### Optional formats
+### DNG & MakerNote fidelity
 
-- [x] Add lossless JPEG or JPEG XL tiles to `export::Dng` alongside uncompressed strips.
-  Specify which integer and float layouts each encoder accepts. Retain sample verification.
-  **Result** — `Dng::compressed`: lossless JPEG for 16-bit samples, deflate for floats, checked
-  as before. 1,704 files of the corpus came back to the bit. Median ratio for Bayer and X-Trans
-  2.01 (Bayer 2.03, X-Trans 1.65): [by sensor and ISO](docs/EXPORT.md#compressed-samples).
-- [x] Add **lossy JPEG XL** quality control (if a suitable safe Rust encoder is available) and
-  evaluate **AVIF** output for wide-gamut 10/12-bit web delivery.
-  **Result** — No suitable encoder: each found has `unsafe` code, a copyleft licence or C++. Lossy
-  JPEG XL is not added. At the same error both formats take a quarter to under a half of a JPEG's
-  size: [the evaluation](docs/EXPORT.md#lossy-jpeg-xl-and-avif), which was in 10 bits, not 12.
-- [x] Add HDR delivery options.
-  - [x] PQ (Rec. 2100 / ST 2084) and HLG transfer curves in `ColorSpace` / `export`
-  - [x] ISO 21496-1 / Ultra HDR **gain-map JPEG** export from the unbounded scene-linear render
-- [x] **Acceptance test** — Validate compressed DNGs with Adobe `dng_validate` and ExifTool.
-  Require bit-exact samples and report size ratios by sensor type and ISO. Target a median
-  2× reduction on the agreed Bayer/X-Trans set. Test PQ, HLG and gain maps in independent
-  compatible viewers, including SDR fallback, peak luminance and color tagging.
-  **Result** — `dng_validate` 1.7.1 finds 265 compressed DNGs valid and ExifTool 33; 1,704 come back
-  to the bit, at a median ratio of 2.01 for Bayer and X-Trans. ffmpeg, libultrahdr, ExifTool and
-  Chromium read the HDR files' samples, peak and colours rightly, and show the ordinary picture without
-  HDR. All on one photo, and none on a display with HDR, which was not at hand.
+- [x] **Evaluate converting MakerNote lens corrections to DNG opcodes** — Fit only the
+  [corrections each maker supplies](docs/METADATA.md#lens-corrections) to `WarpRectilinear`
+  and `FixVignetteRadial` where representable. Compare geometry and shading with the original
+  render (§1). Report corrections lost in conversion and skip any already applied to samples.
+- [ ] **Remaining MakerNotes and embedded lens data** — Record permitted sources and validate
+  each field against known camera settings, independent readers or camera JPEGs as appropriate.
+  - [ ] Canon RF / EF embedded lens corrections (CR3 / CR2).
+  - [ ] Nikon Z vignetting and lateral chromatic aberration (CA), plus Panasonic lateral CA.
+  - [ ] Nikon DSLR optical-viewfinder and Pentax AF point coordinates.
+  - [ ] Additional Canon/Sony body shutter counts (e.g. R5 Mark II, R6 Mark III, R50 V) as
+    fixtures become available.
 
-## 4. Optional GPU and language bindings
+### Acceptance tests
 
-Keep `#![forbid(unsafe_code)]` in `fcs-raw`. The [GPU](docs/EDITING.md#would-a-gpu-help)
-and [binding](docs/BINDINGS.md) prototypes establish feasibility. Choose a real consumer
-and validate its workflow before publishing each companion crate.
+- [x] **Copy updates and sidecars** — Extend the [1,564-file check](docs/METADATA.md#taking-out-the-location-and-identifiers)
+  (1,560 updates, 1,559 redactions) with PNG and JPEG XL fixtures. Track refusals by reason.
+  Reopen successful copies in ExifTool and an independent image reader. Compare samples,
+  orientation, profiles, edited fields and untouched MakerNotes on ordinary updates. Test
+  multilingual text, unrecognized namespaces, torn extended XMP and concurrent sidecar saves.
+- [x] **Redaction** — Seed unique location and identifier values in EXIF, XMP, IPTC, comments
+  and nested previews. Inspect the output bytes and decoded tags. Refuse unsafe layouts.
+  Specify how names and face regions are handled before adding region writes. Document
+  [the scope](docs/METADATA.md#taking-out-the-location-and-identifiers), including free text
+  and visible image content that can still identify a subject or place.
+- [x] **DNG** — Run Adobe `dng_validate` and ExifTool on compressed and uncompressed exports.
+  Compare sensor samples and rendered geometry with independent readers. Test that existing
+  DNG corrections survive once and partial or finished images are refused.
 
-### GPU acceleration (`fcs-raw-gpu`)
+---
 
-- [x] Prototype a narrow interface for the `Editor`'s **Place-stage `RgbF32` buffer**
-  and prepared color and tone parameters so external backends can accelerate stages 4–5 without
-  duplicating demosaic, optics, or caching logic.
-  - **Result** — `Editor::stage` and `edit::stage`: the light, places, masks and guide as buffers with a
-    key each, the numbers, and the shader. `None` for output sharpening, gain tables, a DNG's late
-    corrections and HDR spaces, which stay with the editor.
-- [ ] Build and publish `fcs-raw-gpu` (`wgpu`) accelerating the color, tone, curve, mask, and
-  display stages for 60 fps 2560px+ previews on low-core-count machines, verified within 1 LSB of
-  the CPU reference.
-  - **Result** — Built, in `crates/fcs-raw-gpu`; at most 1 level apart in 27 settings × 4 views.
-  - **Result, Linux** — Its tests crashed now and then on GitHub, in Vulkan's own loader (1.4.341): it frees the
-    drivers that found no card while another thread may be looking through them. Tests in parallel crashed 7 times in 135;
-    one at a time, as `companions.yml` now runs them, 0 in 245, and there
-    [they pass](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52661051502). A release build in parallel, 0 in 466:
-    that is no proof for a program that opens two cards at once.
-  - **Not done** — Publishing: it needs a consumer. `fcs-raw` 0.3.0, which has `edit::stage`, is out.
-- [x] **Acceptance test** — Measure cold start, transfers, readback, peak memory and p95
-  latency on named hardware. For supported adjustments, target 16.7 ms per warm preview
-  and at most one 8-bit level of error. Test CPU fallback when no adapter is available.
-  - **Result** — December 2026, 2560-pixel previews on a Ryzen 9 7950X with a GeForce RTX 4090, Vulkan:
-    p95 5–6 ms with 32 threads; 4–17 ms with 4, where one setting is just over at 17 and single frames took
-    up to 23 ms. Start 0.25–0.5 s (1.8 s on DirectX 12), 50 MB up in 5–17 ms, 17 MB back in 7 ms, 645 MB of memory
-    and 424 MB on the card. The Radeon in the processor misses the target at 14–30 ms. At most 1 level
-    apart on both, on two software renderers and on DirectX 12. Without a card the editor's picture comes back,
-    the same. Figures in [BINDINGS.md](docs/BINDINGS.md#graphics-card). No real 4-core machine was tried: the
-    threads were limited.
+## 4. Export and optional integrations
+
+Keep `#![forbid(unsafe_code)]` and permissive licensing in `fcs-raw`. Put codecs that require
+`unsafe` or heavy native/Rust dependencies in optional sibling crates under `crates/`.
+
+- [x] **Configurable JPEG export** — Expose explicit chroma subsampling (`4:4:4`, `4:2:2`,
+  `4:2:0`) and progressive scan encoding alongside `quality`.
+- [x] **32-bit float TIFF & OpenEXR export** — Add 32-bit IEEE float TIFF (`SampleFormat = 3`)
+  for linear scene-referred interchange, and evaluate a pure-Rust `exr` export option (feature
+  or companion crate) for VFX/compositing pipelines.
+- [x] **Companion crate for modern lossy web/HDR codecs (`fcs-raw-codecs` or similar)** —
+  Provide **AVIF** (10/12-bit wide-gamut & PQ/HLG), **lossy JPEG XL**, and **WebP** export
+  (and optional decode into `Editor`) outside the `#![forbid(unsafe_code)]` core crate, while
+  reusing `fcs-raw`'s metadata carry/redaction and ICC/CICP tagging. *Done:
+  [`fcs-raw-codecs`](docs/EXPORT.md#lossy-jpeg-xl-avif-and-webp) writes all three. It does not read AVIF.*
+- [x] **Optional external / AI denoise hook** — Define a clean trait or stage-injection hook so
+  host apps can plug in neural denoisers (e.g. ONNX/CoreML/TensorRT on linear pre-demosaic or
+  post-demosaic buffers) while preserving `Editor`'s cache, optics, color, and recipe
+  fingerprinting. *Done: [`Denoiser`](docs/EDITING.md#noise-reduction-of-your-own); parts equal the
+  whole to the bit, and tests cover the cache, mixing, fingerprints and failures.*
+- [x] **Acceptance test** — Choose an independent reader for each format and record versions
+  and unsupported combinations. Check linear values above white for float files, decoded
+  samples for lossless formats, and quality versus size for lossy formats. Verify color
+  tags, metadata and redaction. Report changes to core dependencies and build size. *Done:
+  [how each format was read back](docs/EXPORT.md#how-each-format-was-read-back). The core has no new dependency; a program
+  that saves in every format is 16.0 MB.*
+
+---
+
+## 5. Bindings, GPU and downstream adoption
+
+What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `fcs-raw-gpu` and
+`fcs-raw-codecs` are unpublished.
 
 ### C ABI (`fcs-raw-capi`) and Python (`fcs-raw-py`)
 
-- [x] Implement and publish `fcs-raw-capi` covering `inspect`, `decode`,
-  `Editor` (8/16/f32, ROI, cancel/ticket), `metadata` + `Sidecar`, and `export`.
-  - **Result** — Built with all of that, in `crates/fcs-raw-capi`. [0.1.1](https://github.com/gregorycarnegie/fcs-raw/releases/tag/companions-v0.1.1)
-    has it for Windows, Linux and macOS, x86-64 and ARM64: a program built from each gives the same picture with the
-    shared and the static library. No consumer has tried it yet.
-- [x] Generate C headers with `cbindgen` (checked in CI) and test ownership/thread-safety under
-  AddressSanitizer / ThreadSanitizer.
-  - **Result** — `tests/header.rs` compares it. `check.sh` runs `tests/client.c` under both on Linux: nothing
-    found, and a use after free and a race that were planted were. `companions.yml` runs them on GitHub, and
-    they pass.
-- [x] Implement and publish `fcs-raw-py` (`PyO3`, `abi3` for Python 3.11+) with zero-copy
-  `memoryview` / NumPy buffer protocol, GIL release during decode/render, `KeyboardInterrupt`
-  cancellation wiring, and prebuilt wheels for Windows, Linux, and macOS (x86-64 & ARM64).
-  - **Result** — Built, in `crates/fcs-raw-py`. NumPy shares its memory, another thread waits 18 ms at most, and
-    Ctrl+C 0.1 s into a 3.1 s render ends it at 0.16 s. `companions.yml` makes and tests wheels for Windows, Linux and macOS,
-    x86-64 and ARM64 each.
-  - **Result, publishing** — 0.1.1 is [on PyPI](https://pypi.org/project/fcs-raw/), for glibc 2.28 and later on Linux.
-    The x86-64 Linux wheel of 0.1.0 needs glibc 2.43, which few systems have. No consumer has tried it yet, and
-    there is no source package, so none for Alpine.
-- [x] **Acceptance test** — Run C and Python clients through inspection, editing, sidecar
-  conflicts, cancellation and export. Check buffer lifetimes, errors and sample parity
-  with Rust. Compare encoded bytes only where the encoder guarantees deterministic output.
-  - **Result** — `client.c` (Linux x86-64) and 11 Python tests (Windows and Linux x86-64) pass: samples in 8,
-    16 and 32 bits and a PNG's bytes are Rust's. On a small DNG that the tests make.
+- [x] Expose **camera and lens profile loading** (DCP `ColorProfile`, Lensfun XML, Adobe LCP,
+  and `Resource::find_profile`, `Resource::find_lens` and `find_named`).
+- [x] Expose **external masks** (`Editor::set_alpha`) and **coordinate / white-balance helpers**
+  (`Editor::to_upright`, `grey_card`, `as_shot`).
+- [x] Expose **portable recipe verification** (`Editor::recorded`, `Editor::problems`,
+  `ProfileUsed`).
+- [x] Expose **scopes and ICC soft-proofing** (`render_scopes`, `render_proof`, `IccProfile`,
+  `IccTransform`, rendering intents).
+- [x] Expose **DNG export** (`Dng`, compressed and uncompressed), **HDR gain-map JPEG export**
+  (`Picture::hdr`), and **metadata updates and redaction on copies** (`metadata::updated`,
+  `Redact`).
+  *All five done in C and Python: the same 14 renders, files and maps as Rust's, to the byte.*
+- [ ] Publish a **Python source distribution (sdist)** alongside wheels so musl/Alpine and
+  unlisted architectures can build `fcs-raw-py`.
+  - [x] It builds with `pip` on Alpine Linux and passes the tests there. [CI](.github/workflows/companions.yml) does that too.
+  - [ ] It goes to PyPI with the next `companions-v…` tag.
+- [ ] Add **fuzz targets** for `fcs-raw-capi` JSON/buffer entry points and `fcs-raw-py`
+  conversions. Run the full C client on macOS and ARM64. The [wheel jobs](.github/workflows/companions.yml)
+  already run Python tests on six platforms. Supply `FCS_RAW_LARGE` to exercise the optional
+  long-render interruption and threading tests, and report skips by platform.
+  - [x] `capi` fuzzes the C interface: 99,815 inputs in 2 minutes under AddressSanitizer, nothing found. A Python
+    test gives every function values of any kind, 3,000 calls.
+  - [x] On Windows x86-64 all 20 Python tests run, none skipped, with a 24-megapixel photo that CI now makes as
+    well: an interrupt stops a render of 0.53 s at 0.13 s, and other threads wait 13 ms at most.
+  - [ ] The C client on macOS and ARM64, and those tests on the other platforms: in the workflow, and run
+    when it is pushed.
+- [ ] **Acceptance test** — Publish a Rust/C/Python feature matrix with tested versions.
+  Compare profiles, masks, scopes, proofs, DNG/HDR export and redaction on x86-64 and ARM64.
+  Check decoded samples, tags, error mappings, buffer ownership and cancellation. Compare
+  encoded bytes only for deterministic encoders. Run the C client under ASan and TSan on Linux.
+  - [x] The [table](docs/BINDINGS.md#what-each-can-do), and all of that on x86-64: Windows, and Linux under both sanitizers.
+  - [ ] ARM64: with the push above.
 
-## 5. Production use and 1.0 API stability
+### GPU acceleration (`fcs-raw-gpu`)
 
-- [x] Exercise an interactive editor and a high-volume batch workflow in Face Crop Studio.
-  Include mixed camera folders, damaged images, JPEG fallbacks, concurrent exports and
-  rapid slider changes. Track peak memory, cache use, cancellation latency and stale frames.
-  - **Result, batch** — Face Crop Studio 3.3.0's CLI, built on the packaged candidate and on the 0.1.0 it
-    ships with: 351 files from 62 makers' folders, 24 of them damaged, and 12 of Nikon's High Efficiency
-    that open as their embedded JPEGs. Both open the same 335 and find the
-    same 8 faces, refuse the same 16, and leave the originals as they were. 9.3–9.7 s and 12.2–13.3 GB, for
-    9.0–9.5 s and 10.4–13.7 GB: it opens many files at once.
-  - **Result, editing** — Face Crop Studio has no editor of RAW settings, so a small program stood in for
-    one: a slider at 60 changes a second on 2560-pixel previews of 45, 102 and 26 MP, with full-size exports
-    beside it. 22–38 pictures a second, 34–49 ms after the change at the median; no older picture after a
-    newer one; at most 489 MiB kept and 1.4 GB of memory.
-  - **Found and fixed** — Overtaken renders took up to 3.2 s to stop when changes came faster than
-    renders: now 9 ms at the median, 30 at most, and 1.4 GB for 3.6. Tiles rendered by rayon's own threads
-    could wait for each other forever. `metadata::read` took a text file for a photo without metadata.
-- [x] Repeat the [large-image tests](tests/corpus.rs) on 40–102 MP files with default
-  and constrained caches. Measure total process memory separately from the 512 MiB cache.
-  Compare 4-thread and 16-core runs for cold opens, repeated edits and batch throughput.
-  - **Result** — Five photos of 40 to 106 MP, on 16 cores (32 threads) and limited to 4 threads. With the
-    default cache a 2560-pixel preview opens in 98–172 ms (4 threads: 312–656) and an edit takes 18–29 ms
-    (69–161); 102–180 MiB are kept and the process takes 0.5–1.1 GB. With 64 MiB nothing between the
-    stages fits: 96–152 ms an edit (280–588), 0.4–0.9 GB. The full-size pictures are the same in all four.
-    A batch of 335 photos makes 43 MP of JPEGs a second one at a time and 93 four at a time (4 threads:
-    20 and 29). Tables in [EDITING.md](docs/EDITING.md#large-photos-and-a-small-cache).
-- [x] Check `cargo package --list` for stray development files. Keep local `examples/zz_*`
-  scripts ignored and move reusable benchmarks into documented examples.
-  - **Result** — 232 files, 1.1 MB packed: sources, tests and their data, nine examples and the licences.
-    No `zz_*` file. `lens.rs` is new among the examples; `calibrate.rs` stays out, as it needs data that is
-    not the crate's.
-- [x] Audit public types, `#[non_exhaustive]`, error handling, feature dependencies,
-  minimum Rust version and recipe migrations against the [compatibility guide](docs/GUIDE.md).
-  Test external callers with defaults, no defaults and supported feature combinations.
-  - **Result** — `cargo-semver-checks` finds two breaks since 0.2.0, both made here on purpose:
-    `ToneParams`, `Sharpen` and `WhiteBalance` are now `#[non_exhaustive]`, as the settings beside them were.
-    So **the next release is 0.3.0**. The other types that callers can build are of settled shape. A
-    program outside the crate builds and runs with none, each and all of the features, on Rust 1.100. One
-    error was not as documented, `metadata::read`'s for what is no photo; that is fixed. Edits of 0.2.0 open
-    and keep their look (below).
-- [x] **Acceptance test** — Build a downstream application against the packaged candidate.
-  Reopen edits from 0.2.0, repeat a batch after cancellation and verify exported pixels,
-  metadata and unchanged originals. Record regressions, fixes and remaining limitations.
-  - **Result** — Sixty pictures by edits that 0.2.0 saved, of 6 photos: 49 the same, 11 within one 8-bit
-    level. A batch of 352 files stopped after 220 left no half-written file. Repeated, it made 334 PNGs and
-    JPEGs, the same bytes as in a run that was not stopped, and refused 18. The PNGs hold the samples that
-    were rendered, by the `image` crate; neither place nor serial number is in any file, by ExifTool; the
-    originals' SHA-256 are as before.
-  - **Remaining** — Decoding and encoding cannot be stopped half-way. A program that renders tiles on several
-    threads should render one first (`docs/EDITING.md`).
+- [ ] Verify `fcs-raw-gpu` on **real Apple Metal hardware** and on a **real 4-core machine**
+  (not only thread-limited 16-core runs).
+- [x] Investigate and mitigate multi-adapter/parallel initialization crashes observed in Linux
+  Vulkan loaders during concurrent tests. Keep the serial CI workaround until repeated parallel
+  starts pass on affected systems. Record driver and loader versions and failure counts. *Done: with Vulkan
+  loader 1.4.341 and Mesa 26.0.3 (llvmpipe) 5 of 100 parallel runs crashed. The crate now opens one card at a time by an instance that
+  stays, and 0 of 600 did. A program with an instance of its own beside it can still meet the loader's fault.*
+- [x] Extend `edit::stage` and the WGSL shader to cover **output sharpening**, **16-bit /
+  float readback**, and **HDR spaces / tone mapping** and report the selected backend
+  and fallback reason to the caller. *Done: `Gpu::name`, `Rendered::fallback`, `Editor::stage_as`.*
+- [x] Add fuzzing / property tests comparing `stage.wgsl` against CPU `Look` across extreme
+  parameter combinations and edge dimensions. *Done: 200 random edits in each run, on an NVIDIA and an AMD card with
+  Vulkan and DirectX 12 and on two software renderers; 12,000 on one. They are up to 7 levels
+  apart where a hundred-thousandth of a setting changes the editor's own picture too, and else 1. They found, and it is fixed, that the film curve's ends
+  and DirectX's angles were off by up to 1 in 10,000.*
+- [ ] Validate `fcs-raw-gpu` in a real downstream consumer and **publish `fcs-raw-gpu`** to
+  crates.io.
+- [ ] **Acceptance test** — Achieve ≤ 16.7 ms p95 warm 2560px preview latency on discrete GPUs
+  (Vulkan, DirectX 12, Metal) with ≤ 1 8-bit LSB (or ≤ 1e-4 linear) error versus CPU `Editor`,
+  and clean CPU fallback when no adapter is present or VRAM is exhausted.
+  - [x] An RTX 4090 with 32 threads: 5.5–6.8 ms with Vulkan, 5.4–7.4 ms with DirectX 12. At most 1 level and
+    7e-6 of light from the editor. Without a card the editor renders, and says so.
+  - [ ] With 4 of those threads p95 is up to 21 ms. Metal, a computer of 4 cores and a card whose memory is
+    really full: need them.
 
-## Checks for every release
+### Real application workflows
 
-Reset these checks for each candidate and link the evidence to its commit.
+Face Crop Studio exercised batch processing on 351 files. The interactive measurements in
+[Editing](docs/EDITING.md#memory-progress-and-stopping) used a separate test program. Rendering
+supports cancellation. Inspection, decoding and encoding currently finish once started.
 
-These are for 0.3.0, at da1d30c, on GitHub: [CI](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388857),
-[fuzzers](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388860),
-[companions](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550388751) and
-[photos](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52550981401). What was done by hand was done just
-before it was committed; since then the code has changed only in cancelling on the graphics card and in the
-histogram of brightness.
+- [ ] **Interactive editor** — Integrate a host that opens a mixed camera folder, changes
+  sliders during a full-size export, zooms to a region, saves masks and profiles, then reopens
+  the edit. Repeat on 40–106 MP photos with 64 and 512 MiB caches. Record time to first
+  preview, p95 input-to-display latency, cancellation time, peak process memory and cache use.
+  Require no stale frames, no hangs and the same final pixels at both cache limits.
+- [ ] **Batch and portability** — Cancel and resume a multi-file export containing damaged
+  images and Nikon HE fallbacks. Compare with an uninterrupted run. Check original bytes,
+  output pixels, metadata and temporary files. Move recorded edits to another machine and
+  test missing, changed, ambiguous and incompatible resources without overwriting the recipe.
+  - [x] 61 real files, 9 of them damaged and 12 with nothing but a JPEG to show, Nikon HE among them: stopped four
+    times, within 75 ms, and resumed by [`batch.rs`](examples/batch.rs). The same bytes as in one go, the originals as they were
+    and nothing half-written. The test suite repeats it with drawn files.
+  - [x] Recipes written on Windows by 0.2.0 and 0.3.0 render the same on Linux; missing, changed, ambiguous and
+    incompatible resources are refused, and the recipe is left as it is.
+  - [ ] The same in a host program: Face Crop Studio.
+- [ ] **External consumers** — Exercise a packaged C client and a Python wheel in downstream
+  applications on real files. Record platform, API gaps and workarounds. Measure time spent
+  waiting for non-cancellable stages before deciding whether to extend cancellation.
 
-0.3.0 was released from 5e1030d, whose crate has the same code: [tests, proofs, photos and publishing](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52608023476)
-and [fuzzers](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52607612023) pass there, and so do the companions at
-38fee8b, [as 0.1.1](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52627050605). On the photos again no sample or picture differs;
-decoding takes 100% of the time and developing 103%, with 740 MB at the peak.
+---
 
-The next release is compared with 0.3.0: what `release.ps1` wrote for 5e1030d is the runner's baseline now.
+## 6. API stability and release checks
 
-- [x] Keep `#![forbid(unsafe_code)]` and the MIT OR Apache-2.0 licensing policy for `fcs-raw`.
-  [Document provenance](docs/PROVENANCE.md), compatible licenses and redistribution rights
-  for algorithms, profiles, fixtures and dependencies.
-  - **Result** — The attribute stands and `src` has no `unsafe`. Every dependency's licence is permissive.
-    `cargo audit` has one notice, for `chrono`, which only tests use. New algorithms, tables and the measured
-    colours (Apache-2.0) are in `PROVENANCE.md`.
-- [x] Fuzz every new parser and writer (MakerNotes, lens corrections, compressed DNG, HDR/gain-map
-  containers, raster masks) with bounded allocations and nesting limits. Extend Verus and Lean
-  proofs for new readers and geometry transforms. Document remaining coverage gaps.
-  - **Result** — 827,000 inputs over the three targets, 5 processes each, for 15 minutes and 3 more after the
-    last change: no crash, none over 5 s, 2 GB of memory or 512 MB in one allocation.
-  - **Result, proofs** — Verus: 32 files hold and 137 broken copies fail. New is the walk over the records of
-    CR3's timed metadata, which the shutter count is read from. Lean: new is that straightening's way back
-    undoes its way there, of formulas copied by hand and over real numbers, not floats.
-  - **Remaining** — The other new readers use proved reads or bounded `get`s, and what they do with those is
-    tested and fuzzed only. Exporters but DNG's are fuzzed with 2 x 3 pixels, the C and Python interfaces and the
-    shader not at all. [How it is checked](README.md#how-it-is-checked) says so.
-- [x] Follow the [Nikon HE and HE* rules](docs/NIKON_HE.md#rules-for-contributors) (full-size
-  embedded JPEG fallback or `Unsupported`). Exclude TicoRAW / JPEG XS decoders and streams.
-  - **Result** — The 12 High Efficiency files of the photos open as their embedded JPEGs, as in 0.2.0. No lock
-    file names a decoder of either.
-- [x] Run [CI](.github/workflows/ci.yml) across Windows, macOS and Linux. Include formatting,
-  Clippy, nextest, documentation tests, feature checks, packaging, Verus and Lean on their
-  configured platforms. Review mutation results for changed modules.
-  - **Result, by hand** — Windows 11 and Linux (WSL, Rust 1.100): 2,054 and 2,058 tests and 7 documentation tests
-    pass, 1,361 without features. Formatting, Clippy for each set of features, the documentation, the package,
-    Verus (Windows) and Lean (Linux) pass too.
-  - **Result, mutations** — Over 2,000 of the changed lines tried: each survivor is now caught by a test, or
-    left out in `.cargo/mutants.toml` with its reason. Left out untried are 634 minus signs in the table of
-    measured colours, which `calibrate.rs` made and no test checks number by number.
-  - **Not done, mutations** — They were run here, not by CI: its job stops after 3 hours, in which it tries
-    about 130, and this change has over 2,000.
-  - **Result, CI** — All pass at da1d30c: the tests and Verus on Windows, Linux and macOS, Lean, the fuzzers, the
-    C client under the sanitizers, and the companions' tests and all six wheels.
-- [x] Attach the required corpus and parity reports, independent export checks and
-  performance comparisons. Record changes to samples, saved renders and metadata behavior
-  in the [changelog](CHANGELOG.md).
-  - **Result** — Corpus and parity: "Make real-file coverage visible" above. Exported files: sections 3 and 5.
-    The changelog has the changes to saved renders and metadata.
-  - **Result, 0.3.0** — `summary.md` is attached to the photos run, for 90 days: of 1,730 files none has other
-    samples than in 0.2.0, and none of 1,726 pictures is over 0.1 of 255 levels off on average. Decoding takes
-    101% of the time and developing 104%, with 752 MB at the peak for 746.
+### Before freezing 1.0
+
+- [x] **Public contracts** — Audit public types, feature combinations, minimum Rust version,
+  errors, resource limits and threading. Document Rust API, C ABI and Python compatibility
+  separately from recipe versions. Identify which sample, render and metadata guarantees
+  callers can rely on. Synchronize the README, SDK guide and binding examples. *Done:
+  [what stays the same](docs/GUIDE.md#what-stays-the-same). Every type added since 0.3.0 can grow. All 32 combinations of features
+  build with Rust 1.100. One thing to decide before 1.0: `Field::ALL` is an array, so each new field changes its type.*
+- [x] **Migration fixtures** — Open JSON and XMP from 0.2.0, 0.3.0 and each later recipe
+  version. Include missing optional fields, recorded profiles, lens data and external masks.
+  Compare with saved reference renders at documented tolerances. Reject newer unsupported
+  recipes without rewriting them. *Done:
+  [`tests/recipes`](tests/recipes) holds what 0.2.0 and 0.3.0 themselves wrote and rendered. All of it comes out within 2 of 65535.*
+- [ ] **Downstream sign-off** — Link the interactive, batch and packaged client results (§5).
+  List tested platforms, unsupported operations and remaining issues by severity. Resolve
+  reproducible data loss, silent metadata corruption and unexplained render regressions
+  before freezing the affected API.
+
+### For each release candidate
+
+Copy this checklist into the candidate report and link results to its commit. The next Rust
+release compares with **0.3.0** (`5e1030d`). The companion baseline is **0.1.1** (`38fee8b`).
+Advance each baseline only after its release.
+
+- [ ] **Compatibility** — Run `cargo-semver-checks` against the last release. Build external
+  clients against the packaged crate with default features, no defaults, individual features
+  and all features. Check the minimum supported Rust version and review `cargo package --list`.
+- [ ] **Safety and provenance** — Keep `#![forbid(unsafe_code)]` and `MIT OR Apache-2.0` in
+  the core. Run `cargo audit` and record new algorithms, tables and dependencies in
+  [PROVENANCE.md](docs/PROVENANCE.md). Keep the [Nikon HE boundary](docs/NIKON_HE.md#rules-for-contributors)
+  and regression-test the embedded JPEG fallback.
+- [ ] **Automated checks** — Link [CI](.github/workflows/ci.yml), including Verus negative
+  checks and Lean proofs, [fuzzing](.github/workflows/fuzz.yml) and
+  [companion tests](.github/workflows/companions.yml). Extend fuzz coverage for new parsers,
+  writers, settings and binding inputs. Review [mutation test](.github/workflows/mutants.yml)
+  survivors in changed modules.
+- [ ] **Photographs** — Run [the release script](tools/corpus/release.ps1) against the previous
+  release's recorded results on the same machine. Supply `FCS_RAW_CORPUS`, `FCS_RAW_SAMPLES`
+  and `FCS_RAW_SPECTRA`, with `FCS_RAW_EVERY` unset. Require the full [manifest](tools/corpus/manifest.tsv),
+  DNG parity and spectral checks. Record skipped tests separately. A local run that skips
+  external fixtures cannot establish release coverage.
+- [ ] **Review differences** — Compare source and damage counts, changed samples and renders
+  by camera, peak memory and timings. For the next candidate, inspect dim skies affected by
+  the white-level fix and verify that opting out of the new skin correction preserves color.
+  Explain intentional differences in the [changelog](CHANGELOG.md). Attach only `summary.md`
+  from the photo run and keep individual reports and photographs private.
+
+### Rehearsal, 31 December 2026
+
+The checklist above on the unreleased code after `f62a7b9`, on Windows 11 (Ryzen 9 7950X, RTX 4090) and Ubuntu in
+WSL. It is to be repeated on the candidate's own commit.
+
+- [x] **Compatibility** — `cargo-semver-checks` asks for no more than a minor version over 0.3.0. The packaged crate (280 files,
+  1.49 MB) builds and works in a program of its own with every set of features, and all 32 sets build with Rust 1.100.
+- [x] **Safety and provenance** — The core forbids unsafe code. `cargo audit` knows of no vulnerability; two crates have
+  no maintainer any more: `chrono`, in tests only, and `paste`, by way of the AVIF encoder.
+- [x] **Photographs** — All 1,730 files give the same samples as 0.3.0 and are as the manifest says. The first run
+  found one that was not: a Leaf Aptus 22, which names no camera but in Leaf's own data, had begun to open as a finished
+  TIFF. That is fixed and has a test. Parity with rawler, the colour charts and skin by its spectra pass, with nothing skipped.
+- [x] **Review differences** — 277 pictures changed, 7 by over 1 level of 255 on average and none by over 5. With
+  0.3.0's white level put back all 277 come out as they did, to the byte, so nothing else changed them. In the brightest
+  twentieth 42 are nearer to the camera's own JPEG and 10 are farther, by at most 0.7 levels. Skin correction is off
+  unless asked for, and recipes of 0.3.0 render as they did. Peak memory is 742 MB, for 740. Timed in turns with
+  0.3.0, 12 rounds of 63 files, decoding takes 99.8% of the time and developing 99.6%; 0.3.0 against itself gives
+  99.8 and 100.6%.
+- [ ] **Automated checks** — Here 2,579 tests, 9 in the documentation, the companions' own, the lints on Rust 1.100 and 1.101, all Verus
+  and Lean proofs with their broken copies, and 5 minutes of fuzzing edits (22,486 inputs) pass. They need `zune-jpeg`
+  0.5.17 or later, and 0.5.19 is asked for: 0.5.15 rounds JPEG samples otherwise, and 9 tests fail. Of a sample of 351
+  mutants of the changed code, one in 12, the tests catch 92% of those that build; most of the 27 left change nothing
+  that shows, or a value that was chosen by eye. All 4,207 would not fit the 180 minutes of the workflow. CI itself has
+  to run: `main` is red until the fix of a test that did not build without the `edit` feature is pushed.

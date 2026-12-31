@@ -1,15 +1,15 @@
 //! Opt-in: `FCS_RAW_CORPUS=<dir>` checks [`fcs_raw::inspect`] against decoding on every RAW file
 //! under a folder, and that reading through `Read + Seek` tells the same. In parts, which
 //! nextest runs side by side; `FCS_RAW_EVERY=<n>` takes one file in n. `FCS_RAW_TABLE=<file>` has
-//! what the maker notes gave, by model and firmware, written there: docs/METADATA_MODELS.md.
+//! what each model's files gave, by firmware, written there: docs/METADATA_MODELS.md.
 //! With `FCS_RAW_RELEASE` set nothing is skipped, and the files must be those of
 //! tools/corpus/manifest.tsv.
 
 mod required;
 
-use fcs_raw::edit::{Control, DevelopParams, Editor, LensProfile, Shooting, View};
+use fcs_raw::edit::{Control, DevelopParams, Editor, LensProfile, Rendering, Shooting, View};
 use fcs_raw::metadata::Value;
-use fcs_raw::{ColorProfile, Encoding, Format, Warning};
+use fcs_raw::{ColorProfile, ColorSource, Encoding, Format, Source, Warning};
 use rayon::prelude::*;
 use required::say;
 use rstest::rstest;
@@ -132,8 +132,10 @@ fn photo(bytes: &[u8]) -> fcs_raw::Result<(Vec<u16>, u16)> {
 
 /// Every DNG, TIFF and JPEG, and the largest JPEG in every other file, with a caption in two
 /// languages and XMP too long for a segment; and without what tells the place and the camera.
+/// Then a small PNG and JPEG XL of the same picture, with the same metadata.
 #[rstest]
 fn a_changed_copy_keeps_its_photo(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
+    use fcs_raw::export::{Codec, Export, Picture};
     use fcs_raw::metadata::xmp::{Property, ns};
     use fcs_raw::metadata::{Field, FieldValue, Redact, read, updated};
     let texts = |list: [(&str, &str); 2]| {
@@ -142,7 +144,7 @@ fn a_changed_copy_keeps_its_photo(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
     let caption = texts([("x-default", "Größe"), ("ja", "道")]);
     let long = "x".repeat(70_000);
     let mut wrong = Vec::new();
-    let (mut changed, mut redacted) = (0, 0);
+    let mut counts: BTreeMap<_, (usize, usize)> = BTreeMap::new();
     let mut refused: BTreeMap<String, usize> = BTreeMap::new();
     for path in files(part) {
         let name = path.display();
@@ -164,14 +166,6 @@ fn a_changed_copy_keeps_its_photo(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
             };
             bytes = jpeg;
         }
-        let before = read(&bytes).unwrap();
-        let old = match photo(&bytes) {
-            Ok(old) => old,
-            Err(e) => {
-                *refused.entry(e.to_string()).or_default() += 1;
-                continue;
-            }
-        };
         let change = |xmp: &mut fcs_raw::metadata::Xmp| {
             let mut said = fcs_raw::metadata::Editorial::from_xmp(xmp);
             said.set(Field::Caption, caption.clone());
@@ -179,57 +173,79 @@ fn a_changed_copy_keeps_its_photo(#[values(0, 1, 2, 3, 4, 5)] part: usize) {
             xmp.set(Property::text(ns::DC, "source", &long));
             Ok(())
         };
-        let mut check = |redact: Redact| {
-            let out = match updated(&bytes, change, redact) {
-                Ok(out) => out,
+        let mut all = vec![(None, bytes)];
+        if let Ok(raw) = fcs_raw::decode(&all[0].1) {
+            let (edit, view) = (DevelopParams::default(), View::fit(200));
+            let small = Editor::new(&raw).render_rgb8(&edit, &view, &Control::default());
+            let (small, said) = (small.unwrap(), read(&all[0].1).unwrap());
+            let picture = Picture::rgb8(&small, fcs_raw::ColorSpace::Srgb);
+            for (kind, codec) in [("png", Codec::Png), ("jxl", Codec::JpegXl)] {
+                let made = Export::new(codec).metadata(&said).encode(&picture);
+                all.push((Some(kind), made.unwrap()));
+            }
+        }
+        for (kind, bytes) in &all {
+            let before = read(bytes).unwrap();
+            let old = match photo(bytes) {
+                Ok(old) => old,
                 Err(e) => {
                     *refused.entry(e.to_string()).or_default() += 1;
-                    return false;
+                    continue;
                 }
             };
-            let (after, new) = (read(&out).unwrap(), photo(&out));
-            let xmp = after.xmp.as_ref().unwrap();
-            let source = xmp.text(ns::DC, "source");
-            let same = [
-                ("photo", new.as_ref() == Ok(&old)),
-                (
-                    "caption",
-                    after.editorial.get(Field::Caption) == Some(&caption),
-                ),
-                ("long text", source == Some(&long)),
-                (
-                    "conflicts",
-                    after.conflicts.iter().all(|c| c.field != Field::Caption),
-                ),
-                (
-                    "shot",
-                    format!("{:?}", before.shot) == format!("{:?}", after.shot),
-                ),
-                ("profile", before.icc == after.icc),
-            ];
-            let bad = same.iter().filter(|s| !s.1).map(|s| s.0);
-            let mut bad: Vec<&str> = bad.collect();
-            let note = |m: &fcs_raw::metadata::Metadata| format!("{:?}", m.camera);
-            if redact == Redact::default() && note(&before) != note(&after) {
-                bad.push("maker note");
-            }
-            if redact == Redact::ALL {
-                let serial = [&after.body_serial, &after.lens_serial];
-                let there = after.gps.is_some() || serial.iter().any(|s| s.is_some());
-                if there || after.camera.vendor.is_some() {
-                    bad.push("redaction");
+            let mut check = |redact: Redact| {
+                let out = match updated(bytes, change, redact) {
+                    Ok(out) => out,
+                    Err(e) => {
+                        *refused.entry(e.to_string()).or_default() += 1;
+                        return false;
+                    }
+                };
+                let (after, new) = (read(&out).unwrap(), photo(&out));
+                let xmp = after.xmp.as_ref().unwrap();
+                let source = xmp.text(ns::DC, "source");
+                let same = [
+                    ("photo", new.as_ref() == Ok(&old)),
+                    (
+                        "caption",
+                        after.editorial.get(Field::Caption) == Some(&caption),
+                    ),
+                    ("long text", source == Some(&long)),
+                    (
+                        "conflicts",
+                        after.conflicts.iter().all(|c| c.field != Field::Caption),
+                    ),
+                    (
+                        "shot",
+                        format!("{:?}", before.shot) == format!("{:?}", after.shot),
+                    ),
+                    ("profile", before.icc == after.icc),
+                ];
+                let bad = same.iter().filter(|s| !s.1).map(|s| s.0);
+                let mut bad: Vec<&str> = bad.collect();
+                let note = |m: &fcs_raw::metadata::Metadata| format!("{:?}", m.camera);
+                if redact == Redact::default() && note(&before) != note(&after) {
+                    bad.push("maker note");
                 }
-            }
-            if !bad.is_empty() {
-                wrong.push(format!("{name}: {}", bad.join(", ")));
-            }
-            true
-        };
-        changed += usize::from(check(Redact::default()));
-        redacted += usize::from(check(Redact::ALL));
+                if redact == Redact::ALL {
+                    let serial = [&after.body_serial, &after.lens_serial];
+                    let there = after.gps.is_some() || serial.iter().any(|s| s.is_some());
+                    if there || after.camera.vendor.is_some() {
+                        bad.push("redaction");
+                    }
+                }
+                if !bad.is_empty() {
+                    wrong.push(format!("{name} {kind:?}: {}", bad.join(", ")));
+                }
+                true
+            };
+            let count = counts.entry(kind.unwrap_or("own")).or_insert((0, 0));
+            count.0 += usize::from(check(Redact::default()));
+            count.1 += usize::from(check(Redact::ALL));
+        }
     }
     say(&format!(
-        "part {part}: {changed} changed, {redacted} redacted, refused {refused:?}"
+        "part {part}: changed and redacted {counts:?}, refused {refused:?}"
     ));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -356,9 +372,72 @@ fn given(notes: &fcs_raw::metadata::CameraNotes) -> [bool; 8] {
     ]
 }
 
+/// How the camera wrote the file, as the sample's name tells it: raw.pixls.us names each
+/// `<maker> - <model> - <mode> (<shape>)`.
+fn mode(path: &Path) -> String {
+    let stem = path.file_stem().unwrap().to_string_lossy();
+    let model = path.parent().and_then(Path::file_name).unwrap();
+    let rest = stem.split_once(&format!("{} - ", model.to_string_lossy()));
+    let rest = rest.map_or("", |(_, rest)| rest);
+    // The shape, as `(3_2)` or alone, says nothing of the file.
+    let is_shape = |s: &str| {
+        s.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '_' | '.'))
+    };
+    let mut words: Vec<&str> = rest.split(' ').collect();
+    words.pop_if(|w| is_shape(w.trim_matches(['(', ')'])));
+    match words[..] {
+        // The bits of a sample and of what they are stored in.
+        [a, b, ..] if a == b => words[1..].join(" "),
+        _ => words.join(" "),
+    }
+}
+
+/// What decoding gives for a table of what works: what the samples are, whose colours the
+/// editor takes, and whether the file has corrections for the lens that it applies.
+fn worked(bytes: &[u8]) -> [&'static str; 3] {
+    let raw = match fcs_raw::decode(bytes) {
+        Ok(raw) => raw,
+        Err(fcs_raw::Error::Damaged(_)) => return ["damaged sample", "", ""],
+        Err(_) => return ["not read", "", ""],
+    };
+    let samples = match raw.source {
+        Source::Mosaic => "mosaic",
+        Source::Monochrome => "monochrome",
+        Source::LinearRaw => "linear",
+        Source::Rendered => "finished picture",
+        Source::EmbeddedJpeg => "preview only",
+        _ => "other",
+    };
+    let mut params = DevelopParams::default();
+    params.rendering = Rendering::Calibrated;
+    let editor = Editor::new(&raw);
+    let colours = match editor.profile_used(&params).unwrap().source {
+        ColorSource::Profile => "file's profile",
+        ColorSource::Matrix => "file's matrix",
+        ColorSource::Measured => "measured",
+        ColorSource::Preview => "preview",
+        ColorSource::Maker => "maker's",
+        _ => "",
+    };
+    let corrected = raw.lens.is_some() || raw.warp.is_some();
+    [samples, colours, if corrected { "yes" } else { "" }]
+}
+
+/// What the files of one model gave.
+#[derive(Default)]
+struct Given {
+    files: usize,
+    firmware: BTreeSet<String>,
+    modes: BTreeSet<String>,
+    worked: [BTreeSet<&'static str>; 3],
+    notes: [bool; 8],
+}
+
 #[test]
 fn metadata_is_read_alike_from_bytes_and_a_reader() {
     let files: Vec<PathBuf> = (0..PARTS).flat_map(files).collect();
+    let table = std::env::var_os("FCS_RAW_TABLE");
     let rows: Vec<_> = files
         .par_iter()
         .filter_map(|path| {
@@ -382,48 +461,67 @@ fn metadata_is_read_alike_from_bytes_and_a_reader() {
             // As text: Panasonic writes numbers that are none, which equal nothing.
             let alike = format!("{read:?}") == format!("{streamed:?}");
             assert!(alike, "{}", path.display());
-            let notes = read.camera;
-            let maker = notes.vendor.map(|v| format!("{v:?}"));
-            let columns = given(&notes);
-            Some((maker, read.shot.model, notes.firmware, columns))
+            table.as_ref()?;
+            let maker = path.components().rev().nth(2)?;
+            let maker = maker.as_os_str().to_string_lossy().into_owned();
+            let folder = path.parent()?.file_name()?.to_string_lossy().into_owned();
+            let model = read.shot.model.unwrap_or(folder);
+            Some((maker, model, mode(path), worked(&bytes), read.camera))
         })
         .collect();
-    let mut table: BTreeMap<_, (usize, BTreeSet<String>, [bool; 8])> = BTreeMap::new();
-    for (maker, model, firmware, columns) in rows {
-        if let (Some(maker), Some(model)) = (maker, model) {
-            let row = table.entry((maker, model)).or_default();
-            row.0 += 1;
-            row.1.extend(firmware);
-            for (all, one) in row.2.iter_mut().zip(columns) {
-                *all |= one;
-            }
-        }
-    }
-    let Some(to) = std::env::var_os("FCS_RAW_TABLE") else {
+    let Some(to) = table else {
         return;
     };
+    let mut table: BTreeMap<_, Given> = BTreeMap::new();
+    for (maker, model, mode, worked, notes) in rows {
+        let row = table.entry((maker, model.trim().to_owned())).or_default();
+        row.files += 1;
+        let columns = given(&notes);
+        row.firmware.extend(notes.firmware);
+        let unread = matches!(worked[0], "not read" | "preview only" | "damaged sample");
+        row.modes.extend(match (mode.is_empty(), unread) {
+            (true, _) => None,
+            (_, true) => Some(format!("{mode}: {}", worked[0])),
+            _ => Some(mode),
+        });
+        for (all, one) in row.worked.iter_mut().zip(worked) {
+            all.extend((!one.is_empty()).then_some(one));
+        }
+        for (all, one) in row.notes.iter_mut().zip(columns) {
+            *all |= one;
+        }
+    }
     let mut text = String::from(
-        "# Maker notes by model and firmware\n\nWritten by `tests/corpus.rs` from its sample \
-         files; [METADATA.md](METADATA.md) says what each column is. An empty cell means that no \
-         sample file of the model gave a value: the camera has none, did not say, or keeps it \
-         where this crate does not read it.\n",
+        "# What each model's sample files gave\n\nWritten by `tests/corpus.rs` from its sample \
+         files; [METADATA.md](METADATA.md#what-the-models-table-says) says what each column is. \
+         An empty cell means that no sample file of the model gave a value: the camera has none, \
+         did not say, or keeps it where this crate does not read it. A model, or a mode, that is \
+         not here has not been tested; one that is here and not read says so.\n",
     );
     let mut last = String::new();
-    for ((maker, model), (files, firmware, columns)) in &table {
+    let list = |set: &BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join("; ");
+    for ((maker, model), row) in &table {
         if *maker != last {
             text += &format!(
-                "\n## {maker}\n\n| Model | Firmware | Files | Shutter count | Lens number | Focus \
-                 mode | Focus areas | Focus point | Style | Tone | Lens correction |\n|{}\n",
-                "---|".repeat(11)
+                "\n## {maker}\n\n| Model | Firmware | Files | Modes | Samples | Colours | Lens \
+                 corrected | Shutter count | Lens number | Focus mode | Focus areas | Focus point \
+                 | Style | Tone | Lens correction |\n|{}\n",
+                "---|".repeat(15)
             );
             last.clone_from(maker);
         }
-        let firmware: Vec<&str> = firmware.iter().map(String::as_str).collect();
-        let cells = columns.map(|c| if c { "yes" } else { "" });
+        let worked = row.worked.each_ref().map(|set| {
+            let words: Vec<&str> = set.iter().copied().collect();
+            words.join(", ")
+        });
+        let notes = row.notes.map(|c| if c { "yes" } else { "" });
         text += &format!(
-            "| {model} | {} | {files} | {} |\n",
-            firmware.join(", "),
-            cells.join(" | ")
+            "| {model} | {} | {} | {} | {} | {} |\n",
+            list(&row.firmware),
+            row.files,
+            list(&row.modes),
+            worked.join(" | "),
+            notes.join(" | ")
         );
     }
     std::fs::write(to, text).unwrap();

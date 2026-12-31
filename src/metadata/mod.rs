@@ -15,14 +15,22 @@
 //! never a zero in place of that. The tags are always there to look at.
 
 #[cfg(feature = "metadata")]
+mod capabilities;
+#[cfg(feature = "metadata")]
 mod carry;
+#[cfg(feature = "metadata")]
+mod chunked;
 #[cfg(test)]
 #[cfg(feature = "metadata")]
 mod containers;
 #[cfg(feature = "metadata")]
+mod credentials;
+#[cfg(feature = "metadata")]
 mod editorial;
 #[cfg(feature = "metadata")]
 pub(crate) mod extended;
+#[cfg(feature = "metadata")]
+mod history;
 #[cfg(feature = "metadata")]
 mod iptc;
 #[cfg(feature = "metadata")]
@@ -38,6 +46,10 @@ mod photo_tests;
 #[cfg(all(feature = "metadata", feature = "edit"))]
 mod recipe;
 #[cfg(feature = "metadata")]
+mod regions;
+#[cfg(feature = "metadata")]
+mod revise;
+#[cfg(feature = "metadata")]
 mod sidecar;
 #[cfg(feature = "metadata")]
 mod spans;
@@ -51,8 +63,11 @@ pub mod xmp;
 
 #[cfg(feature = "metadata")]
 pub use {
+    capabilities::{Capabilities, MetadataPlace, capabilities},
     carry::Keep,
-    editorial::{Conflict, Editorial, Field, FieldValue, Origin, Place},
+    credentials::credentials,
+    editorial::{Artwork, Conflict, Editorial, Field, FieldValue, Licensor, Origin, Owner, Place},
+    history::HistoryEvent,
     iptc::IptcRecord,
     maker::{
         CameraNotes, Correction, Focus, FocusArea, FocusMode, LensId, LensSystem, Level, Style,
@@ -62,6 +77,8 @@ pub use {
         BalanceMode, Direction, Distance, ExposureProgram, Flash, Gps, Metadata, Metering, Moment,
         read, read_from,
     },
+    regions::{Region, RegionKind, Regions},
+    revise::{CredentialsChange, GpsChange, TimeChange, Update},
     sidecar::Sidecar,
     tags::{Namespace, Tag, Vendor},
     update::{Redact, updated},

@@ -4,6 +4,7 @@ use crate::camera::canon::{cr3, crw};
 use crate::camera::{self, fuji, minolta, olympus, phaseone, sigma};
 use crate::inspect::{Format, GPS_IFD, INTEROP_IFD};
 use crate::jpeg_file;
+use crate::raster;
 use crate::tiff::tags::{EXIF_IFD, KDC_IFD, MAKER_NOTE, SUB_IFDS};
 use crate::tiff::{Entry, Ifd, Tiff, reads};
 
@@ -442,6 +443,11 @@ pub(crate) fn directories(bytes: &[u8], format: Format) -> Vec<Directory<'_>> {
         }
         Format::Jpeg => {
             if let Some(tiff) = Tiff::of_jpeg(bytes) {
+                of_tiff(tiff, "", &mut out);
+            }
+        }
+        Format::Png | Format::Jxl => {
+            if let Some(tiff) = raster::exif(bytes) {
                 of_tiff(tiff, "", &mut out);
             }
         }

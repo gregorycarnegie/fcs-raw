@@ -426,7 +426,7 @@ pub fn tone_table(points: &[[f32; 2]]) -> Vec<f32> {
 }
 
 /// `table` (from [`tone_table`]) at `v`, held to [0, 1].
-fn tone_at(table: &[f32], v: f32) -> f32 {
+pub(crate) fn tone_at(table: &[f32], v: f32) -> f32 {
     let x = v.clamp(0.0, 1.0) * (TONE_SIZE - 1) as f32;
     let i = (x as usize).min(TONE_SIZE - 2);
     let f = x - i as f32;

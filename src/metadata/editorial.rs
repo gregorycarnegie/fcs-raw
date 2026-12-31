@@ -78,6 +78,29 @@ pub enum Field {
     SourceType,
     /// `exif:GPSLatitude` and `exif:GPSLongitude`: degrees north and east.
     Position,
+    /// `plus:ModelReleaseStatus`: PLUS's URI for whether the people it shows agreed, such as
+    /// `http://ns.useplus.org/ldf/vocab/MR-UMR` for all of them.
+    ModelRelease,
+    /// `plus:ModelReleaseID`: the numbers of their releases.
+    ModelReleaseIds,
+    /// `Iptc4xmpExt:AddlModelInfo`: more about them.
+    ModelInfo,
+    /// `Iptc4xmpExt:ModelAge`: how old each was, in years.
+    ModelAges,
+    /// `plus:PropertyReleaseStatus`: PLUS's URI for whether the owners of what it shows agreed.
+    PropertyRelease,
+    /// `plus:PropertyReleaseID`: the numbers of their releases.
+    PropertyReleaseIds,
+    /// `Iptc4xmpExt:ArtworkOrObject`: works of art it shows.
+    Artworks,
+    /// `plus:CopyrightOwner`: whose it is.
+    Owners,
+    /// `plus:Licensor`: who gives licences for it.
+    Licensors,
+    /// `plus:DataMining`: PLUS's URI for whether programs may learn from it.
+    DataMining,
+    /// `plus:OtherConstraints`, by language: what else a licence asks for.
+    Constraints,
 }
 
 /// What a [`Field`]'s values are.
@@ -89,6 +112,9 @@ pub(super) enum Kind {
     Alternatives,
     Places,
     Point,
+    Artworks,
+    Owners,
+    Licensors,
 }
 
 /// A [`Field`]'s value.
@@ -107,6 +133,12 @@ pub enum FieldValue {
     Places(Vec<Place>),
     /// Degrees north and east.
     Point(f64, f64),
+    /// Works of art.
+    Artworks(Vec<Artwork>),
+    /// Owners of the copyright.
+    Owners(Vec<Owner>),
+    /// Those who give licences.
+    Licensors(Vec<Licensor>),
 }
 
 /// A place, as IPTC has one. What a field does not say is empty.
@@ -129,26 +161,167 @@ pub struct Place {
     pub region: String,
 }
 
-impl Place {
-    const NAMES: [&str; 7] = [
-        "LocationName",
-        "Sublocation",
-        "City",
-        "ProvinceState",
-        "CountryName",
-        "CountryCode",
-        "WorldRegion",
-    ];
+/// A work of art or another object that a photo shows, as IPTC has one. What a field does not say
+/// is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Artwork {
+    /// Its title.
+    pub title: String,
+    /// Who made it, by name.
+    pub creators: Vec<String>,
+    /// When it was made, as far as that is known.
+    pub date: String,
+    /// The museum or collection that has it.
+    pub source: String,
+    /// Its number there.
+    pub inventory: String,
+    /// Its own copyright notice.
+    pub copyright: String,
+}
 
-    fn parts(&mut self) -> [&mut String; 7] {
-        [
-            &mut self.name,
-            &mut self.sublocation,
-            &mut self.city,
-            &mut self.state,
-            &mut self.country,
-            &mut self.country_code,
-            &mut self.region,
+/// Whose a photo's copyright is, as PLUS has it. What a field does not say is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Owner {
+    /// The person's or company's name.
+    pub name: String,
+    /// PLUS's ID for them.
+    pub id: String,
+}
+
+/// Who gives licences for a photo, as PLUS has it. What a field does not say is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Licensor {
+    /// The person's or company's name.
+    pub name: String,
+    /// PLUS's ID for them.
+    pub id: String,
+    /// Their web page. Google's image search links to it.
+    pub url: String,
+    /// Their e-mail address.
+    pub email: String,
+    /// Their telephone number.
+    pub telephone: String,
+}
+
+/// A part of a structure's own: a text, one with languages, or several in order.
+enum Part<'a> {
+    Text(&'a mut String),
+    Language(&'a mut String),
+    Names(&'a mut Vec<String>),
+}
+
+/// What a structure of XMP is read to and written from.
+trait Record: Clone + Default + PartialEq {
+    const SPACE: &'static str;
+
+    /// Its parts, each by the name XMP has for it.
+    fn parts(&mut self) -> Vec<(&'static str, Part<'_>)>;
+
+    /// All that `property` has.
+    fn read(property: &Property) -> Vec<Self> {
+        let each = property.items().iter().map(|p| {
+            let mut out = Self::default();
+            for (name, part) in out.parts() {
+                let Some(found) = p.field(Self::SPACE, name) else {
+                    continue;
+                };
+                match part {
+                    Part::Text(to) | Part::Language(to) => {
+                        *to = found.as_text().unwrap_or_default().to_owned();
+                    }
+                    Part::Names(to) => {
+                        let all = found.items().iter().filter_map(Property::as_text);
+                        *to = all.map(str::to_owned).collect();
+                    }
+                }
+            }
+            out
+        });
+        each.collect()
+    }
+
+    /// `all` as an array, in place of `before`: the fields that this crate has no name for stay.
+    fn write(all: &[Self], before: Option<&Property>) -> Vec<Property> {
+        let old = before.map(Property::items).unwrap_or_default();
+        let each = all.iter().enumerate().map(|(i, one)| {
+            let mut fields = match old.get(i).map(|p| &p.value) {
+                Some(XmpValue::Struct(fields)) => fields.clone(),
+                _ => Vec::new(),
+            };
+            let mut one = one.clone();
+            for (name, part) in one.parts() {
+                fields.retain(|p| p.space != Self::SPACE || p.name != name);
+                let space = Self::SPACE;
+                fields.extend(match part {
+                    Part::Text(t) if !t.is_empty() => Some(Property::text(space, name, t)),
+                    Part::Language(t) if !t.is_empty() => Some(language_of(space, name, t)),
+                    Part::Names(all) if !all.is_empty() => {
+                        Some(Property::list(space, name, ArrayKind::Seq, all))
+                    }
+                    _ => None,
+                });
+            }
+            Property::new(ns::RDF, "li", XmpValue::Struct(fields))
+        });
+        each.collect()
+    }
+}
+
+impl Record for Place {
+    const SPACE: &'static str = ns::IPTC_EXT;
+
+    fn parts(&mut self) -> Vec<(&'static str, Part<'_>)> {
+        vec![
+            ("LocationName", Part::Language(&mut self.name)),
+            ("Sublocation", Part::Text(&mut self.sublocation)),
+            ("City", Part::Text(&mut self.city)),
+            ("ProvinceState", Part::Text(&mut self.state)),
+            ("CountryName", Part::Text(&mut self.country)),
+            ("CountryCode", Part::Text(&mut self.country_code)),
+            ("WorldRegion", Part::Text(&mut self.region)),
+        ]
+    }
+}
+
+impl Record for Artwork {
+    const SPACE: &'static str = ns::IPTC_EXT;
+
+    fn parts(&mut self) -> Vec<(&'static str, Part<'_>)> {
+        vec![
+            ("AOTitle", Part::Language(&mut self.title)),
+            ("AOCreator", Part::Names(&mut self.creators)),
+            ("AODateCreated", Part::Text(&mut self.date)),
+            ("AOSource", Part::Text(&mut self.source)),
+            ("AOSourceInvNo", Part::Text(&mut self.inventory)),
+            ("AOCopyrightNotice", Part::Text(&mut self.copyright)),
+        ]
+    }
+}
+
+impl Record for Owner {
+    const SPACE: &'static str = ns::PLUS;
+
+    fn parts(&mut self) -> Vec<(&'static str, Part<'_>)> {
+        vec![
+            ("CopyrightOwnerName", Part::Text(&mut self.name)),
+            ("CopyrightOwnerID", Part::Text(&mut self.id)),
+        ]
+    }
+}
+
+impl Record for Licensor {
+    const SPACE: &'static str = ns::PLUS;
+
+    fn parts(&mut self) -> Vec<(&'static str, Part<'_>)> {
+        vec![
+            ("LicensorName", Part::Text(&mut self.name)),
+            ("LicensorID", Part::Text(&mut self.id)),
+            ("LicensorURL", Part::Text(&mut self.url)),
+            ("LicensorEmail", Part::Text(&mut self.email)),
+            ("LicensorTelephone1", Part::Text(&mut self.telephone)),
         ]
     }
 }
@@ -182,7 +355,7 @@ const DEFAULT: &str = "x-default";
 
 impl Field {
     /// Every field, in the order they are listed in.
-    pub const ALL: [Self; 34] = {
+    pub const ALL: [Self; 45] = {
         use Field::*;
         [
             Rating,
@@ -219,6 +392,17 @@ impl Field {
             Shown,
             SourceType,
             Position,
+            ModelRelease,
+            ModelReleaseIds,
+            ModelInfo,
+            ModelAges,
+            PropertyRelease,
+            PropertyReleaseIds,
+            Artworks,
+            Owners,
+            Licensors,
+            DataMining,
+            Constraints,
         ]
     };
 
@@ -235,10 +419,12 @@ impl Field {
         use Field::*;
         match self {
             Rating | Pick => Kind::Number,
-            Title | Caption | Rights | UsageTerms | Event => Kind::Alternatives,
-            Keywords | Hierarchies | Creators | Scenes | Subjects | People | Organisations => {
-                Kind::List
-            }
+            Title | Caption | Rights | UsageTerms | Event | Constraints => Kind::Alternatives,
+            Keywords | Hierarchies | Creators | Scenes | Subjects | People | Organisations
+            | ModelReleaseIds | ModelAges | PropertyReleaseIds => Kind::List,
+            Artworks => Kind::Artworks,
+            Owners => Kind::Owners,
+            Licensors => Kind::Licensors,
             CreatedAt | Shown => Kind::Places,
             Position => Kind::Point,
             _ => Kind::Text,
@@ -284,6 +470,17 @@ impl Field {
             Shown => (IPTC_EXT, "LocationShown"),
             SourceType => (IPTC_EXT, "DigitalSourceType"),
             Position => (EXIF, "GPSLatitude"),
+            ModelRelease => (PLUS, "ModelReleaseStatus"),
+            ModelReleaseIds => (PLUS, "ModelReleaseID"),
+            ModelInfo => (IPTC_EXT, "AddlModelInfo"),
+            ModelAges => (IPTC_EXT, "ModelAge"),
+            PropertyRelease => (PLUS, "PropertyReleaseStatus"),
+            PropertyReleaseIds => (PLUS, "PropertyReleaseID"),
+            Artworks => (IPTC_EXT, "ArtworkOrObject"),
+            Owners => (PLUS, "CopyrightOwner"),
+            Licensors => (PLUS, "Licensor"),
+            DataMining => (PLUS, "DataMining"),
+            Constraints => (PLUS, "OtherConstraints"),
         }
     }
 }
@@ -314,6 +511,9 @@ impl FieldValue {
                         | (Kind::Alternatives, Self::Alternatives(_))
                         | (Kind::Places, Self::Places(_))
                         | (Kind::Point, Self::Point(..))
+                        | (Kind::Artworks, Self::Artworks(_))
+                        | (Kind::Owners, Self::Owners(_))
+                        | (Kind::Licensors, Self::Licensors(_))
                 );
                 fits.then_some(value)
             }
@@ -326,7 +526,10 @@ impl FieldValue {
             Self::Text(t) => t.trim().is_empty(),
             Self::List(l) => l.iter().all(|t| t.trim().is_empty()),
             Self::Alternatives(l) => l.iter().all(|(_, t)| t.trim().is_empty()),
-            Self::Places(l) => l.iter().all(|p| *p == Place::default()),
+            Self::Places(l) => all_blank(l),
+            Self::Artworks(l) => all_blank(l),
+            Self::Owners(l) => all_blank(l),
+            Self::Licensors(l) => all_blank(l),
             Self::Number(_) => false,
             Self::Point(a, b) => !(a.abs() <= 90.0 && b.abs() <= 180.0),
         }
@@ -370,6 +573,10 @@ impl FieldValue {
     }
 }
 
+fn all_blank<T: Record>(all: &[T]) -> bool {
+    all.iter().all(|p| *p == T::default())
+}
+
 /// The text for everyone, or else the first.
 fn default(texts: &[(String, String)]) -> Option<&str> {
     let of = texts.iter().find(|(l, _)| l == DEFAULT);
@@ -378,7 +585,7 @@ fn default(texts: &[(String, String)]) -> Option<&str> {
 
 /// Whether two ISO 8601 dates agree as far as both go: one can lack the time, its fraction or
 /// its offset.
-fn same_date(a: &str, b: &str) -> bool {
+pub(super) fn same_date(a: &str, b: &str) -> bool {
     let parts = |s: &str| -> (String, String) {
         let at = s.find('T').and_then(|t| {
             let zone = s[t..].find(['+', '-', 'Z'])?;
@@ -518,17 +725,10 @@ impl Editorial {
                     });
                     Some(FieldValue::Alternatives(all.collect()))
                 }
-                Kind::Places => {
-                    let places = property.items().iter().map(|p| {
-                        let mut place = Place::default();
-                        for (part, name) in place.parts().into_iter().zip(Place::NAMES) {
-                            let found = p.field(ns::IPTC_EXT, name).and_then(Property::as_text);
-                            *part = found.unwrap_or_default().to_owned();
-                        }
-                        place
-                    });
-                    Some(FieldValue::Places(places.collect()))
-                }
+                Kind::Places => Some(FieldValue::Places(Record::read(property))),
+                Kind::Artworks => Some(FieldValue::Artworks(Record::read(property))),
+                Kind::Owners => Some(FieldValue::Owners(Record::read(property))),
+                Kind::Licensors => Some(FieldValue::Licensors(Record::read(property))),
                 Kind::Point => {
                     let angle = |name, letters| degrees(xmp.text(ns::EXIF, name)?, letters);
                     let both =
@@ -639,32 +839,18 @@ impl Editorial {
                     });
                     XmpValue::Array(ArrayKind::Alt, items.collect())
                 }
-                FieldValue::Places(places) => {
-                    let old = before.as_ref().map(Property::items).unwrap_or_default();
-                    let items = places.iter().enumerate().map(|(i, place)| {
-                        // Its fields this crate has no name for stay.
-                        let known = |p: &Property| {
-                            p.space == ns::IPTC_EXT && Place::NAMES.contains(&p.name.as_str())
-                        };
-                        let mut fields = match old.get(i).map(|p| &p.value) {
-                            Some(XmpValue::Struct(fields)) => fields.clone(),
-                            _ => Vec::new(),
-                        };
-                        fields.retain(|p| !known(p));
-                        let mut place = place.clone();
-                        for (part, name) in place.parts().into_iter().zip(Place::NAMES) {
-                            if part.is_empty() {
-                                continue;
-                            }
-                            let text = Property::text(ns::IPTC_EXT, name, part);
-                            fields.push(match name {
-                                "LocationName" => language_of(ns::IPTC_EXT, name, part),
-                                _ => text,
-                            });
-                        }
-                        Property::new(ns::RDF, "li", XmpValue::Struct(fields))
-                    });
-                    XmpValue::Array(ArrayKind::Bag, items.collect())
+                FieldValue::Places(all) => {
+                    XmpValue::Array(ArrayKind::Bag, Record::write(all, before.as_ref()))
+                }
+                FieldValue::Artworks(all) => {
+                    XmpValue::Array(ArrayKind::Bag, Record::write(all, before.as_ref()))
+                }
+                // PLUS has the first be the one to ask first.
+                FieldValue::Owners(all) => {
+                    XmpValue::Array(ArrayKind::Seq, Record::write(all, before.as_ref()))
+                }
+                FieldValue::Licensors(all) => {
+                    XmpValue::Array(ArrayKind::Seq, Record::write(all, before.as_ref()))
                 }
                 FieldValue::Point(north, east) => {
                     let longitude = coordinate(*east, ['E', 'W']);
@@ -706,7 +892,7 @@ fn degrees(text: &str, letters: [char; 2]) -> Option<f64> {
     Some(sign * angle)
 }
 
-fn coordinate(angle: f64, letters: [char; 2]) -> String {
+pub(super) fn coordinate(angle: f64, letters: [char; 2]) -> String {
     let letter = letters[usize::from(angle < 0.0)];
     // In whole parts of a minute first, so that none comes out as 60.
     let parts = (angle.abs() * 60.0 * 1e6).round() as u64;
@@ -810,6 +996,25 @@ mod tests {
                     e.set(field, FieldValue::Places(vec![place, Place::default()]));
                 }
                 Kind::Point => e.set(field, FieldValue::Point(-33.856784, 151.215297)),
+                Kind::Artworks => {
+                    let work = Artwork {
+                        title: text,
+                        creators: vec!["a".into(), "b".into()],
+                        ..Artwork::default()
+                    };
+                    e.set(field, FieldValue::Artworks(vec![work]));
+                }
+                Kind::Owners => {
+                    let (name, id) = (text, "i".into());
+                    e.set(field, FieldValue::Owners(vec![Owner { name, id }]));
+                }
+                Kind::Licensors => {
+                    let one = Licensor {
+                        url: text,
+                        ..Licensor::default()
+                    };
+                    e.set(field, FieldValue::Licensors(vec![one]));
+                }
             }
         }
         e

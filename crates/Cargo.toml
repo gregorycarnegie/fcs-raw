@@ -1,7 +1,7 @@
 # The companions of fcs-raw. A workspace of their own, so that their dependencies stay out of its
 # lock file and its builds.
 [workspace]
-members = ["fcs-raw-capi", "fcs-raw-gpu", "fcs-raw-py"]
+members = ["fcs-raw-capi", "fcs-raw-codecs", "fcs-raw-gpu", "fcs-raw-py"]
 resolver = "3"
 
 [workspace.package]

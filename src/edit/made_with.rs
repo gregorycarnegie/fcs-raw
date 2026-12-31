@@ -1,6 +1,8 @@
 //! What an edit was made with besides its photo, so that it gives the same picture on another
 //! computer or says why it cannot.
 
+use super::denoiser::Denoiser;
+use super::lut::Lut;
 use super::mask::Alpha;
 use super::params::Rendering;
 use crate::develop::color::{HueSatMap, Matrix};
@@ -27,6 +29,15 @@ pub struct MadeWith {
     /// The masks given to the editor that the edit names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub alphas: Vec<Resource>,
+    /// The lookup table given to the editor, when the edit names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lut: Option<Resource>,
+    /// [`Lut::domain`] of that, for people: its fingerprint has it too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lut_domain: Option<[[f32; 3]; 2]>,
+    /// The noise reduction given to the editor, when the edit names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denoiser: Option<Resource>,
 }
 
 /// The colours that were looked up for an edit.
@@ -83,6 +94,10 @@ pub enum Dependency {
     Lens(String, Problem),
     /// The mask of this name.
     Alpha(String, Problem),
+    /// The lookup table of this name.
+    Lut(String, Problem),
+    /// The program's own noise reduction of this name.
+    Denoiser(String, Problem),
 }
 
 impl std::fmt::Display for Dependency {
@@ -91,6 +106,8 @@ impl std::fmt::Display for Dependency {
             Self::Profile(name, problem) => ("colour profile", name, problem),
             Self::Lens(name, problem) => ("lens profile", name, problem),
             Self::Alpha(name, problem) => ("mask", name, problem),
+            Self::Lut(name, problem) => ("lookup table", name, problem),
+            Self::Denoiser(name, problem) => ("denoiser", name, problem),
         };
         let what = match problem {
             Problem::Missing => "was not given",
@@ -134,6 +151,30 @@ impl Resource {
             version: None,
             fingerprint: alpha.fingerprint(),
         }
+    }
+
+    /// The lookup table `lut`.
+    pub fn of_lut(lut: &Lut) -> Self {
+        Self {
+            name: lut.name().into(),
+            version: None,
+            fingerprint: lut.fingerprint(),
+        }
+    }
+
+    /// The noise reduction `denoiser`.
+    pub fn of_denoiser(denoiser: &dyn Denoiser) -> Self {
+        Self {
+            name: denoiser.name().into(),
+            version: None,
+            fingerprint: denoiser.fingerprint(),
+        }
+    }
+
+    /// Which of `among` is this lookup table.
+    pub fn find_lut(&self, among: &[Lut]) -> Result<usize, Problem> {
+        let known = Some(self.fingerprint.as_str());
+        find(&self.name, known, among.iter().map(Self::of_lut))
     }
 
     /// Which of `among` is this camera profile, for the photo `raw`.

@@ -2,7 +2,7 @@
 //! [`crate::pinned`].
 
 use super::frame::Frame;
-use super::look::Look;
+use super::look::{Given, Look};
 use super::mask::Ready;
 use super::optics::Lens;
 use super::tests::{RGGB, scene, sensor, x_trans};
@@ -84,7 +84,11 @@ fn detail_is_what_it_was() {
                     color_filter: filter,
                     ..DetailParams::default()
                 };
-                own.capture = Sharpen { amount, radius };
+                own.capture = Sharpen {
+                    amount,
+                    radius,
+                    ..Sharpen::default()
+                };
                 settings.push((own, fringe));
             }
         }
@@ -120,7 +124,11 @@ fn detail_is_what_it_was() {
     }
     for amount in [0.0, 0.01, 1.0] {
         for radius in [0.1, 0.25, 0.33, 0.34, 1.0, 1.4] {
-            let by = Sharpen { amount, radius };
+            let by = Sharpen {
+                amount,
+                radius,
+                ..Sharpen::default()
+            };
             let reach = detail::output_reach(by);
             let mut data = pixels(20 * 9, 0.0);
             detail::sharpen_output(&mut data, 20, 9, by);
@@ -444,7 +452,7 @@ fn colour_and_tone_are_what_they_were() {
             _ => {}
         }
         let mixer = mix::Mixer::new(&params);
-        let made: Vec<_> = colours.iter().map(|&c| mixer.apply(c, 0.1)).collect();
+        let made: Vec<_> = colours.iter().map(|&c| mixer.apply(c, 0.1, 0.0)).collect();
         let gist = gist(flat(&made), 45);
         lines.push(format!("mix {k} {} {gist}", mixer.is_neutral()));
     }
@@ -620,6 +628,7 @@ fn renders_are_what_they_were() {
         p.detail.output = Sharpen {
             amount: 0.5,
             radius: 1.0,
+            ..Sharpen::default()
         };
     });
     add("sides", &|p| p.optics.red_blue_scale = [3.0, -2.0]);
@@ -775,7 +784,7 @@ fn a_look_asks_for_no_more_than_it_needs() {
     let mut params = DevelopParams::default();
     let asks = |params: &DevelopParams, scene: bool| {
         let space = ColorSpace::Srgb;
-        let look = Look::new(&raw, None, params, None, &[], space, scene).unwrap();
+        let look = Look::new(&raw, Given::default(), params, None, space, scene).unwrap();
         [look::needs_guide(params, scene), look.is_placed()]
     };
     assert_eq!(asks(&params, false), [false, false]);
@@ -818,10 +827,9 @@ fn pixels_come_out_as_they_did() {
         for scene in [false, true] {
             let look = Look::new(
                 &raw,
-                None,
+                Given::default(),
                 &params,
                 Some(guide.clone()),
-                &[],
                 ColorSpace::Srgb,
                 scene,
             );
@@ -843,10 +851,9 @@ fn pixels_come_out_as_they_did() {
     let guide = editor.guide(&params.sensor);
     let look = Look::new(
         &raw,
-        None,
+        Given::default(),
         &params,
         Some(guide.clone()),
-        &[],
         ColorSpace::Srgb,
         true,
     )

@@ -1,5 +1,6 @@
 //! Exports every photo of a folder as a JPEG, by its sidecar's settings. Enter stops it, a few
-//! milliseconds later, and leaves no half-written file.
+//! milliseconds later, and leaves no half-written file. Run again it goes on where it stopped: a JPEG that is
+//! newer than its photo and sidecar stays as it is, so choose another folder for another size.
 //!
 //! cargo run --release --example batch -- <folder> <out folder> [<longest side>]
 
@@ -11,7 +12,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-fn export(photo: &Path, out: &Path, longest: usize, stop: &AtomicBool) -> fcs_raw::Result<()> {
+/// Whether `out` was made of `photo` and its sidecar as they are now.
+fn is_made(photo: &Path, out: &Path) -> bool {
+    let changed = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let made = changed(out);
+    made.is_some() && made > changed(photo) && made > changed(&Sidecar::find(photo))
+}
+
+/// Exports one, and says whether part of it is missing.
+fn export(photo: &Path, out: &Path, longest: usize, stop: &AtomicBool) -> fcs_raw::Result<bool> {
     let io = |e: std::io::Error| fcs_raw::Error::Io(e.to_string());
     let bytes = std::fs::read(photo).map_err(io)?;
     let sidecar = Sidecar::open(Sidecar::find(photo))?;
@@ -19,7 +28,9 @@ fn export(photo: &Path, out: &Path, longest: usize, stop: &AtomicBool) -> fcs_ra
     about.add_sidecar(&sidecar.xmp);
     let params = sidecar.xmp.recipe()?.unwrap_or_default();
 
-    let editor = Editor::new(fcs_raw::decode(&bytes)?);
+    let raw = fcs_raw::decode(&bytes)?;
+    let missing = raw.partial;
+    let editor = Editor::new(raw);
     let view = View::fit(longest);
     let image = editor.render_rgb8(&params, &view, &Control::default().cancel(stop))?;
     // For the web: whose it is and how it was taken, but not where, nor by which very camera.
@@ -30,10 +41,11 @@ fn export(photo: &Path, out: &Path, longest: usize, stop: &AtomicBool) -> fcs_ra
     // Under another name until it is whole.
     let part = out.with_added_extension("part");
     std::fs::write(&part, jpeg).map_err(io)?;
-    std::fs::rename(&part, out).map_err(io)
+    std::fs::rename(&part, out).map_err(io)?;
+    Ok(missing)
 }
 
-/// How many were exported, and what went wrong with the others. A folder's photos go one after
+/// How many are exported now, and what went wrong with others or is missing in some of them. A folder's photos go one after
 /// the other: each is decoded and rendered on all of rayon's threads, so that more at once would
 /// take more memory and hardly less time.
 pub fn run(
@@ -53,8 +65,17 @@ pub fn run(
         // Its whole name, as a raw file and its JPEG differ by the extension alone.
         let name = photo.file_name().unwrap_or_default();
         let target = out.join(name).with_added_extension("jpg");
+        if is_made(&photo, &target) {
+            done += 1;
+            continue;
+        }
         match export(&photo, &target, longest, stop) {
-            Ok(()) => done += 1,
+            Ok(missing) => {
+                done += 1;
+                if missing {
+                    failed.push(format!("{}: damaged, a part is black", photo.display()));
+                }
+            }
             // Not a photo: a sidecar, say.
             Err(fcs_raw::Error::Unrecognized(_)) => {}
             Err(fcs_raw::Error::Cancelled(_)) => break,
@@ -82,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         told.store(matches!(read, Ok(n) if n > 0), Ordering::Relaxed);
     });
     let (done, failed) = run(Path::new(folder), Path::new(out), longest, &stop)?;
-    println!("{done} exported, {} failed", failed.len());
+    println!("{done} exported, {} to look at", failed.len());
     failed.iter().for_each(|f| println!("  {f}"));
     Ok(())
 }

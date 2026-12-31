@@ -18,7 +18,7 @@ fn short(tag: u16, v: u32) -> Entry {
 #[rstest::rstest]
 #[case::nothing(b"")]
 #[case::text(b"not a photo")]
-#[case::a_png(b"\x89PNG\r\n\x1A\n\0\0\0\rIHDR")]
+#[case::a_gif(b"GIF89a\x01\0\x01\0\0\0\0;")]
 fn what_is_no_photo_is_refused(#[case] bytes: &[u8]) {
     assert!(matches!(read(bytes), Err(crate::Error::Unrecognized(_))));
     let streamed = read_from(std::io::Cursor::new(bytes));

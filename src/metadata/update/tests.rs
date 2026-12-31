@@ -316,7 +316,7 @@ fn redacted_records_and_blocks() {
     expect_false!(holds(&new, "hh"));
     expect_true!(new.starts_with(other));
     let new = blocks(&both, &vec![], CAMERA);
-    expect_that!(iptc_places::blocks(&new), len(eq(1)));
+    expect_that!(iptc_places::blocks(&new), len(eq(2)));
     expect_true!(new.starts_with(b"8BIM\x04\x04"));
     expect_that!(blocks(other, &vec![], CAMERA), len(eq(0)));
 }

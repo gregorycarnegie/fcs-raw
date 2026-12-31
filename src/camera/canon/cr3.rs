@@ -33,7 +33,7 @@ pub(crate) fn is_cr3(bytes: &[u8]) -> bool {
 }
 
 /// The boxes in `bytes`, as (type, payload).
-fn boxes(bytes: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+pub(crate) fn boxes(bytes: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     let mut at = 0usize;
     std::iter::from_fn(move || {
         let head = bytes.get(at..at + 8)?;

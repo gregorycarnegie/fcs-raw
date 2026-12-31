@@ -127,6 +127,21 @@ impl ColorSpace {
         matches!(self, Self::Rec2100Pq | Self::Rec2100Hlg)
     }
 
+    /// Its primaries and its transfer curve by their numbers in ITU-T H.273 (CICP), as AVIF, PNG and
+    /// JPEG XL files name them; `None` for a space that has none there.
+    pub fn cicp(self) -> Option<(u8, u8)> {
+        Some(match self {
+            Self::Srgb => (1, 13),
+            Self::LinearSrgb => (1, 8),
+            Self::DisplayP3 => (12, 13),
+            Self::LinearDisplayP3 => (12, 8),
+            Self::LinearRec2020 => (9, 8),
+            Self::Rec2100Pq => (9, 16),
+            Self::Rec2100Hlg => (9, 18),
+            Self::LinearProPhoto | Self::AdobeRgb | Self::AcesCg | Self::Aces2065_1 => return None,
+        })
+    }
+
     /// The chromaticities of its red, green and blue.
     pub(crate) fn primaries(self) -> [[f32; 2]; 3] {
         match self {

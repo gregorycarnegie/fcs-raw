@@ -1,6 +1,6 @@
 name: Publish companions
 
-# For a tag like `companions-v0.1.0`, the version in crates/Cargo.toml: the Python wheels go to PyPI, and
+# For a tag like `companions-v0.1.0`, the version in crates/Cargo.toml: the Python wheels and source go to PyPI, and
 # the C libraries to a release on GitHub. PyPI trusts this file by its name and the environment `pypi`, so no
 # token is stored. A version on PyPI can never be replaced.
 on:
@@ -25,7 +25,7 @@ jobs:
             exit 1
           }
 
-  # Its tests, and what it makes: `wheel-*` and `library-*`.
+  # Its tests, and what it makes: `wheel-*`, `source` and `library-*`.
   build:
     name: Build
     needs: version
@@ -47,8 +47,12 @@ jobs:
           pattern: wheel-*
           path: dist
           merge-multiple: true
-      - name: All six are there
-        run: ls dist && test "$(ls dist/*.whl | wc -l)" = 6
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+          path: dist
+      - name: All six are there, and the source
+        run: ls dist && test "$(ls dist/*.whl | wc -l)" = 6 && test "$(ls dist/*.tar.gz | wc -l)" = 1
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   c:

@@ -17,6 +17,7 @@ all = "warn"
 
 [dependencies]
 fcs-raw = { path = ".." }
+fcs-raw-capi = { path = "../crates/fcs-raw-capi" }
 libfuzzer-sys = "0.4.13"
 rayon = "1.12.0"
 
@@ -37,6 +38,13 @@ bench = false
 [[bin]]
 name = "edit"
 path = "fuzz_targets/edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capi"
+path = "fuzz_targets/capi.rs"
 test = false
 doc = false
 bench = false

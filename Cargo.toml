@@ -68,13 +68,13 @@ quick-xml = "0.43.0"
 rayon = "1.12.0"
 # Edit recipes, kept as JSON.
 serde = { version = "1.0.230", features = ["derive"], optional = true }
-serde_json = { version = "1.0.157", optional = true }
+serde_json = { version = "1.0.158", optional = true }
 # Erased in normal builds; tools/verus checks the `verus!` blocks against it.
 vstd = "=0.0.0-2026-12-13-1030"
 # Eight-wide f32 for develop's per-pixel colour, lane for lane the scalar arithmetic.
 wide = "1.8.0"
 # Pure-Rust baseline JPEG for lossy DNG tiles, so the whole decoder fuzzes without C stubs.
-zune-jpeg = "0.5.15"
+zune-jpeg = "0.5.19"
 # Lossless JPEG XL for exports; it forbids unsafe code.
 zune-jpegxl = { version = "0.5.5", optional = true }
 

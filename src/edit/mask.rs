@@ -97,6 +97,27 @@ pub enum Kind {
         /// How much of the radius it fades over: 0 to 1.
         feather: f32,
     },
+    /// Along a stroke that is laid on more thickly in some places than in others, as a brush whose flow
+    /// or pressure changes does.
+    Airbrush {
+        /// The places it went through.
+        points: Vec<Place>,
+        /// How much of the edit each of them gives, 0 to 1, evenly from one to the next: as many as
+        /// there are places.
+        flow: Vec<f32>,
+        /// As [`Kind::Brush`]'s.
+        radius: f32,
+        /// As [`Kind::Brush`]'s.
+        feather: f32,
+    },
+    /// Inside a polygon, or a line drawn around something by hand. Where it crosses itself, what is
+    /// inside an odd number of times.
+    Polygon {
+        /// Its corners. The last joins the first.
+        points: Vec<Place>,
+        /// How far in from its edge the edit fades, as a fraction of the frame's longer side.
+        feather: f32,
+    },
     /// By an [`Alpha`] given to the editor under this name, such as one that another program
     /// made of a face or the sky: [`Editor::set_alpha`](super::Editor::set_alpha).
     Alpha {
@@ -211,6 +232,22 @@ impl Mask {
                     && (1e-5..=1.0).contains(radius)
                     && part(*feather)
             }
+            Kind::Airbrush {
+                points,
+                flow,
+                radius,
+                feather,
+            } => {
+                points.len() <= MAX_POINTS
+                    && points.iter().all(place)
+                    && flow.len() == points.len()
+                    && flow.iter().all(|v| part(*v))
+                    && (1e-5..=1.0).contains(radius)
+                    && part(*feather)
+            }
+            Kind::Polygon { points, feather } => {
+                points.len() <= MAX_POINTS && points.iter().all(place) && part(*feather)
+            }
             Kind::Alpha { .. } => true,
         };
         let luminance = self
@@ -243,7 +280,7 @@ pub(crate) struct Ready<'a> {
     mask: &'a Mask,
     /// The frame's width and height as fractions of its longer side.
     sides: [f32; 2],
-    /// Per shape, for a stroke: the segments (by their first point) that reach each cell.
+    /// Per shape, for a stroke or a polygon: the segments (by their first point) that reach each cell.
     index: Vec<Option<Vec<Vec<u32>>>>,
     alphas: &'a [(String, Alpha)],
 }
@@ -258,7 +295,12 @@ impl<'a> Ready<'a> {
         let longer = width.max(height);
         let sides = [width / longer, height / longer];
         let index = mask.shapes.iter().map(|s| match &s.kind {
-            Kind::Brush { points, radius, .. } => Some(Self::cells(points, *radius, sides)),
+            Kind::Brush { points, radius, .. } | Kind::Airbrush { points, radius, .. } => {
+                Some(Self::cells(points, *radius, sides, false))
+            }
+            Kind::Polygon { points, feather } => {
+                Some(Self::cells(points, feather.max(1e-6), sides, true))
+            }
             _ => None,
         });
         Self {
@@ -269,10 +311,14 @@ impl<'a> Ready<'a> {
         }
     }
 
-    fn cells(points: &[Place], radius: f32, sides: [f32; 2]) -> Vec<Vec<u32>> {
-        let mut cells = vec![Vec::new(); CELLS * CELLS];
+    /// Of a closed line the last point's goes on to the first, and after the cells come their rows: the
+    /// segments that each has, for a look along it.
+    fn cells(points: &[Place], radius: f32, sides: [f32; 2], closed: bool) -> Vec<Vec<u32>> {
+        let rows = if closed { CELLS } else { 0 };
+        let mut cells = vec![Vec::new(); CELLS * CELLS + rows];
         for (i, a) in points.iter().enumerate() {
-            let b = points.get(i + 1).unwrap_or(a);
+            let end = if closed { &points[0] } else { a };
+            let b = points.get(i + 1).unwrap_or(end);
             let span = |k: usize| {
                 let reach = radius / sides[k];
                 let cell = |v: f32| ((v * CELLS as f32).max(0.0) as usize).min(CELLS - 1);
@@ -281,6 +327,9 @@ impl<'a> Ready<'a> {
             for row in span(1) {
                 for column in span(0) {
                     cells[row * CELLS + column].push(i as u32);
+                }
+                if closed {
+                    cells[CELLS * CELLS + row].push(i as u32);
                 }
             }
         }
@@ -312,7 +361,7 @@ impl<'a> Ready<'a> {
                     let (sin, cos) = angle.to_radians().sin_cos();
                     Some([join, 1.0, a, b, c, d, sin, cos, *feather])
                 }
-                Kind::Brush { .. } | Kind::Alpha { .. } => None,
+                _ => None,
             }
         };
         self.mask.shapes.iter().map(shape).collect()
@@ -362,27 +411,45 @@ impl<'a> Ready<'a> {
                     radius,
                     feather,
                 } => {
-                    let cell = |v: f32| (v * CELLS as f32) as usize;
-                    let inside = at.iter().all(|v| (0.0..=1.0).contains(v));
-                    let near = index.as_ref().filter(|_| inside).map(|index| {
-                        let [x, y] = at.map(|v| cell(v).min(CELLS - 1));
-                        &index[y * CELLS + x]
+                    let segments = reaching(index, at).map(|i| {
+                        let next = points.get(i + 1).unwrap_or(&points[i]);
+                        away(here, scaled(&points[i]), scaled(next)).0
                     });
-                    let segments = near.into_iter().flatten().map(|&i| {
-                        let a = scaled(&points[i as usize]);
-                        let b = scaled(points.get(i as usize + 1).unwrap_or(&points[i as usize]));
-                        let way = [b[0] - a[0], b[1] - a[1]];
-                        let length = way[0] * way[0] + way[1] * way[1];
-                        let along = (here[0] - a[0]) * way[0] + (here[1] - a[1]) * way[1];
-                        let t = if length > 0.0 {
-                            (along / length).clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        };
-                        (here[0] - a[0] - way[0] * t).hypot(here[1] - a[1] - way[1] * t)
+                    fade(segments.fold(f32::INFINITY, f32::min) / radius, *feather)
+                }
+                Kind::Airbrush {
+                    points,
+                    flow,
+                    radius,
+                    feather,
+                } => {
+                    let segments = reaching(index, at).map(|i| {
+                        let next = (i + 1).min(points.len() - 1);
+                        let (far, t) = away(here, scaled(&points[i]), scaled(&points[next]));
+                        fade(far / radius, *feather) * (flow[i] + (flow[next] - flow[i]) * t)
                     });
-                    let nearest = segments.fold(f32::INFINITY, f32::min);
-                    fade(nearest / radius, *feather)
+                    segments.fold(0.0, f32::max)
+                }
+                Kind::Polygon { points, feather } => {
+                    let end = |i: usize| &points[(i + 1) % points.len()];
+                    // Sides crossed on the way out to the left.
+                    let row = index.iter().filter(|_| (0.0..=1.0).contains(&at[1]));
+                    let row = row.flat_map(|index| {
+                        &index[CELLS * CELLS + ((at[1] * CELLS as f32) as usize).min(CELLS - 1)]
+                    });
+                    let crossed = row.filter(|&&i| {
+                        let (a, b) = (points[i as usize], end(i as usize));
+                        (a[1] > at[1]) != (b[1] > at[1])
+                            && at[0] > a[0] + (at[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                    });
+                    match crossed.count() % 2 == 1 {
+                        true if *feather > 0.0 => {
+                            let sides = reaching(index, at)
+                                .map(|i| away(here, scaled(&points[i]), scaled(end(i))).0);
+                            smooth(sides.fold(f32::INFINITY, f32::min) / feather)
+                        }
+                        inside => f32::from(u8::from(inside)),
+                    }
                 }
                 // The editor refuses to render without it.
                 Kind::Alpha { name } => {
@@ -425,6 +492,29 @@ impl<'a> Ready<'a> {
     }
 }
 
+/// The segments of a stroke's index that are near `at`.
+fn reaching(index: &Option<Vec<Vec<u32>>>, at: Place) -> impl Iterator<Item = usize> {
+    let cell = |v: f32| ((v * CELLS as f32) as usize).min(CELLS - 1);
+    let inside = at.iter().all(|v| (0.0..=1.0).contains(v));
+    let near = index.iter().filter(move |_| inside);
+    near.flat_map(move |index| &index[cell(at[1]) * CELLS + cell(at[0])])
+        .map(|&i| i as usize)
+}
+
+/// How far `here` is from the segment from `a` to `b`, and how much of the way along it that is.
+fn away(here: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
+    let way = [b[0] - a[0], b[1] - a[1]];
+    let length = way[0] * way[0] + way[1] * way[1];
+    let along = (here[0] - a[0]) * way[0] + (here[1] - a[1]) * way[1];
+    let t = if length > 0.0 {
+        (along / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let far = (here[0] - a[0] - way[0] * t).hypot(here[1] - a[1] - way[1] * t);
+    (far, t)
+}
+
 /// 1 inside, 0 from 1 on, fading over the last `feather` of the way.
 fn fade(distance: f32, feather: f32) -> f32 {
     match feather > 0.0 {
@@ -462,6 +552,110 @@ mod tests {
 
     fn at(mask: &Mask, place: Place) -> f32 {
         Ready::new(mask, 300.0, 200.0, &[]).place(place)
+    }
+
+    fn of(kind: Kind) -> Mask {
+        Mask {
+            shapes: vec![shape(Join::Add, kind)],
+            ..Mask::default()
+        }
+    }
+
+    /// Of the same flow all along, one is as the other is.
+    #[gtest]
+    fn an_airbrush_gives_as_much_as_it_flowed() {
+        let points = vec![[0.2, 0.5], [0.8, 0.5], [0.8, 0.9]];
+        let brush = |flow: Vec<f32>| {
+            of(Kind::Airbrush {
+                points: points.clone(),
+                flow,
+                radius: 0.1,
+                feather: 0.5,
+            })
+        };
+        let plain = of(Kind::Brush {
+            points: points.clone(),
+            radius: 0.1,
+            feather: 0.5,
+        });
+        for i in 0..400 {
+            let place = [(i % 20) as f32 / 19.0, (i / 20) as f32 / 19.0];
+            expect_that!(at(&brush(vec![1.0; 3]), place), eq(at(&plain, place)));
+        }
+        let fading = brush(vec![1.0, 0.0, 0.5]);
+        expect_that!(at(&fading, [0.2, 0.5]), near(1.0, 1e-5));
+        expect_that!(at(&fading, [0.5, 0.5]), near(0.5, 1e-5));
+        expect_that!(at(&fading, [0.8, 0.9]), near(0.5, 1e-5));
+        let usable = |flow: Vec<f32>| brush(flow).is_usable();
+        expect_that!(usable(vec![1.0; 3]), eq(true));
+        expect_that!(usable(vec![1.0; 2]), eq(false));
+        expect_that!(usable(vec![1.0, 1.1, 0.0]), eq(false));
+    }
+
+    #[gtest]
+    fn a_polygon_is_full_inside_and_fades_inwards() {
+        // An L of two arms, partly off the picture.
+        let points = vec![
+            [-0.5, 0.2],
+            [0.4, 0.2],
+            [0.4, 0.6],
+            [0.9, 0.6],
+            [0.9, 0.9],
+            [-0.5, 0.9],
+        ];
+        let polygon = |feather| {
+            of(Kind::Polygon {
+                points: points.clone(),
+                feather,
+            })
+        };
+        let hard = polygon(0.0);
+        for (place, inside) in [
+            ([0.1, 0.4], 1.0),
+            ([0.7, 0.4], 0.0),
+            ([0.7, 0.75], 1.0),
+            ([0.95, 0.75], 0.0),
+            ([0.2, 0.1], 0.0),
+            ([0.0, 0.5], 1.0),
+            ([1.0, 1.0], 0.0),
+        ] {
+            expect_that!(at(&hard, place), eq(inside), "{place:?}");
+        }
+        // The frame is 300 by 200: a tenth of its longer side is 0.15 of its height.
+        let soft = polygon(0.1);
+        expect_that!(at(&soft, [0.1, 0.2 + 0.075]), near(0.5, 1e-3));
+        expect_that!(at(&soft, [0.1, 0.4]), eq(1.0));
+        expect_that!(at(&soft, [0.1, 0.19]), eq(0.0));
+        expect_that!(at(&soft, [0.35, 0.5]), near(0.5, 1e-3));
+        for few in [vec![], vec![[0.5, 0.5]], vec![[0.1, 0.1], [0.9, 0.9]]] {
+            let mask = of(Kind::Polygon {
+                points: few,
+                feather: 0.1,
+            });
+            expect_that!(at(&mask, [0.5, 0.5]), eq(0.0));
+            expect_that!(mask.is_usable(), eq(true));
+        }
+    }
+
+    proptest! {
+        /// Against every side looked at, without an index.
+        #[test]
+        fn a_polygon_is_what_its_sides_make_it(
+            points in prop::collection::vec(prop::array::uniform2(-0.3f32..1.3), 3..12),
+            place in prop::array::uniform2(0.0f32..1.0),
+        ) {
+            let sides = || points.iter().zip(points.iter().cycle().skip(1));
+            let crossed = sides().filter(|(a, b)| {
+                (a[1] > place[1]) != (b[1] > place[1])
+                    && place[0] > a[0] + (place[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            });
+            let inside = crossed.count() % 2 == 1;
+            let scaled = |p: &Place| [p[0], p[1] * 200.0 / 300.0];
+            let far = sides().map(|(a, b)| away(scaled(&place), scaled(a), scaled(b)).0);
+            let want = if inside { smooth(far.fold(f32::INFINITY, f32::min) / 0.2) } else { 0.0 };
+            let got = at(&of(Kind::Polygon { points: points.clone(), feather: 0.2 }), place);
+            prop_assert!((got - want).abs() < 1e-5, "{got} {want}");
+        }
     }
 
     #[gtest]

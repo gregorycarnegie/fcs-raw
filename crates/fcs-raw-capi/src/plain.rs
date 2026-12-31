@@ -1,10 +1,17 @@
 //! fcs-raw's values as JSON, for the languages it is called from. No name here changes its meaning in
 //! a major version, and new ones may be added.
 
-use fcs_raw::edit::{Control, DevelopParams, Editor, View};
-use fcs_raw::export::{Codec, Export, Picture};
+mod more;
+
+pub use more::{
+    alpha, capabilities, checked, dng, find, grey, lens, light, lut, proof, recorded, scopes,
+    updated,
+};
+
+use fcs_raw::edit::{Control, DevelopParams, Display, Editor, HdrDisplay, View};
+use fcs_raw::export::{Chroma, Codec, Export, Picture, Samples};
 use fcs_raw::metadata::{Editorial, Field, FieldValue, Keep, Metadata, Place, Redact, Xmp};
-use fcs_raw::{ColorSpace, Error, Inspection, Raw, Result, Shot};
+use fcs_raw::{ColorSpace, Error, IccProfile, IccTransform, Inspection, Raw, Result, Shot};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -70,11 +77,40 @@ pub fn view(json: &str) -> Result<View> {
         view = view.region(region);
     }
     if let Some(name) = seen.space {
-        let space = SPACES.iter().find(|(own, _)| *own == name);
-        let unknown = || Error::Inconsistent(format!("there is no colour space {name:?}"));
-        view = view.space(space.ok_or_else(unknown)?.1);
+        view = view.space(space_of(&name)?);
     }
     Ok(view)
+}
+
+fn space_of(name: &str) -> Result<ColorSpace> {
+    let space = SPACES.iter().find(|(own, _)| *own == name);
+    let unknown = || Error::Inconsistent(format!("there is no colour space {name:?}"));
+    Ok(space.ok_or_else(unknown)?.1)
+}
+
+fn refused(what: &str, name: &str) -> Error {
+    Error::Inconsistent(format!("no {what} {name:?}"))
+}
+
+fn keep_of(name: Option<&str>) -> Result<Keep> {
+    Ok(match name {
+        None | Some("all") => Keep::All,
+        Some("rights") => Keep::Rights,
+        Some("nothing") => Keep::Nothing,
+        Some(other) => return Err(refused("part to keep", other)),
+    })
+}
+
+fn redact_of(names: &[String]) -> Result<Redact> {
+    let mut redact = Redact::default();
+    for what in names {
+        match what.as_str() {
+            "location" => redact.location = true,
+            "identifiers" => redact.identifiers = true,
+            other => return Err(refused("part to redact", other)),
+        }
+    }
+    Ok(redact)
 }
 
 /// How to export, as JSON.
@@ -88,21 +124,32 @@ struct Exported {
     keep: Option<String>,
     redact: Vec<String>,
     profile: Option<bool>,
+    chroma: Option<String>,
+    progressive: bool,
+    gain_map: Option<f32>,
+    intent: Option<String>,
+    black_point: Option<bool>,
 }
 
 /// Renders the photo of `editor`, and makes a file of it as the JSON `options` says: `format`, one
-/// of `jpeg`, `png`, `tiff` and `jxl`; `quality` of a JPEG, 90 if not said; `compress`, for TIFF; `bits`, 8
-/// or 16; `keep`, one of `all`, `rights` and `nothing` of `about`; `redact`, a list of `location` and
-/// `identifiers`; and `profile`, whether to have one.
+/// of `jpeg`, `png`, `tiff`, `jxl` and `exr`; `quality` of a JPEG, 90 if not said; `compress`, for TIFF; `bits`,
+/// 8, 16 or 32; `keep`, one of `all`, `rights` and `nothing` of `about`; `redact`, a list of `location` and
+/// `identifiers`; `profile`, whether to have one; and for a JPEG `chroma`, one of `full`, `half_width` and
+/// `half`, `progressive`, and `gain_map`, for how many cd/m² of an HDR display.
+///
+/// `exr`, of 16 bits if not said, and a TIFF of 32 have the scene's light, before any tone curve.
+///
+/// With an ICC profile, `icc`, the file is in that device's colours, by `intent` and `black_point` as for
+/// a [`proof`].
 pub fn export(
     editor: &Editor,
     about: &Metadata,
     params: &DevelopParams,
     view: &View,
     options: &str,
+    icc: Option<&[u8]>,
     control: &Control,
 ) -> Result<Vec<u8>> {
-    let refused = |what: &str, name: &str| Error::Inconsistent(format!("no {what} {name:?}"));
     let o: Exported = read(options, "export")?;
     let (codec, most) = match o.format.as_str() {
         "jpeg" => (
@@ -119,34 +166,82 @@ pub fn export(
             16,
         ),
         "jxl" => (Codec::JpegXl, 16),
+        "exr" => (
+            Codec::OpenExr {
+                half: o.bits != Some(32),
+            },
+            16,
+        ),
         other => return Err(refused("format", other)),
     };
-    let keep = match o.keep.as_deref() {
-        None | Some("all") => Keep::All,
-        Some("rights") => Keep::Rights,
-        Some("nothing") => Keep::Nothing,
-        Some(other) => return Err(refused("part to keep", other)),
-    };
-    let mut redact = Redact::default();
-    for what in &o.redact {
-        match what.as_str() {
-            "location" => redact.location = true,
-            "identifiers" => redact.identifiers = true,
-            other => return Err(refused("part to redact", other)),
-        }
+    let mut export = Export::new(codec)
+        .metadata(about)
+        .keep(keep_of(o.keep.as_deref())?)
+        .redact(redact_of(&o.redact)?)
+        .profile(o.profile.unwrap_or(true))
+        .progressive(o.progressive);
+    if let Some(chroma) = o.chroma.as_deref() {
+        export = export.chroma(match chroma {
+            "full" => Chroma::Full,
+            "half_width" => Chroma::HalfWidth,
+            "half" => Chroma::Half,
+            other => return Err(refused("chroma", other)),
+        });
     }
-    let export = Export::new(codec).metadata(about).keep(keep);
-    let export = export.redact(redact).profile(o.profile.unwrap_or(true));
-    match o.bits.unwrap_or(most) {
+    let bits = o.bits.unwrap_or(most);
+    let exr = matches!(codec, Codec::OpenExr { .. });
+    if !matches!(bits, 8 | 16 | 32) || (exr && bits == 8) {
+        return Err(Error::Inconsistent(format!(
+            "samples have no {bits} bits there"
+        )));
+    }
+    if let Some(icc) = icc {
+        if o.gain_map.is_some() || exr || bits == 32 {
+            return Err(Error::Inconsistent(
+                "a device's colours are of 8 or 16 bits, without a gain map".into(),
+            ));
+        }
+        let profile = IccProfile::new(icc)?;
+        let intent = more::intent(o.intent.as_deref())?;
+        let to = IccTransform::new(&profile, intent, o.black_point.unwrap_or(true))?;
+        // The widest space there is, for the device to choose from.
+        let view = view.space(ColorSpace::LinearProPhoto);
+        let image = editor.render(params, &view, control)?;
+        let (w, h) = (image.width, image.height);
+        return match bits {
+            8 => {
+                let samples = to.to_8(&image)?;
+                export.encode(&Picture::device(w, h, Samples::Eight(&samples), &profile))
+            }
+            _ => {
+                let samples = to.to_16(&image)?;
+                export.encode(&Picture::device(w, h, Samples::Sixteen(&samples), &profile))
+            }
+        };
+    }
+    let hdr = o.gain_map.map(|nits| {
+        let mut params = params.clone();
+        params.display = Display::Hdr(HdrDisplay::from_nits(nits));
+        editor.render(&params, &view.space(ColorSpace::LinearRec2020), control)
+    });
+    let hdr = hdr.transpose()?;
+    let encode = |picture: Picture| match &hdr {
+        Some(hdr) => export.encode(&picture.hdr(hdr)),
+        None => export.encode(&picture),
+    };
+    match bits {
+        _ if exr || bits == 32 => {
+            let light = editor.render_linear(params, view, control)?;
+            encode(Picture::linear(&light))
+        }
         8 => {
             let image = editor.render_rgb8(params, view, control)?;
-            export.encode(&Picture::rgb8(&image, view.space))
+            encode(Picture::rgb8(&image, view.space))
         }
-        16 => {
+        _ => {
             let image = editor.render_rgb16(params, view, control)?;
-            export.encode(&Picture::rgb16(&image, view.space))
+            encode(Picture::rgb16(&image, view.space))
         }
-        _ => Err(Error::Inconsistent("samples have 8 or 16 bits".into())),
     }
 }
 

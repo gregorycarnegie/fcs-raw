@@ -43,7 +43,10 @@
 #[cfg(test)]
 mod charts;
 mod curve;
+mod denoiser;
 mod detail;
+mod effects;
+mod finders;
 mod frame;
 mod guide;
 mod heal;
@@ -51,6 +54,7 @@ mod heal;
 mod heal_tests;
 mod hq;
 mod look;
+mod lut;
 mod made_with;
 mod mask;
 mod mix;
@@ -71,20 +75,25 @@ pub mod stage;
 #[cfg(test)]
 mod tests;
 mod tone;
+#[cfg(test)]
+mod tools_tests;
 mod white;
 
 pub use crate::LensProfile;
 pub use curve::Curve;
-pub use heal::Spot;
+pub use denoiser::{Denoiser, DenoiserParams, NoisyTile};
+pub use effects::{EffectParams, Grain, Vignette};
+pub use heal::{Spot, Stroke};
 pub use look::ProfileUsed;
+pub use lut::{Lut, LutParams, LutSpace};
 pub(crate) use made_with::Fingerprint;
 pub use made_with::{Colors, Dependency, MadeWith, Problem, Resource, find_named};
 pub use mask::{Alpha, HueRange, Join, Kind, LuminanceRange, Mask, Place, Shape};
-pub use optics::Shooting;
+pub use optics::{Projection, Shooting};
 pub use params::{
-    ColorParams, CurveParams, Demosaic, DetailParams, DevelopParams, Display, Filmic, FrameParams,
-    Grading, Highlights, LocalEdit, Mix, OpticsParams, PARAMS_VERSION, ParametricCurve, Rendering,
-    SensorParams, Sharpen, Tint, ToneParams,
+    BlackAndWhite, Calibration, ColorParams, CurveParams, Demosaic, DetailParams, DevelopParams,
+    Display, Filmic, FrameParams, Grading, HdrDisplay, Highlights, LocalEdit, Mix, OpticsParams,
+    PARAMS_VERSION, ParametricCurve, Primary, Rendering, SensorParams, Sharpen, Tint, ToneParams,
 };
 #[cfg(feature = "icc")]
 pub use scopes::Proof;
@@ -102,6 +111,7 @@ use rayon::prelude::*;
 use sensor::{Block, Sensor};
 use std::borrow::Borrow;
 use std::ops::Range;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -155,6 +165,18 @@ impl View {
     pub fn space(self, space: ColorSpace) -> Self {
         Self { space, ..self }
     }
+}
+
+/// How much of a local edit each pixel gets: see [`Editor::render_mask`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Coverage {
+    /// Pixels to a row.
+    pub width: usize,
+    /// Rows.
+    pub height: usize,
+    /// One sample a pixel, row by row: 255 where the edit is whole.
+    pub data: Vec<u8>,
 }
 
 /// A render's place among those of one [`Editor`]: see [`Editor::ticket`].
@@ -223,6 +245,9 @@ pub struct Editor<R = Raw> {
     profile: Option<ColorProfile>,
     lens: Option<LensProfile>,
     alphas: mask::Alphas,
+    lut: Option<Lut>,
+    /// Nothing of the editor's is half done while it is called.
+    denoiser: AssertUnwindSafe<Option<Arc<dyn Denoiser>>>,
     limit: usize,
     kept: Mutex<Vec<(String, Arc<Block>)>>,
     guide: Mutex<Option<(bool, Arc<Guide>)>>,
@@ -231,9 +256,27 @@ pub struct Editor<R = Raw> {
     latest: AtomicU64,
     /// Held by the render with a ticket that is being made: see [`Editor::turn`].
     turn: Mutex<()>,
-    /// Another number for every editor, and whenever it is given a lens or a mask: [`stage`]'s keys
-    /// start with it.
+    /// Another number for every editor, and whenever it is given a lens, a mask or a
+    /// denoiser: [`stage`]'s keys start with it.
     given: u64,
+}
+
+/// Whether `lut` is the one `params` name.
+fn names_lut(params: &DevelopParams, lut: &Lut) -> bool {
+    params
+        .color
+        .lut
+        .as_ref()
+        .is_some_and(|p| p.name == lut.name())
+}
+
+/// What `lut` or another named thing is to an edit that says `name`, by what was recorded of it.
+fn named(name: &str, wanted: Option<&Resource>, given: Option<Resource>) -> Option<Problem> {
+    match (wanted.filter(|w| w.name == name), given) {
+        (_, None) => Some(Problem::Missing),
+        (Some(w), Some(g)) if w.fingerprint != g.fingerprint => Some(Problem::Changed),
+        _ => None,
+    }
 }
 
 /// A number not given out before.
@@ -302,7 +345,8 @@ struct Plan<'a> {
     frame: Frame,
     lens: Lens,
     bin: usize,
-    /// What names the sensor without its detail seen to, the stages before place, and place.
+    /// What names the sensor as it is, without its detail seen to but by a denoiser, the stages before place, and place.
+    mosaic: String,
     plain: String,
     camera: String,
     place: String,
@@ -331,6 +375,8 @@ impl<R: Borrow<Raw>> Editor<R> {
             profile: None,
             lens: None,
             alphas: Vec::new(),
+            lut: None,
+            denoiser: AssertUnwindSafe(None),
             limit: LIMIT,
             kept: Mutex::default(),
             guide: Mutex::default(),
@@ -380,6 +426,30 @@ impl<R: Borrow<Raw>> Editor<R> {
         self.given = fresh();
         self.alphas.retain(|(n, _)| n != name);
         self.alphas.extend(alpha.map(|a| (name.to_owned(), a)));
+    }
+
+    /// Gives the lookup table that edits name in [`ColorParams::lut`]. It is not saved with an edit, only
+    /// which it was.
+    pub fn set_lut(&mut self, lut: Option<Lut>) {
+        self.lut = lut;
+    }
+
+    /// Gives the noise reduction that edits name in [`DetailParams::denoiser`]. It is not saved with an
+    /// edit, only which it was.
+    pub fn set_denoiser(&mut self, denoiser: Option<Arc<dyn Denoiser>>) -> Result<()> {
+        if let Some(own) = &denoiser {
+            denoiser::check(&**own)?;
+        }
+        self.denoiser = AssertUnwindSafe(denoiser);
+        self.given = fresh();
+        self.clear();
+        Ok(())
+    }
+
+    /// The noise reduction given, if it is the one `params` name.
+    fn denoiser_of(&self, params: &DevelopParams) -> Option<&dyn Denoiser> {
+        let own = params.detail.denoiser.as_ref()?;
+        self.denoiser.as_deref().filter(|d| d.name() == own.name)
     }
 
     /// The most bytes of pictures to keep between renders: 512 MiB unless this is called. A
@@ -436,6 +506,7 @@ impl<R: Borrow<Raw>> Editor<R> {
         let profile = self.profile.as_ref().filter(|_| used.given);
         let lens = self.lens.as_ref().map(Resource::of_lens);
         let own = self.own_lens(params).map(Resource::of_lens);
+        let lut = self.lut.as_ref().filter(|l| names_lut(params, l));
         let mut made_with = MadeWith {
             profile: profile.map(Resource::of_profile),
             file_lens: own.filter(|_| lens.is_none()),
@@ -445,12 +516,17 @@ impl<R: Borrow<Raw>> Editor<R> {
                 .alphas_of(params)
                 .map(|(n, a)| Resource::of_alpha(n, a))
                 .collect(),
+            lut: lut.map(Resource::of_lut),
+            lut_domain: lut.map(Lut::domain),
+            denoiser: self.denoiser_of(params).map(Resource::of_denoiser),
         };
         // What the program said of their versions stays with them.
         if let Some(before) = &params.made_with {
             let pairs = [
                 (&mut made_with.profile, &before.profile),
                 (&mut made_with.lens, &before.lens),
+                (&mut made_with.lut, &before.lut),
+                (&mut made_with.denoiser, &before.denoiser),
             ];
             for (now, before) in pairs {
                 if let (Some(now), Some(before)) = (now, before)
@@ -513,6 +589,18 @@ impl<R: Borrow<Raw>> Editor<R> {
             };
             found.push(Dependency::Alpha(name.to_owned(), problem));
         }
+        if let Some(own) = &params.color.lut {
+            let given = self.lut.as_ref().filter(|l| names_lut(params, l));
+            let wanted = made_with.and_then(|m| m.lut.as_ref());
+            let wrong = named(&own.name, wanted, given.map(Resource::of_lut));
+            found.extend(wrong.map(|problem| Dependency::Lut(own.name.clone(), problem)));
+        }
+        if let Some(own) = &params.detail.denoiser {
+            let given = self.denoiser_of(params).map(Resource::of_denoiser);
+            let wanted = made_with.and_then(|m| m.denoiser.as_ref());
+            let wrong = named(&own.name, wanted, given);
+            found.extend(wrong.map(|problem| Dependency::Denoiser(own.name.clone(), problem)));
+        }
         found
     }
 
@@ -543,6 +631,111 @@ impl<R: Borrow<Raw>> Editor<R> {
         let (w, h) = frame.size;
         let at = frame.upright(f64::from(x) * w as f64, f64::from(y) * h as f64);
         Ok(at.map(|v| v as f32))
+    }
+
+    /// The photo's `regions`, such as faces, on the picture that `params` and `view` make: turned
+    /// and cropped with it, without those whose middles are not in it, for
+    /// [`Export::regions`](crate::export::Export::regions) or to draw them on it. They are taken to
+    /// be placed on the picture without the lens's distortion, as on a camera's own.
+    #[cfg(feature = "metadata")]
+    pub fn regions(
+        &self,
+        params: &DevelopParams,
+        view: &View,
+        regions: &crate::metadata::Regions,
+    ) -> Result<crate::metadata::Regions> {
+        params.check()?;
+        self.raw().check()?;
+        let plan = self.plan(params, view);
+        let (x, y, width, height) = plan.region(view)?;
+        let frame = &plan.frame;
+        let all = regions.upright(frame.orientation);
+        Ok(all.moved((width as u32, height as u32), |[u, v]| {
+            let at = frame.rendered([u * frame.upright[0], v * frame.upright[1]]);
+            [
+                (at[0] - x as f64) / width as f64,
+                (at[1] - y as f64) / height as f64,
+            ]
+        }))
+    }
+
+    /// How much of [`DevelopParams::local`]'s edit `index` each pixel of `view` gets, 0 to 255, for a
+    /// program to lay over the picture. By its shapes alone it takes no more than a look at each
+    /// pixel's place; a range of brightness or hue takes the placed picture, which the next render
+    /// uses again.
+    pub fn render_mask(
+        &self,
+        params: &DevelopParams,
+        index: usize,
+        view: &View,
+        control: &Control,
+    ) -> Result<Coverage> {
+        let raw = self.ready(params)?;
+        let Some(local) = params.local.get(index) else {
+            return Err(Error::Inconsistent(format!(
+                "there is no local edit {index} among {}",
+                params.local.len()
+            )));
+        };
+        let progress = Progress {
+            control,
+            latest: &self.latest,
+            done: Mutex::new(0.0),
+        };
+        let _turn = self.turn(control);
+        progress.check()?;
+        let plan = self.plan(params, view);
+        let (x, y, width, height) = plan.region(view)?;
+        let ranged = local.mask.luminance.is_some() || local.mask.hue.is_some();
+        let guide = ranged && params.sensor.highlights == Highlights::Spatial;
+        let guide = guide.then(|| self.guide(&params.sensor));
+        let given = self.given(plan.frame.size);
+        let look = Look::new(raw, given, params, guide, view.space, false)?;
+        let mut data = vec![0; width * height];
+        let level = |w: f32| (w.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        for (k, out) in data.chunks_mut(width * STRIP).enumerate() {
+            let ys = y + k * STRIP..y + k * STRIP + out.len() / width;
+            let part = out.len() as f32 / (width * height) as f32;
+            let block = match ranged {
+                true => Some(match self.find(&plan.place, &(x..x + width), &ys) {
+                    Some(block) => block,
+                    None => {
+                        let made = self.placed(&plan, x..x + width, ys.clone(), &progress, part)?;
+                        let made = Arc::new(made);
+                        if made.h == height {
+                            self.keep(&plan.place, &made);
+                        }
+                        made
+                    }
+                }),
+                false => None,
+            };
+            let rows = out.par_chunks_mut(width).enumerate();
+            rows.try_for_each_init(
+                || vec![0.0; params.local.len()],
+                |weights, (j, row)| {
+                    progress.check()?;
+                    let y = ys.start + j;
+                    for (i, out) in row.iter_mut().enumerate() {
+                        let at = plan.at(x + i, y);
+                        *out = level(match &block {
+                            Some(b) => {
+                                let p = b.data[(y - b.y) * b.w + x + i - b.x];
+                                look.weights(p, &at, weights);
+                                weights[index]
+                            }
+                            None => look.weight_of(index, &at),
+                        });
+                    }
+                    Ok::<_, Error>(())
+                },
+            )?;
+        }
+        Ok(Coverage {
+            width,
+            height,
+            data,
+        })
     }
 
     /// The finished picture, upright, in linear light of the view's space, not clipped to it.
@@ -734,17 +927,26 @@ impl<R: Borrow<Raw>> Editor<R> {
             output: Sharpen::default(),
             ..params.detail.clone()
         };
-        let plain = serde_json::to_string(&(&sensor, bin)).unwrap_or_default();
+        let mosaic = serde_json::to_string(&(&sensor, bin)).unwrap_or_default();
+        let plain = match &detail.denoiser {
+            None => mosaic.clone(),
+            Some(own) => serde_json::to_string(&(&sensor, bin, own)).unwrap_or_default(),
+        };
         let named = serde_json::to_string(&(detail, params.optics.defringe));
         let camera = format!("{plain} {}", named.unwrap_or_default());
-        let named =
-            serde_json::to_string(&(&params.frame, &params.optics, &params.spots, view.longest));
+        let named = serde_json::to_string(&(
+            &params.frame,
+            &params.optics,
+            (&params.spots, &params.strokes),
+            view.longest,
+        ));
         let place = format!("placed {camera} {}", named.unwrap_or_default());
         Plan {
             params,
             frame,
             lens,
             bin,
+            mosaic,
             plain,
             camera,
             place,
@@ -777,20 +979,55 @@ impl<R: Borrow<Raw>> Editor<R> {
         );
         // Small enough, all of it serves the next region too, and what it is made of the next
         // setting for noise or sharpness.
-        let read = |tile: &mut Block, xs, ys| *tile = sensor.rgb(plan.bin, xs, ys);
+        let denoiser = plan.params.detail.denoiser.as_ref();
+        let denoiser = denoiser.filter(|d| d.amount > 0.0);
+        let amount = denoiser.map_or(0.0, |d| d.amount);
+        // Most of the time goes to it.
+        let (first, share) = match denoiser {
+            Some(_) => (share * 0.9, share * 0.1),
+            None => (0.0, share),
+        };
+        let clean = |xs: Range<usize>, ys: Range<usize>| match denoiser {
+            Some(_) => {
+                let of = (&sensor, detail.noise(), (w, h));
+                let block = self.denoised(plan, of, xs, ys, (progress, first))?;
+                Ok::<_, Error>(Some(block))
+            }
+            None => Ok(None),
+        };
+        let read = |clean: &Option<Block>, tile: &mut Block, xs: Range<usize>, ys: Range<usize>| {
+            let Some(clean) = clean else {
+                *tile = sensor.rgb(plan.bin, xs, ys);
+                return;
+            };
+            clean.copy(xs.clone(), ys.clone(), tile);
+            if amount < 1.0 {
+                let own = sensor.rgb(plan.bin, xs, ys).data;
+                let both = tile.data.as_flattened_mut().iter_mut();
+                both.zip(own.as_flattened())
+                    .for_each(|(v, own)| *v = own + (*v - own) * amount);
+            }
+        };
         let own = Mutex::default();
         let all = || self.room(0..w, 0..h, |_| false);
         let block = if w * h * size_of::<[f32; 3]>() > self.limit / 3 {
+            let reach = detail.reach();
+            let wide = |r: &Range<usize>, most: usize| {
+                r.start.saturating_sub(reach)..(r.end + reach).min(most)
+            };
+            let clean = clean(wide(&xs, w), wide(&ys, h))?;
             tiled(
                 &detail,
                 (w, h),
                 Block::new(xs, ys),
                 TILE,
-                &read,
+                &|tile: &mut Block, xs, ys| read(&clean, tile, xs, ys),
                 &own,
                 (progress, share),
             )?
         } else if detail.reach() == 0 {
+            let clean = clean(0..w, 0..h)?;
+            let read = |tile: &mut Block, xs, ys| read(&clean, tile, xs, ys);
             tiled(&detail, (w, h), all(), TILE, &read, &own, (progress, share))?
         } else {
             // Of the settings for detail only the last one's is kept: what was placed of the
@@ -800,12 +1037,13 @@ impl<R: Borrow<Raw>> Editor<R> {
             let plain = match self.find(&plan.plain, &xs, &ys) {
                 Some(plain) => plain,
                 None => {
+                    let clean = clean(0..w, 0..h)?;
                     let made = tiled(
                         &detail.none(),
                         (w, h),
                         all(),
                         TILE,
-                        &read,
+                        &|tile: &mut Block, xs, ys| read(&clean, tile, xs, ys),
                         &own,
                         (progress, share),
                     )?;
@@ -834,6 +1072,52 @@ impl<R: Borrow<Raw>> Editor<R> {
         // Room is left beside it for what a preview makes of it.
         if block.bytes() <= self.limit / 4 * 3 {
             self.keep(&plan.camera, &block);
+        }
+        Ok(block)
+    }
+
+    /// What the denoiser `plan` names makes of the photo at `xs` and `ys`: whole squares of it are
+    /// kept, for a photo too large to keep is asked for in parts.
+    fn denoised(
+        &self,
+        plan: &Plan,
+        (sensor, noise, whole): (&Sensor, detail::Noise, (usize, usize)),
+        xs: Range<usize>,
+        ys: Range<usize>,
+        (progress, share): (&Progress, f32),
+    ) -> Result<Block> {
+        let Some(denoiser) = self.denoiser_of(plan.params) else {
+            return Err(Error::Inconsistent("denoiser was not given".into()));
+        };
+        let size = denoiser.size();
+        let within = |r: &Range<usize>| r.start / size..r.end.div_ceil(size);
+        let (columns, rows) = (within(&xs), within(&ys));
+        let part = share / (columns.len() * rows.len()).max(1) as f32;
+        let mut block = Block::new(xs.clone(), ys.clone());
+        // One after another, for it may use all the threads itself, or hold what only one can.
+        for at in rows.flat_map(|row| columns.clone().map(move |column| (column, row))) {
+            progress.check()?;
+            let key = format!("denoised {at:?} {}", plan.mosaic);
+            let inside =
+                |i: usize, r: &Range<usize>| (i * size).max(r.start)..((i + 1) * size).min(r.end);
+            let (across, down) = (inside(at.0, &xs), inside(at.1, &ys));
+            let square = match self.find(&key, &across, &down) {
+                Some(square) => square,
+                None => {
+                    let of = (plan.bin, noise);
+                    let made = denoiser::square(denoiser, sensor, of, whole, at)?;
+                    let made = Arc::new(made);
+                    self.keep(&key, &made);
+                    made
+                }
+            };
+            for y in down {
+                let to = (y - ys.start) * block.w + across.start - xs.start;
+                let from = (y - square.y) * square.w + across.start - square.x;
+                block.data[to..][..across.len()]
+                    .copy_from_slice(&square.data[from..][..across.len()]);
+            }
+            progress.add(part);
         }
         Ok(block)
     }
@@ -936,6 +1220,16 @@ impl<R: Borrow<Raw>> Editor<R> {
         }
     }
 
+    /// What a [`Look`] is made with besides the picture, rendered at `size`.
+    fn given(&self, size: (usize, usize)) -> look::Given<'_> {
+        look::Given {
+            profile: self.profile.as_ref(),
+            alphas: &self.alphas,
+            lut: self.lut.as_ref(),
+            size,
+        }
+    }
+
     /// Has renders with tickets go one after the other: only the newest is wanted, and the one before
     /// it ends soon. Side by side, their work would queue for rayon's threads, and one that was overtaken
     /// would learn of it only when its turn came, seconds later. Rayon's own threads do their work
@@ -970,13 +1264,18 @@ impl<R: Borrow<Raw>> Editor<R> {
         let guide = look::needs_guide(params, scene).then(|| self.guide(&params.sensor));
         let look = Look::new(
             raw,
-            self.profile.as_ref(),
+            self.given(plan.frame.size),
             params,
             guide,
-            &self.alphas,
             view.space,
             scene,
         )?;
+        // The settings of each local edit that has detail of its own, for the whole picture.
+        let own = params.local.iter().map(|l| l.detailed(params));
+        let own: Vec<Option<DevelopParams>> = own.map(|p| p.filter(|_| !scene)).collect();
+        let locals = own.iter().enumerate();
+        let locals = locals.filter_map(|(i, own)| Some((i, self.plan(own.as_ref()?, view))));
+        let locals: Vec<(usize, Plan)> = locals.collect();
         let sharp = params.detail.output;
         let reach = if scene {
             0
@@ -1001,21 +1300,22 @@ impl<R: Borrow<Raw>> Editor<R> {
             let rows = out.len() / (w * 3);
             let top = y + k * strip;
             let ys = wide(top, rows, fh);
-            let share = 0.7 / strips;
-            let block = match self.find(&plan.place, &xs, &ys) {
-                Some(block) => {
+            let share = 0.7 / strips / (1 + locals.len()) as f32;
+            let made = |plan: &Plan| {
+                if let Some(block) = self.find(&plan.place, &xs, &ys) {
                     progress.add(share);
-                    block
+                    return Ok(block);
                 }
-                None => {
-                    let block = self.placed(&plan, xs.clone(), ys.clone(), &progress, share)?;
-                    let block = Arc::new(block);
-                    if whole {
-                        self.keep(&plan.place, &block);
-                    }
-                    block
+                let block = self.placed(plan, xs.clone(), ys.clone(), &progress, share)?;
+                let block = Arc::new(block);
+                if whole {
+                    self.keep(&plan.place, &block);
                 }
+                Ok::<_, Error>(block)
             };
+            let block = made(&plan)?;
+            let others = locals.iter().map(|(i, plan)| Ok((*i, made(plan)?)));
+            let others = others.collect::<Result<Vec<(usize, Arc<Block>)>>>()?;
             if let Some(clipped) = clipped.as_deref_mut().filter(|_| raw.floats.is_none()) {
                 let from = (top - block.y) * block.w + x - block.x;
                 let rows = clipped[k * strip * w..].par_chunks_mut(w).take(rows);
@@ -1033,6 +1333,22 @@ impl<R: Borrow<Raw>> Editor<R> {
                 let top = top + k * ROWS;
                 let ys = wide(top, rows, fh);
                 let mut own = block.part(xs.clone(), ys.clone());
+                if !others.is_empty() {
+                    let others: Vec<(usize, Block)> = others
+                        .iter()
+                        .map(|(i, b)| (*i, b.part(xs.clone(), ys.clone())))
+                        .collect();
+                    let mut weights = vec![0.0; params.local.len()];
+                    for (i, p) in own.data.iter_mut().enumerate() {
+                        let at = plan.at(xs.start + i % xs.len(), ys.start + i / xs.len());
+                        look.weights(*p, &at, &mut weights);
+                        let was = *p;
+                        for (k, other) in &others {
+                            let to = &other.data[i];
+                            (0..3).for_each(|c| p[c] += weights[*k] * (to[c] - was[c]));
+                        }
+                    }
+                }
                 for (y, row) in ys.clone().zip(own.data.chunks_exact_mut(xs.len())) {
                     for (x, p) in xs.clone().zip(row) {
                         *p = match placed {
@@ -1308,8 +1624,10 @@ impl Plan<'_> {
         let upright = self.frame.upright(x as f64 + 0.5, y as f64 + 0.5);
         let corrected = self.frame.corrected(upright);
         let source = self.lens.source(1, corrected);
+        let (w, h) = self.frame.size;
         look::Place {
             upright,
+            shown: [(x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64],
             corrected,
             source,
             gain: self.lens.gain(source),

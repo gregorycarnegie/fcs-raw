@@ -1,13 +1,15 @@
-//! Metadata changed in a copy of a JPEG, TIFF or DNG file, the picture and all else left as they
-//! are, and copies without what tells where a photo was taken and by which camera.
+//! Metadata changed in a copy of a JPEG, PNG, JPEG XL, TIFF or DNG file, the picture and all else
+//! left as they are, and copies without what tells where a photo was taken and by which camera.
 
 use super::editorial::{Editorial, Field, FieldValue};
 use super::jpeg_parts::{blanked, is_harmless, tail};
-use super::spans::Patch;
+use super::revise::{Revision, Update, placed};
+pub(super) use super::spans::Patch;
 use super::xmp::{Property, Xmp, XmpValue, ns};
-use super::{extended, iptc, read};
+use super::{Gps, Value, chunked, credentials, extended, iptc, read};
 use crate::inspect::{Format, GPS_IFD, INTEROP_IFD};
 use crate::jpeg_file::{self, APP1, APP2, APP13};
+use crate::raster;
 use crate::tiff::tags::{EXIF_IFD, MAKER_NOTE, SUB_IFDS};
 use crate::tiff::{Entry, Tiff};
 use crate::{Error, Result};
@@ -32,7 +34,7 @@ impl Redact {
         identifiers: true,
     };
 
-    fn any(self) -> bool {
+    pub(super) fn any(self) -> bool {
         self.location || self.identifiers
     }
 }
@@ -63,7 +65,7 @@ pub(super) const IDENTIFIERS: [u16; 11] = [
     0x013C, 0xA420, 0xA430, 0xA431, 0xA435, 0xC62F, 0xC65D, 0xC68B, 0xC68C, 0xC71D, 0xFDE9,
 ];
 
-/// A copy of the JPEG, TIFF or DNG file `bytes` whose XMP is as `change` makes it, and without
+/// A copy of the JPEG, PNG, JPEG XL, TIFF or DNG file `bytes` whose XMP is as `change` makes it, and without
 /// what `redact` names.
 ///
 /// Where `change` alters a [`Field`] that EXIF or a legacy IPTC record in the file says too, that
@@ -73,23 +75,51 @@ pub(super) const IDENTIFIERS: [u16; 11] = [
 /// and XMP of namespaces this crate does not know; and the pictures inside a file lose theirs too.
 /// XMP too long for one segment of a JPEG goes on in further ones.
 ///
+/// A JPEG XL made of a JPEG loses what would put that together again, as its metadata is another
+/// now; one without a container is put in one.
+///
 /// An error is for what cannot be done safely. The other formats are refused: a
-/// [`Sidecar`](super::Sidecar) has room for the same.
+/// [`Sidecar`](super::Sidecar) has room for the same. So is a file with Content Credentials, unless
+/// there is something to redact, which takes them out: they would not agree with the copy.
+/// [`Update`] can have them taken out or along, and changes when and where the photo was taken too.
 pub fn updated(
     bytes: &[u8],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
 ) -> Result<Vec<u8>> {
-    let format = Format::of(bytes);
+    let update = Update {
+        redact,
+        ..Default::default()
+    };
+    updated_with(bytes, change, &update)
+}
+
+/// Whether copies of the file `bytes` can have other metadata, by what kind of file it is.
+pub(super) fn is_changeable(bytes: &[u8], format: Format) -> bool {
+    match format {
+        Format::Jpeg | Format::Dng | Format::Png | Format::Jxl => true,
+        Format::Tiff => is_picture(bytes),
+        _ => false,
+    }
+}
+
+pub(super) fn updated_with(
+    bytes: &[u8],
+    change: impl FnOnce(&mut Xmp) -> Result<()>,
+    update: &Update,
+) -> Result<Vec<u8>> {
+    let (format, redact) = (Format::of(bytes), update.redact);
+    if !is_changeable(bytes, format) {
+        return Err(unsafe_to(
+            "metadata cannot be changed in a file of this format",
+        ));
+    }
+    let revision = &update.revision(bytes)?;
     let out = match format {
-        Format::Jpeg => jpeg(bytes, change, redact)?,
-        Format::Dng => tiff(bytes, change, redact)?,
-        Format::Tiff if is_picture(bytes) => tiff(bytes, change, redact)?,
-        _ => {
-            return Err(unsafe_to(
-                "metadata cannot be changed in a file of this format",
-            ));
-        }
+        Format::Jpeg => jpeg(bytes, change, redact, revision)?,
+        Format::Png => chunked::png(bytes, change, redact, revision)?,
+        Format::Jxl => chunked::jxl(bytes, change, redact, revision)?,
+        _ => tiff(bytes, change, redact, revision)?,
     };
     if redact.identifiers {
         verify(bytes, &out)?;
@@ -104,12 +134,15 @@ pub fn updated(
     Ok(out)
 }
 
-fn unsafe_to(what: &str) -> Error {
+pub(super) fn unsafe_to(what: &str) -> Error {
     Error::Unsupported(format!("{what}: use a sidecar"))
 }
 
 /// Whether a TIFF is a finished picture, not a camera's raw file.
 fn is_picture(bytes: &[u8]) -> bool {
+    if raster::is_finished_tiff(bytes) {
+        return true;
+    }
     let raw = !matches!(
         crate::decode_image(bytes, Format::Tiff, 0),
         Err(Error::Unrecognized(_) | Error::Unsupported(_) | Error::Damaged(_))
@@ -148,15 +181,16 @@ fn verify(before: &[u8], after: &[u8]) -> Result<()> {
 }
 
 /// The fields that a change altered, and what they are now.
-type Altered = Vec<(Field, Option<FieldValue>)>;
+pub(super) type Altered = Vec<(Field, Option<FieldValue>)>;
 
 /// The XMP that `change` makes of `old` and `long`, what it went on in, and which fields that
 /// altered.
-fn changed(
+pub(super) fn changed(
     old: Option<&[u8]>,
     long: &[Property],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
+    revision: &Revision,
 ) -> Result<(Xmp, Altered)> {
     let mut xmp = match old.map(Xmp::parse).transpose() {
         // One that does not read must not be written over, but when it is not to be kept.
@@ -164,6 +198,8 @@ fn changed(
         old => old.ok().flatten().unwrap_or_default(),
     };
     xmp.properties.extend_from_slice(long);
+    // What this changes it has changed everywhere else too.
+    revision.change(&mut xmp);
     let before = Editorial::from_xmp(&xmp);
     change(&mut xmp)?;
     let after = Editorial::from_xmp(&xmp);
@@ -171,13 +207,18 @@ fn changed(
         let new = after.get(f);
         (new != before.get(f)).then(|| (f, new.cloned()))
     });
-    let altered = altered.collect();
+    let mut altered: Altered = altered.collect();
+    for (field, value) in &revision.said {
+        if !altered.iter().any(|(f, _)| f == field) {
+            altered.push((*field, value.clone()));
+        }
+    }
     redacted(&mut xmp, redact);
     Ok((xmp, altered))
 }
 
 /// The namespaces whose properties this crate can tell the meaning of.
-pub(super) const KNOWN: [&str; 15] = [
+pub(super) const KNOWN: [&str; 16] = [
     ns::XMP,
     ns::XMP_RIGHTS,
     ns::XMP_DM,
@@ -191,6 +232,7 @@ pub(super) const KNOWN: [&str; 15] = [
     ns::AUX,
     ns::IPTC_CORE,
     ns::IPTC_EXT,
+    ns::PLUS,
     ns::DIGIKAM,
     ns::FCS_RAW,
 ];
@@ -218,11 +260,16 @@ pub(super) fn redacted(xmp: &mut Xmp, redact: Redact) {
         prune(&mut xmp.properties, &|p| {
             let name = p.name.as_str();
             name.contains("Serial")
-                || name.contains("Owner")
+                // PLUS's owner of the copyright is no camera's, nor what tells the photo from others.
+                || name.contains("Owner") && !name.starts_with("CopyrightOwner")
+                || name.ends_with("ImageID")
                 || matches!(
                     name,
                     "ImageUniqueID"
                         | "ImageNumber"
+                        | "DigitalImageGUID"
+                        | "DigImageGUID"
+                        | "RegistryId"
                         | "RawFileName"
                         | "DocumentAncestors"
                         | "HostComputer"
@@ -284,7 +331,7 @@ fn blocks(bytes: &[u8], altered: &Altered, redact: Redact) -> Vec<u8> {
 type Table = (usize, Vec<Entry>);
 
 impl Patch {
-    fn new(bytes: &[u8]) -> Result<Self> {
+    pub(super) fn new(bytes: &[u8]) -> Result<Self> {
         let mut out = Self {
             bytes: bytes.to_vec(),
             used: Vec::new(),
@@ -409,9 +456,39 @@ impl Patch {
         }
     }
 
-    /// Gives `tag` of the first directory `data`, as bytes of type `kind`.
+    /// Where a directory is: the first, or the one that the first's tag `under` gives the place of.
+    fn directory(&self, under: Option<u16>) -> Result<Option<usize>> {
+        let tiff = self.tiff()?;
+        let Some(under) = under else {
+            return Ok(Some(tiff.first_ifd));
+        };
+        let at = tiff.get(&tiff.ifd(tiff.first_ifd)?, under)?;
+        let at = at.and_then(|v| Some(*v.first()? as usize));
+        Ok(at.filter(|&at| tiff.ifd(at).is_ok()))
+    }
+
+    /// Gives `tag` of the first directory `data`, as values of type `kind`.
     fn set(&mut self, tag: u16, kind: u16, data: &[u8]) -> Result<()> {
-        let at = self.tiff()?.first_ifd;
+        self.set_in(None, tag, kind, data)
+    }
+
+    /// [`Patch::set`] in the directory `under`, which is made if there is none.
+    fn set_in(&mut self, under: Option<u16>, tag: u16, kind: u16, data: &[u8]) -> Result<()> {
+        let at = match (self.directory(under)?, under) {
+            (Some(at), _) => at,
+            (None, under) => {
+                let at = self.append(&[0; 6]);
+                let place = Value::Long(vec![at as u32]);
+                let under = under.ok_or("TIFF has no directory")?;
+                self.set_in(None, under, 4, &encoded(&place, self.tiff()?.little).1)?;
+                if under == EXIF_IFD {
+                    // The version, which every one has.
+                    self.set_in(Some(under), 0x9000, 7, b"0232")?;
+                }
+                self.directory(Some(under))?
+                    .ok_or("TIFF has no directory")?
+            }
+        };
         let mut ifd = self.tiff()?.ifd(at)?;
         if !ifd.has(tag) {
             // The directory has no room for one more: it moves to the end, where its values stay.
@@ -426,7 +503,15 @@ impl Patch {
             self.store(moved, n + 1, 2)?;
             self.store(moved + 2 + place * 12, usize::from(tag), 2)?;
             self.store(moved + 4 + place * 12, usize::from(kind), 2)?;
-            self.store(4, moved, 4)?;
+            let place = match under {
+                None => 4,
+                Some(under) => {
+                    let tiff = self.tiff()?;
+                    let own = tiff.ifd(tiff.first_ifd)?.find(under);
+                    own.ok_or("TIFF tag went missing")?.field
+                }
+            };
+            self.store(place, moved, 4)?;
             ifd = self.tiff()?.ifd(moved)?;
         }
         let e = ifd.find(tag).ok_or("TIFF tag went missing")?;
@@ -443,7 +528,25 @@ impl Patch {
             self.store(e.field, at, 4)?;
         }
         self.store(e.field - 6, usize::from(kind), 2)?;
-        self.store(e.field - 4, data.len(), 4)
+        let width = Entry {
+            count: 1,
+            kind,
+            ..e
+        }
+        .size()
+        .unwrap_or(1);
+        self.store(e.field - 4, data.len() / width, 4)
+    }
+
+    /// Empties the GPS directory of the directory at `at`.
+    fn remove_gps(&mut self, at: usize) -> Result<()> {
+        let table = (at, self.tiff()?.ifd(at)?.entries().to_vec());
+        for place in self.numbers(&table, GPS_IFD) {
+            let ifd = self.tiff()?.ifd(place)?;
+            let gps: Vec<u16> = ifd.entries().iter().map(|e| e.tag).collect();
+            self.remove(place, &gps)?;
+        }
+        Ok(())
     }
 
     /// Takes `tags` out of the directory at `at`, and what their values were out of the file.
@@ -466,10 +569,56 @@ impl Patch {
     }
 }
 
+/// The type of `value` and its bytes, in either order. Only the types that are put in files here.
+fn encoded(value: &Value, little: bool) -> (u16, Vec<u8>) {
+    let long = |v: u32| match little {
+        true => v.to_le_bytes(),
+        false => v.to_be_bytes(),
+    };
+    match value {
+        Value::Byte(v) => (1, v.clone()),
+        Value::Ascii(v) => (2, v.clone()),
+        Value::Long(v) => (4, v.iter().flat_map(|&v| long(v)).collect()),
+        Value::Rational(v) => {
+            let each = v.iter().flat_map(|&(a, b)| [long(a), long(b)]);
+            (5, each.flatten().collect())
+        }
+        _ => (7, Vec::new()),
+    }
+}
+
+/// Changes the tags that `revision` does.
+pub(super) fn revise(patch: &mut Patch, revision: &Revision) -> Result<()> {
+    if revision.no_gps {
+        let first = patch.tiff()?.first_ifd;
+        patch.remove_gps(first)?;
+        patch.remove(first, &[GPS_IFD])?;
+    }
+    for (under, tag, value) in &revision.tags {
+        match value {
+            Some(value) => {
+                let (kind, data) = encoded(value, patch.tiff()?.little);
+                patch.set_in(*under, *tag, kind, &data)?;
+            }
+            None => {
+                if let Some(at) = patch.directory(*under)? {
+                    patch.remove(at, &[*tag])?;
+                }
+            }
+        }
+    }
+    if revision.unsigned {
+        let first = patch.tiff()?.first_ifd;
+        patch.remove(first, &[credentials::TAG])?;
+    }
+    Ok(())
+}
+
 fn tiff(
     bytes: &[u8],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
+    revision: &Revision,
 ) -> Result<Vec<u8>> {
     let mut patch = Patch::new(bytes)?;
     let data = |patch: &Patch, tag: u16| -> Result<Option<Vec<u8>>> {
@@ -486,7 +635,8 @@ fn tiff(
             .ok_or_else(|| unsafe_to("a tag's values lie outside the file"))
     };
     let old = data(&patch, XMP_TAG)?.filter(|p| p.iter().any(|&b| b != 0 && b != b' '));
-    let (xmp, altered) = changed(old.as_deref(), &[], change, redact)?;
+    let (xmp, altered) = changed(old.as_deref(), &[], change, redact, revision)?;
+    revise(&mut patch, revision)?;
     if redact.any() {
         redact_tiff(&mut patch, redact, true)?;
     }
@@ -497,18 +647,28 @@ fn tiff(
         }
     }
     sync(&mut patch, &altered)?;
+    let mut legacy: Option<Vec<u8>> = None;
     for (tag, blocked) in [(IPTC_TAG, false), (PHOTOSHOP_TAG, true)] {
         let Some(old) = data(&patch, tag)? else {
             continue;
         };
         let new = match blocked {
-            true => blocks(&old, &altered, redact),
+            true => {
+                let new = blocks(&old, &altered, redact);
+                match &legacy {
+                    Some(legacy) => iptc::with_digest(&new, legacy),
+                    None => new,
+                }
+            }
             false => records(&old, &altered, redact),
         };
         // What does not start as records do is of a writer this crate cannot follow.
         let read = blocked || old.first() == Some(&0x1C);
         if (altered.is_empty() && !redact.any()) || new == old {
             continue;
+        }
+        if !blocked {
+            legacy = Some(if read { new.clone() } else { Vec::new() });
         }
         match read && !new.is_empty() {
             true => patch.set(tag, if blocked { 1 } else { 7 }, &new)?,
@@ -522,8 +682,27 @@ fn tiff(
 }
 
 /// Has EXIF's tags say what the `altered` fields do now, where it has them.
-fn sync(patch: &mut Patch, altered: &Altered) -> Result<()> {
+pub(super) fn sync(patch: &mut Patch, altered: &Altered) -> Result<()> {
     for (field, value) in altered {
+        if *field == Field::Position {
+            let latitude = match patch.directory(Some(GPS_IFD))? {
+                Some(at) => patch.tiff()?.ifd(at)?.has(2),
+                None => false,
+            };
+            if latitude {
+                let mut place = Revision::default();
+                match value {
+                    Some(FieldValue::Point(north, east)) => {
+                        let mut gps = Gps::default();
+                        (gps.latitude, gps.longitude) = (Some(*north), Some(*east));
+                        placed(None, &gps, &mut place)?;
+                    }
+                    _ => place.no_gps = true,
+                }
+                revise(patch, &place)?;
+            }
+            continue;
+        }
         // Windows's own, in UTF-16.
         let wide = match field {
             Field::Title => 0x9C9B,
@@ -566,10 +745,8 @@ fn sync(patch: &mut Patch, altered: &Altered) -> Result<()> {
                     word.to_be_bytes()
                 };
                 patch.set(tag, 3, &word)?;
-                // The count is of values, not bytes.
-                let e = patch.tiff()?.ifd(first)?.find(tag);
-                let e = e.ok_or("TIFF tag went missing")?;
-                patch.store(e.field - 4, 1, 4)?;
+                // It may have moved.
+                let first = patch.tiff()?.first_ifd;
                 patch.remove(first, &[PERCENT])?;
             }
             Some(value) => {
@@ -585,7 +762,7 @@ fn sync(patch: &mut Patch, altered: &Altered) -> Result<()> {
 
 /// Takes out what `redact` names. With `main`, the first directory's own XMP, IPTC and Photoshop
 /// blocks stay, for [`tiff`] to write again without it.
-fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
+pub(super) fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
     let tables = patch.tables()?;
     let first = patch.tiff()?.first_ifd;
     for (at, entries) in &tables {
@@ -593,7 +770,7 @@ fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
         if has(LAYERS_TAG) {
             return Err(unsafe_to("Photoshop's layers cannot be searched"));
         }
-        let mut gone = vec![MAKER_NOTE, PRIVATE_DATA, PRIVATE_SAFETY];
+        let mut gone = vec![MAKER_NOTE, PRIVATE_DATA, PRIVATE_SAFETY, credentials::TAG];
         if !main || *at != first {
             gone.extend([XMP_TAG, IPTC_TAG, PHOTOSHOP_TAG]);
         }
@@ -601,16 +778,7 @@ fn redact_tiff(patch: &mut Patch, redact: Redact, main: bool) -> Result<()> {
             gone.extend(IDENTIFIERS);
         }
         if redact.location && has(GPS_IFD) {
-            for place in patch.numbers(&(*at, entries.clone()), GPS_IFD) {
-                let gps: Vec<u16> = patch
-                    .tiff()?
-                    .ifd(place)?
-                    .entries()
-                    .iter()
-                    .map(|e| e.tag)
-                    .collect();
-                patch.remove(place, &gps)?;
-            }
+            patch.remove_gps(*at)?;
             gone.push(GPS_IFD);
         }
         // A picture in a JPEG of its own has metadata of its own.
@@ -679,6 +847,7 @@ fn jpeg(
     bytes: &[u8],
     change: impl FnOnce(&mut Xmp) -> Result<()>,
     redact: Redact,
+    revision: &Revision,
 ) -> Result<Vec<u8>> {
     let segments = jpeg_file::segments(bytes);
     let scan = segments.last().filter(|s| s.marker == jpeg_file::SOS);
@@ -699,7 +868,7 @@ fn jpeg(
         same = long.iter().all(|p| xmp.properties.contains(p));
         Ok(())
     };
-    let (xmp, altered) = changed(main.first().copied(), &long, change, redact)?;
+    let (xmp, altered) = changed(main.first().copied(), &long, change, redact, revision)?;
     let mut head = vec![0xFF, 0xD8];
     // Those segments stay as they are, if what is left has room in the first.
     let mut own = xmp.clone();
@@ -726,8 +895,20 @@ fn jpeg(
         })
         .count();
     let mut directory = None;
+    let mut none = !segments
+        .iter()
+        .any(|s| s.marker == APP1 && bytes[s.start..s.end].starts_with(jpeg_file::EXIF));
+    let signed = match revision.unsigned {
+        true => credentials::numbers(bytes),
+        false => Vec::new(),
+    };
     for s in &segments {
         if place == 0 {
+            if std::mem::take(&mut none)
+                && let Some(exif) = chunked::exif_as(None, &altered, redact, revision)?
+            {
+                add(&mut head, APP1, &[jpeg_file::EXIF, &exif])?;
+            }
             for packet in &packets {
                 add(&mut head, APP1, &[packet])?;
             }
@@ -742,18 +923,12 @@ fn jpeg(
             APP1 if !stays && body.starts_with(jpeg_file::EXTENDED_XMP) => {}
             APP1 if body.starts_with(jpeg_file::EXIF) => {
                 let exif = &body[jpeg_file::EXIF.len()..];
-                let new = match altered.is_empty() && !redact.any() {
-                    true => exif.to_vec(),
-                    false => {
-                        let mut patch = Patch::new(exif)?;
-                        if redact.any() {
-                            redact_tiff(&mut patch, redact, false)?;
-                        }
-                        sync(&mut patch, &altered)?;
-                        patch.bytes
-                    }
-                };
-                add(&mut head, APP1, &[jpeg_file::EXIF, &new])?;
+                let new = chunked::exif_as(Some(exif), &altered, redact, revision)?;
+                add(
+                    &mut head,
+                    APP1,
+                    &[jpeg_file::EXIF, &new.unwrap_or_default()],
+                )?;
             }
             APP13 if body.starts_with(jpeg_file::PHOTOSHOP) => {
                 let new = blocks(&body[jpeg_file::PHOTOSHOP.len()..], &altered, redact);
@@ -762,6 +937,7 @@ fn jpeg(
                 }
             }
             _ if redact.any() && !is_harmless(bytes, s) => {}
+            marker if credentials::is_part(marker, body, &signed) => {}
             marker => {
                 if marker == APP2 && body.starts_with(MPF) {
                     directory = Some((s.start + MPF.len(), head.len() + 4 + MPF.len()));

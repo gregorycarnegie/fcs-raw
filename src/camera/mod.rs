@@ -11,7 +11,7 @@ pub(crate) mod fuji;
 mod hasselblad;
 pub(crate) mod headerless;
 mod kodak;
-mod leaf;
+pub(crate) mod leaf;
 pub(crate) mod light;
 pub(crate) mod minolta;
 pub(crate) mod nikon;

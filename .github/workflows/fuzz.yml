@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [raw, metadata, edit]
+        target: [raw, metadata, edit, capi]
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'schedule' && 80 || 15 }}
     steps:

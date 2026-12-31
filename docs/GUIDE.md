@@ -90,15 +90,26 @@ does not end up with more threads than the pool has.
 ## What stays the same
 
 The crate follows [Semantic Versioning](https://semver.org). Before 1.0, a release that breaks the API
-raises the second number. Types that are likely to grow are `#[non_exhaustive]`.
+raises the second number. Types that are likely to grow are `#[non_exhaustive]`: build them from their
+`Default` and set fields, and give a `match` a `_` arm. Those without it are complete as they are, such as `Rgb8`,
+`Mix` and `Join`. `cargo semver-checks` compares each release with the last.
 
 | What | Promise |
 |---|---|
 | Samples of a `Raw` | Exact: they change only to fix a wrong decode, which the changelog says |
-| A saved recipe | Opens in every later release, and keeps its look |
+| A saved recipe | Opens in every later release, and keeps its look, within 2 of 65535: [those of 0.2.0 and 0.3.0](../tests/recipes) are rendered in each test run on Windows, Linux and macOS |
+| A render, whole or in parts, by any cache size | The same, within 1/50,000 of white. A `Control` changes nothing but when it ends |
+| A render on a [graphics card](BINDINGS.md#graphics-card) | Within one 8-bit level, or 1/10,000 of white |
+| JPEG, PNG, TIFF, JPEG XL and OpenEXR files | The picture and its metadata. Not the bytes: an encoder may improve |
 | `Raw::develop`'s picture | May improve between releases; the changelog says when it does |
 | Sidecars and changed copies | What this crate does not know in them is kept |
 | Oldest Rust | In `Cargo.toml`; raising it raises the second number |
+| The [C interface](BINDINGS.md#c) | Has a version of its own, `FCS_ABI`: within a major, functions are only added |
+| The [Python module](BINDINGS.md#python) | Its package's version, by the same rules as this crate's. Python 3.11 and later by one stable ABI |
+| Recipes, in C and Python too | `PARAMS_VERSION`, whichever release wrote them. It is of the settings, not of any of the interfaces |
+
+Every combination of the features `edit`, `export`, `icc`, `jxl` and `metadata` builds, and none changes what
+another part does: without `jxl`, a DNG compressed that way is `Unsupported`.
 
 ## Recipes over time
 

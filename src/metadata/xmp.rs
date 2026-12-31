@@ -24,6 +24,8 @@ pub mod ns {
     pub const AUX: &str = "http://ns.adobe.com/exif/1.0/aux/";
     pub const IPTC_CORE: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
     pub const IPTC_EXT: &str = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/";
+    /// PLUS's, for licences.
+    pub const PLUS: &str = "http://ns.useplus.org/ldf/xmp/1.0/";
     pub const DIGIKAM: &str = "http://www.digikam.org/ns/1.0/";
     /// This crate's own, for edit recipes.
     pub const FCS_RAW: &str = "https://github.com/gregorycarnegie/fcs-raw/ns/1.0/";
@@ -31,7 +33,7 @@ pub mod ns {
 
 const META: &str = "adobe:ns:meta/";
 /// The prefixes everyone uses; a file may have used others for the same namespaces.
-const PREFIXES: [(&str, &str); 23] = [
+const PREFIXES: [(&str, &str); 31] = [
     (META, "x"),
     (ns::RDF, "rdf"),
     (ns::XMP, "xmp"),
@@ -49,9 +51,21 @@ const PREFIXES: [(&str, &str); 23] = [
     (ns::AUX, "aux"),
     (ns::IPTC_CORE, "Iptc4xmpCore"),
     (ns::IPTC_EXT, "Iptc4xmpExt"),
+    (ns::PLUS, "plus"),
     (ns::DIGIKAM, "digiKam"),
     (ns::FCS_RAW, "fcsraw"),
     ("http://ns.adobe.com/xap/1.0/sType/ResourceEvent#", "stEvt"),
+    ("http://ns.adobe.com/xap/1.0/sType/ResourceRef#", "stRef"),
+    // Of regions, which some programs look for by these letters too.
+    (
+        "http://www.metadataworkinggroup.com/schemas/regions/",
+        "mwg-rs",
+    ),
+    ("http://ns.adobe.com/xmp/sType/Area#", "stArea"),
+    ("http://ns.adobe.com/xap/1.0/sType/Dimensions#", "stDim"),
+    ("http://ns.microsoft.com/photo/1.2/", "MP"),
+    ("http://ns.microsoft.com/photo/1.2/t/RegionInfo#", "MPRI"),
+    ("http://ns.microsoft.com/photo/1.2/t/Region#", "MPReg"),
     // Of JPEGs with a gain map, whose readers look for these letters.
     ("http://ns.adobe.com/hdr-gain-map/1.0/", "hdrgm"),
     ("http://ns.google.com/photos/1.0/container/", "Container"),

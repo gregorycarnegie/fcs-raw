@@ -13,7 +13,7 @@
 //! ```
 //!
 //! Decoding and developing are always there. The features `edit`, `export`, `icc`, `jxl` (reading
-//! DNGs compressed with JPEG XL) and `metadata` are on by default, and add the rest.
+//! JPEG XL, alone and in DNGs) and `metadata` are on by default, and add the rest.
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Helpers of a part left out by its feature; CI looks for dead code with every part in.
@@ -44,6 +44,7 @@ mod metadata;
 mod orient;
 #[cfg(test)]
 mod pinned;
+mod raster;
 mod raw;
 mod rendered;
 #[cfg(test)]
@@ -81,8 +82,8 @@ pub fn decode(bytes: &[u8]) -> Result<Raw> {
 }
 
 /// Decode a RAW file's full-resolution image, refusing images over `max_pixels`: a DNG, or
-/// a camera maker's own format. A JPEG, a Casio CAM file, or a RAW file compressed with bzip2,
-/// opens too.
+/// a camera maker's own format. A RAW file compressed with bzip2 opens too, and so does a finished
+/// picture: a JPEG, a Casio CAM file, a PNG, a TIFF or a JPEG XL ([`Source::Rendered`]).
 pub fn decode_within(bytes: &[u8], max_pixels: usize) -> Result<Raw> {
     // Every decoder's `w.saturating_mul(h) > max_pixels` then refuses a product that saturates,
     // and a few samples or bytes per pixel still fit in a usize.
@@ -116,6 +117,11 @@ fn decode_image(bytes: &[u8], format: Format, max_pixels: usize) -> Result<Raw> 
         Format::Jpeg => headerless::decode_within(bytes, max_pixels)
             .or_else(|_| rendered::jpeg(bytes, max_pixels)),
         Format::Cam => rendered::cam(bytes, max_pixels),
+        Format::Png => raster::png(bytes, max_pixels),
+        // Two bytes tell a stream alone, and samples may start with them.
+        Format::Jxl => raster::jxl(bytes, max_pixels)
+            .or_else(|e| headerless::decode_within(bytes, max_pixels).map_err(|_| e)),
+        Format::Tiff if raster::is_finished_tiff(bytes) => raster::tiff(bytes, max_pixels),
         Format::Tiff => camera::decode_within(bytes, max_pixels),
         Format::Headerless => headerless::decode_within(bytes, max_pixels),
     }

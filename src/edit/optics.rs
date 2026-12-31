@@ -3,7 +3,7 @@
 
 use super::params::OpticsParams;
 use crate::dng::opcodes::Warp;
-use crate::raw::Raw;
+use crate::raw::{Raw, between, filling};
 use crate::xml::{self, Element};
 use crate::{Error, LensProfile, Result};
 
@@ -23,18 +23,53 @@ pub struct Shooting {
     pub crop_factor: f32,
 }
 
+/// Where a fisheye lens puts light that comes in at an angle: how far from the picture's centre.
+///
+/// A lens that keeps straight lines straight puts it at the tangent of the angle, which no picture
+/// is large enough for near a right angle. See [`LensProfile::straightened`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Projection {
+    /// As far out as the angle: Lensfun's `fisheye`.
+    Equidistant,
+    /// By the sine of half the angle, which keeps areas as they are: most fisheyes for full frame.
+    Equisolid,
+    /// By the angle's sine.
+    Orthographic,
+    /// By the tangent of half the angle, which keeps small shapes as they are.
+    Stereographic,
+    /// As M. Thoby measured Nikon's 10.5 mm lens.
+    Thoby,
+}
+
+impl Projection {
+    /// What Lensfun calls it. Its other types are of no fisheye.
+    fn of_lensfun(name: &str) -> Option<Self> {
+        Some(match name {
+            "fisheye" => Self::Equidistant,
+            "equisolid" => Self::Equisolid,
+            "orthographic" => Self::Orthographic,
+            "stereographic" => Self::Stereographic,
+            "fisheye_thoby" => Self::Thoby,
+            _ => return None,
+        })
+    }
+
+    /// How far out light at `angle` lands, in focal lengths.
+    fn out(self, angle: f64) -> f64 {
+        match self {
+            Self::Equidistant => angle,
+            Self::Equisolid => 2.0 * (angle / 2.0).sin(),
+            Self::Orthographic => angle.sin(),
+            Self::Stereographic => 2.0 * (angle / 2.0).tan(),
+            Self::Thoby => 1.47 * (0.713 * angle).sin(),
+        }
+    }
+}
+
 /// How long `at` is. `f64::hypot` is a slow call, for numbers far larger than a picture's.
 fn far([x, y]: [f64; 2]) -> f64 {
     (x * x + y * y).sqrt()
-}
-
-/// `values` at `at` steps, held to their ends.
-fn between(values: &[f32], at: f64) -> f64 {
-    let last = values.len() - 1;
-    let at = at.clamp(0.0, last as f64);
-    let i = (at as usize).min(last.saturating_sub(1));
-    let (a, b) = (f64::from(values[i]), f64::from(values[(i + 1).min(last)]));
-    a + (b - a) * (at - i as f64)
 }
 
 /// One measurement of a profile: its focal length, what else it was made at, and its numbers.
@@ -70,12 +105,109 @@ fn measured_at(measured: &[Measured], focal: f32, at: [f32; 2]) -> Option<Vec<f3
 impl LensProfile {
     /// The profile of `lens` in a Lensfun database file (`xml`), for a picture `w` x `h` taken as
     /// `shooting` says. Between focal lengths its numbers are taken to change evenly.
+    ///
+    /// A fisheye's picture stays a fisheye's: see [`LensProfile::straight_from_lensfun`].
     pub fn from_lensfun(
         xml: &str,
         lens: &str,
         shooting: Shooting,
-        (w, h): (u32, u32),
+        size: (u32, u32),
     ) -> Result<Self> {
+        Ok(Self::of_lensfun(xml, lens, shooting, size)?.0)
+    }
+
+    /// As [`LensProfile::from_lensfun`], and the picture of a lens the file says is a fisheye is
+    /// [straightened](LensProfile::straightened).
+    pub fn straight_from_lensfun(
+        xml: &str,
+        lens: &str,
+        shooting: Shooting,
+        size: (u32, u32),
+    ) -> Result<Self> {
+        let (profile, fisheye) = Self::of_lensfun(xml, lens, shooting, size)?;
+        match fisheye {
+            Some((projection, focal_length)) => {
+                let shooting = Shooting {
+                    focal_length,
+                    ..shooting
+                };
+                profile.straightened(projection, shooting, size)
+            }
+            None => Ok(profile),
+        }
+    }
+
+    /// This profile, for a fisheye lens of `projection`, made to draw straight lines straight as
+    /// well: a picture `w` x `h` taken as `shooting` says, of which the focal length and the crop
+    /// factor count.
+    ///
+    /// The corners are drawn out and partly lost, and the middle shrinks, to half its size at
+    /// most, so that as much as can be is kept without an empty edge.
+    pub fn straightened(
+        self,
+        projection: Projection,
+        shooting: Shooting,
+        size: (u32, u32),
+    ) -> Result<Self> {
+        /// Half the diagonal of a 36 x 24 mm sensor.
+        const HALF: f64 = 21.633_307_652_783_937;
+        let crop = f64::from(shooting.crop_factor);
+        self.flattened(
+            projection,
+            f64::from(shooting.focal_length) * crop / HALF,
+            size,
+        )
+    }
+
+    /// [`LensProfile::straightened`] for a focal length counted in half diagonals.
+    fn flattened(self, projection: Projection, focal: f64, (w, h): (u32, u32)) -> Result<Self> {
+        if !(0.01..1000.0).contains(&focal) {
+            return Err("fisheye lens has no focal length".into());
+        }
+        let bent = self.distortion.as_ref();
+        // Where channel `c` of what belongs `r` out is, for a straight picture of focal length
+        // `new`.
+        let source = |c: usize, r: f64, new: f64| {
+            let out = projection.out((r / new).atan()) * focal;
+            let bend = bent.map_or(1.0, |t| between(&t[c], out * (t[c].len() - 1) as f64));
+            out * bend
+        };
+        let (wide, high) = (f64::from(w.max(1)), f64::from(h.max(1)));
+        let short = wide.min(high) / wide.hypot(high);
+        // A shorter focal length shows more. The middle of the long sides is the first to run out.
+        let (mut out, mut fits) = (focal / 2.0, focal * 2.0);
+        if source(1, short, out) <= short {
+            fits = out;
+        }
+        for _ in 0..40 {
+            let middle = (out + fits) / 2.0;
+            if source(1, short, middle) <= short {
+                fits = middle;
+            } else {
+                out = middle;
+            }
+        }
+        let table = |c| {
+            // The middle itself is a limit.
+            let step = |i| (i as f64 / STEPS as f64).max(1e-6);
+            let step = |i| (source(c, step(i), fits) / step(i)) as f32;
+            (0..=STEPS).map(step).collect()
+        };
+        Self {
+            distortion: Some(std::array::from_fn(table)),
+            ..self
+        }
+        .checked()
+    }
+
+    /// What a Lensfun file says of `lens`, and how a fisheye projects, with its focal length in
+    /// millimetres.
+    fn of_lensfun(
+        xml: &str,
+        lens: &str,
+        shooting: Shooting,
+        (w, h): (u32, u32),
+    ) -> Result<(Self, Option<(Projection, f32)>)> {
         let root = xml::parse(xml)?;
         let text = |e: &Element, name: &str| -> Option<String> {
             // Without a language, for the name every language has.
@@ -193,15 +325,26 @@ impl LensProfile {
                 ratio,
             )
         });
-        Self {
+        let kind = text(entry, "type").and_then(|t| Projection::of_lensfun(&t));
+        let fisheye = kind.map(|kind| {
+            // The length measured in the middle, where the bend has its part too.
+            let real = calibration
+                .all("distortion")
+                .filter_map(|e| Some((focal(e)?, [0.0; 2], vec![number(e, "real-focal")?])));
+            let real = measured_at(&real.collect::<Vec<_>>(), shooting.focal_length, [0.0; 2]);
+            let middle = bend.as_ref().map_or(1.0, |f| f(0.0)) as f32;
+            (kind, real.map_or(shooting.focal_length, |k| k[0] / middle))
+        });
+        let profile = Self {
             name: text(entry, "model").unwrap_or_default(),
             distortion,
             vignetting,
-        }
-        .checked()
+        };
+        Ok((profile.checked()?, fisheye))
     }
 
     /// The profile in an Adobe LCP file (`xml`), for a picture `w` x `h` taken as `shooting` says.
+    /// A fisheye's picture is [straightened](LensProfile::straightened).
     pub fn from_lcp(xml: &str, shooting: Shooting, (w, h): (u32, u32)) -> Result<Self> {
         let root = xml::parse(xml)?;
         // Simple values are attributes in some files and elements in others.
@@ -225,6 +368,7 @@ impl LensProfile {
             .ok_or("LCP lens profile is empty")?;
         let mut name = String::new();
         let mut measured = (Vec::<Measured>::new(), Vec::<Measured>::new());
+        let mut fisheye = false;
         for item in list.all("li") {
             let item = item.all("Description").next().unwrap_or(item);
             if name.is_empty() {
@@ -246,8 +390,12 @@ impl LensProfile {
                     .unwrap_or(f32::INFINITY)
                     .max(0.01),
             ];
-            // A fisheye's model is another one, and it is not read.
-            let Some(model) = part(item, "PerspectiveModel") else {
+            // A fisheye's numbers are the same ones, by the angle in place of its tangent.
+            let Some(model) = part(item, "PerspectiveModel").or_else(|| {
+                let model = part(item, "FisheyeModel")?;
+                fisheye = true;
+                Some(model)
+            }) else {
                 continue;
             };
             let radial = |e: &Element| {
@@ -293,7 +441,8 @@ impl LensProfile {
         };
         let bent = measured_at(&measured.0, shooting.focal_length, at);
         let light = measured_at(&measured.1, shooting.focal_length, at);
-        Self {
+        let focal = bent.as_ref().map(|k| 1.0 / by(k[0]));
+        let profile = Self {
             name,
             distortion: bent.map(|k| {
                 let by = by(k[0]);
@@ -313,8 +462,11 @@ impl LensProfile {
                 })
             }),
             vignetting: light.map(|k| steps(&|r| sum(&k[1..], r * by(k[0])))),
+        };
+        match focal.filter(|_| fisheye) {
+            Some(focal) => profile.flattened(Projection::Equidistant, focal, (w, h)),
+            None => profile.checked(),
         }
-        .checked()
     }
 
     /// Refuses a profile that would fold the picture over or make light of none.
@@ -370,42 +522,13 @@ impl Lens {
         };
         // The file's own distortion fills the picture as its writer meant it to.
         if lens.bent.is_some() || lens.barrel != 0.0 {
-            lens.zoom = lens.filling([w / 2.0, h / 2.0]);
+            let centre = lens.centre;
+            lens.zoom = filling([w / 2.0, h / 2.0], |c, p| {
+                let from = lens.source(c, [0, 1].map(|k| centre[k] + p[k]));
+                [0, 1].map(|k| from[k] - centre[k])
+            });
         }
         lens
-    }
-
-    /// The least [`Lens::zoom`] that finds every point of the picture's edge inside it, `half` its
-    /// size.
-    fn filling(&self, half: [f64; 2]) -> f64 {
-        const POINTS: usize = 32;
-        let inside = |p: [f64; 2], zoom: f64| {
-            let at = [0, 1].map(|k| self.centre[k] + p[k] / zoom);
-            (0..3).all(|c| {
-                let from = self.source(c, at);
-                (0..2).all(|k| (from[k] - self.centre[k]).abs() <= half[k] + 0.5)
-            })
-        };
-        // A quarter of the edge stands for all: the profile is the same all round.
-        let edge = (0..=POINTS).flat_map(|i| {
-            let part = i as f64 / POINTS as f64;
-            [[half[0], half[1] * part], [half[0] * part, half[1]]]
-        });
-        edge.fold(0.5, |least, p| {
-            if inside(p, least) {
-                return least;
-            }
-            let (mut out, mut fits) = (least, 2.0);
-            for _ in 0..24 {
-                let middle = (out + fits) / 2.0;
-                if inside(p, middle) {
-                    fits = middle;
-                } else {
-                    out = middle;
-                }
-            }
-            fits
-        })
     }
 
     /// Whether the picture's pixels stay where they are.
@@ -557,6 +680,133 @@ mod tests {
             LensProfile::from_lcp("<a/>", SHOT, (300, 200)),
             err(anything())
         );
+    }
+
+    /// A lens over the whole of a picture 3000 x 2000, with nothing but `profile`.
+    fn lens(profile: &LensProfile) -> Lens {
+        let one = crate::Rgb8 {
+            width: 1,
+            height: 1,
+            pixels: vec![0; 3],
+        };
+        let mut raw = crate::rendered::linear(&one, 1);
+        (raw.crop, raw.active_area) = ((0, 0, 3000, 2000), (0, 0, 3000, 2000));
+        Lens::new(&raw, Some(profile), &OpticsParams::default())
+    }
+
+    /// What a straight picture shows is where the fisheye's own formula says that direction went,
+    /// with no edge of it empty and none of the short side lost.
+    #[gtest]
+    fn a_fisheyes_lines_are_straightened() {
+        type Angle = fn(f64) -> f64;
+        // The angle of light found so far out, in focal lengths: each formula solved for it.
+        let all: [(Projection, &str, Angle); 5] = [
+            (Projection::Equidistant, "fisheye", |r| r),
+            (Projection::Equisolid, "equisolid", |r| {
+                2.0 * (r / 2.0).asin()
+            }),
+            (Projection::Orthographic, "orthographic", f64::asin),
+            (Projection::Stereographic, "stereographic", |r| {
+                2.0 * (r / 2.0).atan()
+            }),
+            (Projection::Thoby, "fisheye_thoby", |r| {
+                (r / 1.47).asin() / 0.713
+            }),
+        ];
+        let shot = |focal_length| Shooting {
+            focal_length,
+            crop_factor: 1.0,
+            ..SHOT
+        };
+        let half = 3000f64.hypot(2000.0) / 2.0;
+        let flat = LensProfile {
+            name: String::new(),
+            distortion: None,
+            vignetting: None,
+        };
+        for (projection, name, angle) in all {
+            let focal = 16.0 / 21.6333 * half;
+            let profile = flat
+                .clone()
+                .straightened(projection, shot(16.0), (300, 200));
+            let profile = profile.unwrap();
+            let lens = lens(&profile);
+            expect_that!(lens.zoom, near(1.0, 0.01), "{name}");
+            // In the middle of the long side the picture ends where the fisheye's does.
+            let [_, y] = lens.source(1, [1500.0, 0.0]);
+            expect_that!(y, near(0.0, 0.7), "{name}");
+            // By direction, x and y over z: a straight picture's are even steps.
+            let seen = |x: f64, y: f64| {
+                let [x, y] = lens.source(1, [x, y]);
+                let [x, y] = [x - 1500.0, y - 1000.0];
+                let r = x.hypot(y).max(1e-9);
+                let to = angle(r / focal).tan() / r;
+                [x * to, y * to]
+            };
+            let step = seen(1501.0, 1000.0)[0];
+            for (x, y) in [(200.0, 300.0), (2900.0, 50.0), (1500.0, 1800.0), (5.0, 5.0)] {
+                let [across, down] = seen(x, y);
+                expect_that!(across / step, near(x - 1500.0, 1.0), "{name} {x} {y}");
+                expect_that!(down / step, near(y - 1000.0, 1.0), "{name} {x} {y}");
+            }
+
+            // Lensfun's file by its type, and one with a bend and the length measured.
+            let file = |inside: &str| {
+                format!(
+                    "<lensdatabase><lens><model>Z</model><type>{name}</type><cropfactor>1</cropfactor>\
+                     <calibration>{inside}</calibration></lens></lensdatabase>"
+                )
+            };
+            let of = |inside: &str, focal| {
+                LensProfile::straight_from_lensfun(&file(inside), "Z", shot(focal), (300, 200))
+            };
+            let green = |p: LensProfile| p.distortion.unwrap()[1].clone();
+            expect_that!(green(of("", 16.0).unwrap()), eq(&green(profile)));
+            let bend = r#"<distortion model="poly3" focal="16" k1="0.02""#;
+            let bent = green(of(&format!("{bend}/>"), 16.0).unwrap());
+            let real = format!(r#"{bend} real-focal="15.68"/>"#);
+            for (a, b) in bent.iter().zip(&green(of(&real, 16.0).unwrap())) {
+                expect_that!(*a, near(*b, 1e-5));
+            }
+            // Left as a fisheye's unless asked.
+            let left = LensProfile::from_lensfun(&file(""), "Z", shot(16.0), (300, 200));
+            expect_that!(left.unwrap().distortion, none());
+        }
+        for focal in [0.0, f32::NAN, f32::INFINITY, -8.0] {
+            let none = flat
+                .clone()
+                .straightened(Projection::Equisolid, shot(focal), (3, 2));
+            expect_that!(none, err(anything()), "{focal}");
+        }
+        // One that sees half the world on every side shows its middle at half its size.
+        let whole = flat.straightened(Projection::Equisolid, shot(8.0), (300, 200));
+        expect_that!(whole.unwrap().distortion.unwrap()[1][0], near(2.0, 1e-3));
+    }
+
+    /// Adobe's fisheye model goes by the angle.
+    #[gtest]
+    fn an_lcps_fisheye_is_straightened() {
+        let file = r#"<x><CameraProfiles><Seq><li FocalLength="35"><FisheyeModel
+            FocalLengthX="0.45" RadialDistortParam1="0.02" RadialDistortParam2="-0.01">
+            <ChromaticRedModel ScaleFactor="1.002"/></FisheyeModel></li></Seq></CameraProfiles></x>"#;
+        let p = LensProfile::from_lcp(file, SHOT, (300, 200)).unwrap();
+        let red = p.distortion.as_ref().unwrap()[0][0] / p.distortion.as_ref().unwrap()[1][0];
+        expect_that!(red, near(1.002, 1e-5));
+        let lens = lens(&p);
+        expect_that!(lens.zoom, near(1.0, 0.01));
+        // The angle from where it was found, by steps.
+        let focal = 0.45 * 3000.0;
+        let angle = |r: f64| {
+            let mut a = r / focal;
+            for _ in 0..50 {
+                a = r / focal / (1.0 + a * a * (0.02 - 0.01 * a * a));
+            }
+            a
+        };
+        let seen = |x: f64| angle(lens.source(1, [1500.0 + x, 1000.0])[0] - 1500.0).tan();
+        for x in [300.0, 900.0, 1490.0] {
+            expect_that!(seen(x) / seen(1.0), near(x, 1.0));
+        }
     }
 
     #[gtest]

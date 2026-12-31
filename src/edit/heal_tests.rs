@@ -341,3 +341,186 @@ fn spots_off_the_picture_or_of_no_size_are_refused() {
     let p = with(vec![spot()]);
     expect_that!(DevelopParams::from_json(&p.to_json()), ok(eq(&p)));
 }
+
+/// A bent wire across the picture, in pixels.
+const WIRE: [[f32; 2]; 4] = [[40.0, 60.0], [150.0, 95.0], [200.0, 80.0], [300.0, 170.0]];
+
+/// `light`'s photo, with a dark wire 6 pixels wide or without.
+fn wired(light: fn(f32, f32) -> [f32; 3], wire: bool) -> Raw {
+    plain_sensor(Some(Cfa::bayer(RGGB)), 360, 240, move |x, y| {
+        let far = WIRE.windows(2).map(|ends| {
+            let [a, b] = [ends[0], ends[1]];
+            let way = [b[0] - a[0], b[1] - a[1]];
+            let t = ((x - a[0]) * way[0] + (y - a[1]) * way[1]) / way[0].hypot(way[1]).powi(2);
+            let t = t.clamp(0.0, 1.0);
+            (x - a[0] - way[0] * t).hypot(y - a[1] - way[1] * t)
+        });
+        let on = wire && far.fold(f32::INFINITY, f32::min) < 3.0;
+        light(x, y).map(|v| v.exp() * if on { 0.2 } else { 1.0 })
+    })
+}
+
+fn stroke() -> Stroke {
+    Stroke {
+        points: WIRE.map(|[x, y]| [x / SIZE[0], y / SIZE[1]]).to_vec(),
+        from: [40.0 / SIZE[0], 25.0 / SIZE[1]],
+        radius: 8.0 / SIZE[0],
+        ..Stroke::default()
+    }
+}
+
+fn stroked(strokes: Vec<Stroke>) -> DevelopParams {
+    DevelopParams {
+        strokes,
+        ..DevelopParams::default()
+    }
+}
+
+#[rstest]
+#[case::slope(slope, 0.01)]
+#[case::saddle(saddle, 0.01)]
+fn a_wire_goes_without_a_trace(#[case] light: fn(f32, f32) -> [f32; 3], #[case] most: f32) {
+    let render = |wire, strokes| {
+        let editor = Editor::new(wired(light, wire));
+        let made = editor.render_linear(&stroked(strokes), &View::full(), &quiet());
+        made.unwrap()
+    };
+    let clean = render(false, vec![]);
+    assert_that!(apart(&render(true, vec![]), &clean), gt(0.1));
+    let healed = apart(&render(true, vec![stroke()]), &clean);
+    assert!(healed < most, "{healed}");
+}
+
+/// A stroke of one place is a spot, to the bit.
+#[gtest]
+fn a_stroke_of_one_place_is_a_spot() {
+    let raw = photo(true);
+    let editor = Editor::new(&raw);
+    let render = |p: &DevelopParams| editor.render(p, &View::full(), &quiet()).unwrap();
+    let s = spot();
+    let one = Stroke {
+        points: vec![s.at],
+        from: s.from,
+        radius: s.radius,
+        ..Stroke::default()
+    };
+    expect_that!(render(&stroked(vec![one])), eq(&render(&with(vec![s]))));
+    // One without any takes nothing out.
+    let none = render(&stroked(vec![Stroke::default()]));
+    expect_that!(none, eq(&render(&with(vec![]))));
+}
+
+#[rstest]
+#[case::plain(0.0, None)]
+#[case::turned(7.0, None)]
+#[case::small(-20.0, Some(200))]
+fn a_tile_has_the_strokes_of_the_whole(#[case] angle: f32, #[case] longest: Option<usize>) {
+    let raw = wired(saddle, true);
+    let mut p = stroked(vec![stroke()]);
+    p.frame.angle = angle;
+    let (roomy, mut tight) = (Editor::new(&raw), Editor::new(&raw));
+    tight.set_cache_limit(0);
+    let view = View {
+        longest,
+        ..View::full()
+    };
+    let whole = roomy.render(&p, &view, &quiet()).unwrap();
+    let (w, h) = (whole.width / 3, whole.height / 3);
+    for i in 0..9 {
+        let (x, y) = (i % 3 * w, i / 3 * h);
+        let part = tight.render(&p, &view.region((x, y, w, h)), &quiet());
+        for (j, row) in part.unwrap().pixels.chunks_exact(w * 3).enumerate() {
+            let of = &whole.pixels[((y + j) * whole.width + x) * 3..];
+            let same = row.iter().zip(of).all(|(a, b)| (a - b).abs() < 2e-5);
+            assert_that!(same, eq(true), "tile {i}, row {j}");
+        }
+    }
+}
+
+/// The place found is even, on the picture, and not on what is taken out already.
+#[gtest]
+fn a_source_is_found_beside_what_it_hides() {
+    // Stripes to the right of the dust, nothing to its left.
+    let raw = plain_sensor(Some(Cfa::bayer(RGGB)), 360, 240, |x, y| {
+        let off = (x - DUST[0]).hypot(y - DUST[1]) < DUST[2];
+        let stripes = if x > 150.0 && ((x / 6.0) as u32).is_multiple_of(2) {
+            0.4
+        } else {
+            1.0
+        };
+        let light = (0.2 + 0.2 * y / SIZE[1]) * stripes * if off { 0.6 } else { 1.0 };
+        [light, light * 0.8, light * 0.6]
+    });
+    let editor = Editor::new(&raw);
+    let radius = 18.0 / SIZE[0];
+    let at = [DUST[0] / SIZE[0], DUST[1] / SIZE[1]];
+    let mut params = with(vec![]);
+    let pixels = |[x, y]: [f32; 2]| [x * SIZE[0], y * SIZE[1]];
+    let mut found: Vec<[f32; 2]> = Vec::new();
+    for _ in 0..3 {
+        let from = editor.find_source(&params, &[at], radius).unwrap().unwrap();
+        let [x, y] = pixels(from);
+        expect_that!(x, all![gt(18.0), lt(133.0)], "{x} {y}");
+        expect_that!((x - DUST[0]).hypot(y - DUST[1]), gt(2.0 * 18.0));
+        for [a, b] in &found {
+            let far: f32 = (x - a).hypot(y - b);
+            expect_that!(far, gt(18.0 + 17.0));
+        }
+        found.push([x, y]);
+        // Taken out themselves, they are no place to take from.
+        params.spots.push(Spot {
+            at: from,
+            from: at,
+            radius,
+            ..Spot::default()
+        });
+    }
+    // A wire's too, and in a turned picture.
+    let raw = wired(saddle, true);
+    let editor = Editor::new(&raw);
+    let mut params = with(vec![]);
+    params.frame.angle = 10.0;
+    let wire = stroke();
+    let from = editor.find_source(&params, &wire.points, wire.radius);
+    let healed = Stroke {
+        from: from.unwrap().unwrap(),
+        ..wire
+    };
+    let clean = Editor::new(wired(saddle, false));
+    let of = |editor: &Editor<&Raw>, p: &DevelopParams| {
+        editor.render_linear(p, &View::full(), &quiet()).unwrap()
+    };
+    let clean = clean
+        .render_linear(&params, &View::full(), &quiet())
+        .unwrap();
+    params.strokes = vec![healed];
+    expect_that!(apart(&of(&editor, &params), &clean), lt(0.01));
+    // Nowhere to go, and nothing to go by.
+    expect_that!(editor.find_source(&params, &[[0.5, 0.5]], 0.4), ok(none()));
+    for (points, radius) in [
+        (vec![], 0.1),
+        (vec![[0.5, 1.5]], 0.1),
+        (vec![[0.5; 2]], 0.0),
+    ] {
+        expect_that!(
+            editor.find_source(&params, &points, radius),
+            err(anything())
+        );
+    }
+}
+
+#[gtest]
+fn strokes_off_the_picture_are_refused() {
+    let fine = |change: &dyn Fn(&mut Stroke)| {
+        let mut s = stroke();
+        change(&mut s);
+        stroked(vec![s]).check().is_ok()
+    };
+    expect_that!(fine(&|_| ()), eq(true));
+    expect_that!(fine(&|s| s.points[1] = [1.1, 0.5]), eq(false));
+    expect_that!(fine(&|s| s.points = vec![[0.5; 2]; 4097]), eq(false));
+    expect_that!(fine(&|s| s.from = [f32::NAN, 0.5]), eq(false));
+    expect_that!(fine(&|s| s.radius = 0.6), eq(false));
+    let p = stroked(vec![stroke()]);
+    expect_that!(DevelopParams::from_json(&p.to_json()), ok(eq(&p)));
+}

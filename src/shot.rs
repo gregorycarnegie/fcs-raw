@@ -6,6 +6,7 @@ use crate::camera::{arri, light, sigma, text};
 use crate::dng::UNIQUE_CAMERA_MODEL;
 use crate::metadata::xmp::{Xmp, ns};
 use crate::metadata::{ratio, words as plain};
+use crate::raster;
 use crate::tiff::tags::EXIF_IFD;
 use crate::tiff::{Ifd, Tiff};
 
@@ -79,6 +80,7 @@ impl Shot {
             Some(light::shot(bytes))
         } else {
             Tiff::of_jpeg(bytes)
+                .or_else(|| raster::exif(bytes))
                 .or_else(|| Tiff::new(bytes))
                 .and_then(|tiff| Self::of_tiff(&tiff))
         };

@@ -3,15 +3,17 @@
 //! that order.
 
 use super::curve::{Table, smooth};
+use super::effects::Effects;
 use super::guide::{self, Around, Guide};
+use super::lut::{self, Lut};
 use super::made_with::Colors;
 use super::mask::{Alpha, Ready};
-use super::mix::{self, Mixer};
+use super::mix::{self, Mixer, Primaries};
 use super::params::{DevelopParams, Display, Highlights, LocalEdit, Rendering, ToneParams};
-use super::tone::{GREY, Mapping, Tone};
+use super::tone::{GREY, Hdr, Mapping, Tone};
 use super::white::{self, Balance};
 use crate::develop::color::{self, HueSatMap, Matrix};
-use crate::develop::{CLIPPING, DNG_TONE_CURVE, balance, exposed, fit, rebuilt};
+use crate::develop::{CLIPPING, DNG_TONE_CURVE, KNEE, balance, exposed, fit, rebuilt};
 use crate::dng::opcodes::RowOp;
 use crate::raw::ColorSource;
 use crate::{ColorProfile, ColorSpace, Error, GainTableMap, Raw, Result};
@@ -172,6 +174,16 @@ pub(super) struct Local<'a> {
     pub tone: Tone,
     /// What its warmth and tint multiply each channel by.
     pub colour: [f32; 3],
+    pub curve: Option<Table>,
+}
+
+/// What an [`Editor`](super::Editor) was given besides the picture, and the size it is rendered at.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Given<'a> {
+    pub profile: Option<&'a ColorProfile>,
+    pub alphas: &'a [(String, Alpha)],
+    pub lut: Option<&'a Lut>,
+    pub size: (usize, usize),
 }
 
 /// Where a pixel is.
@@ -179,6 +191,8 @@ pub(super) struct Local<'a> {
 pub(crate) struct Place {
     /// In the upright frame, as fractions of it.
     pub upright: [f64; 2],
+    /// In the rendered picture, as fractions of it.
+    pub shown: [f64; 2],
     /// In the active area once the lens is corrected, in pixels, and where it was before.
     pub corrected: [f64; 2],
     pub source: [f64; 2],
@@ -216,6 +230,10 @@ pub(crate) struct Look<'a> {
     pub(super) tone: Tone,
     pub(super) local: Vec<Local<'a>>,
     pub(super) mapping: Option<Mapping>,
+    pub(super) hdr: Option<Hdr>,
+    pub(super) primaries: Option<Primaries>,
+    pub(super) lut: Option<lut::Ready<'a>>,
+    pub(super) effects: Effects,
     pub(super) curves: Vec<Table>,
     pub(super) channels: [Option<Table>; 3],
     pub(super) mixer: Mixer,
@@ -239,14 +257,13 @@ pub(crate) fn needs_guide(params: &DevelopParams, scene: bool) -> bool {
 impl<'a> Look<'a> {
     pub fn new(
         raw: &'a Raw,
-        given: Option<&'a ColorProfile>,
+        given: Given<'a>,
         params: &'a DevelopParams,
         guide: Option<Arc<Guide>>,
-        alphas: &'a [(String, Alpha)],
         space: ColorSpace,
         scene: bool,
     ) -> Result<Self> {
-        let colours = Colours::new(raw, given, params)?;
+        let colours = Colours::new(raw, given.profile, params)?;
         let coloured = raw.cfa.is_some() || raw.cpp == 3;
         let of = |neutral| if coloured { balance(neutral) } else { [1.0; 3] };
         let (own, new) = (of(raw.neutral), of(colours.white.neutral));
@@ -262,13 +279,14 @@ impl<'a> Look<'a> {
             let third = |v: f32| (v / 3.0).exp2();
             Local {
                 edit,
-                mask: Ready::new(&edit.mask, w as f32, h as f32, alphas),
+                mask: Ready::new(&edit.mask, w as f32, h as f32, given.alphas),
                 tone: Tone::new(&edit.tone),
                 colour: [
                     third(edit.warmth / 2.0 + edit.tint / 3.0),
                     third(-edit.tint * 2.0 / 3.0),
                     third(-edit.warmth / 2.0 + edit.tint / 3.0),
                 ],
+                curve: edit.curve.table(),
             }
         });
         let tone_curve = colours.tone.as_deref().map(color::tone_table);
@@ -283,6 +301,18 @@ impl<'a> Look<'a> {
             let at = (1..curve.len()).find(shown).unwrap_or(1);
             (GREY * (curve.len() - 1) as f32 / at as f32).clamp(0.25, 8.0)
         });
+        let most = match params.sensor.highlights == Highlights::Clip {
+            true => 1.0,
+            false => new.iter().copied().fold(1.0, f32::max),
+        };
+        let hdr = match &params.display {
+            Display::Hdr(display) => {
+                let top = most * baseline * lift;
+                Some(Hdr::new(display, tone_curve.as_deref(), KNEE, top))
+            }
+            _ => None,
+        };
+        let lut = params.color.lut.as_ref();
         Ok(Self {
             raw,
             guide,
@@ -310,6 +340,11 @@ impl<'a> Look<'a> {
             tone: Tone::new(&params.tone),
             local: local.collect(),
             mapping: Mapping::new(&params.display),
+            hdr,
+            primaries: Primaries::new(&params.color.calibration),
+            // The editor refuses to render without the one that is named.
+            lut: lut.zip(given.lut).map(|(p, lut)| lut::Ready::new(lut, p)),
+            effects: Effects::new(&params.effects, given.size),
             curves: curves.into_iter().flatten().collect(),
             channels: [0, 1, 2].map(|c| params.curves.channels[c].table()),
             mixer: Mixer::new(&params.color),
@@ -332,6 +367,7 @@ impl<'a> Look<'a> {
             || !self.local.is_empty()
             || self.gains.is_some()
             || !self.late.is_empty()
+            || !self.scene && (self.effects.has_vignette() || self.effects.has_grain())
     }
 
     /// The brightest there can be.
@@ -384,9 +420,41 @@ impl<'a> Look<'a> {
         }
     }
 
-    /// Camera colour `p`, balanced as shot, as the picture's, linear light of its space; `at` is
-    /// where it is, for a [`Look`] that is placed.
-    pub fn pixel(&self, p: [f32; 3], at: Option<&Place>) -> [f32; 3] {
+    /// How much of each local edit a pixel gets that has the balanced light `q`, before the exposure.
+    #[inline(always)]
+    fn weigh(&self, q: [f32; 3], at: &Place, weights: &mut [f32]) {
+        let lift = self.baseline * self.lift;
+        let ranged = |l: &Local| l.edit.mask.luminance.is_some() || l.edit.mask.hue.is_some();
+        let (light, hue) = match self.local.iter().any(ranged) {
+            true => {
+                let c = color::apply(&self.to_prophoto, q.map(|v| v * lift));
+                let lab = mix::lab(color::apply(&self.to_srgb, c));
+                let light = super::tone::lit(c).clamp(0.0, 1.0);
+                (color::srgb_encode(light), mix::hue(lab))
+            }
+            false => (0.0, (0.0, 0.0)),
+        };
+        let place = at.upright.map(|v| v as f32);
+        for (l, weight) in self.local.iter().zip(weights) {
+            *weight = l.mask.weight(l.mask.place(place), light, hue);
+        }
+    }
+
+    /// How much of each local edit camera colour `p` gets at `at`: as [`Look::pixel`] has it.
+    pub fn weights(&self, p: [f32; 3], at: &Place, weights: &mut [f32]) {
+        self.weigh(self.balanced(p, Some(at)).0, at, weights);
+    }
+
+    /// How much of local edit `index` a pixel at `at` gets, whose mask goes by places alone.
+    pub fn weight_of(&self, index: usize, at: &Place) -> f32 {
+        let mask = &self.local[index].mask;
+        mask.weight(mask.place(at.upright.map(|v| v as f32)), 0.0, (0.0, 0.0))
+    }
+
+    /// Camera colour `p` in balanced light, with what clipped seen to and the lens's darkening made up
+    /// for; and what is about it.
+    #[inline(always)]
+    fn balanced(&self, p: [f32; 3], at: Option<&Place>) -> ([f32; 3], Around) {
         let around = match (&self.guide, at) {
             (Some(guide), Some(at)) => guide.at(at.source),
             _ => Around::default(),
@@ -398,6 +466,13 @@ impl<'a> Look<'a> {
             let [x, y] = at.corrected.map(|v| v.max(0.0) as usize);
             self.late.iter().for_each(|op| op(y, x, &mut q));
         }
+        (q, around)
+    }
+
+    /// Camera colour `p`, balanced as shot, as the picture's, linear light of its space; `at` is
+    /// where it is, for a [`Look`] that is placed.
+    pub fn pixel(&self, p: [f32; 3], at: Option<&Place>) -> [f32; 3] {
+        let (mut q, around) = self.balanced(p, at);
         let baseline = self.baseline;
         if self.scene {
             let lift = baseline * self.lift;
@@ -415,22 +490,10 @@ impl<'a> Look<'a> {
         let t = &self.params.tone;
         let (mut texture, mut clarity, mut dehaze) = (t.texture, t.clarity, t.dehaze);
         let mut raised = 0.0;
-        let mut saturation = 0.0;
+        let (mut saturation, mut hue) = (0.0, 0.0);
         let mut weights = [0.0f32; 16];
         let mut heavier = Vec::new();
         if let Some(at) = at.filter(|_| !self.local.is_empty()) {
-            let lift = baseline * self.lift;
-            let ranged = |l: &Local| l.edit.mask.luminance.is_some() || l.edit.mask.hue.is_some();
-            let (light, hue) = match self.local.iter().any(ranged) {
-                true => {
-                    let c = color::apply(&self.to_prophoto, q.map(|v| v * lift));
-                    let lab = mix::lab(color::apply(&self.to_srgb, c));
-                    let light = super::tone::lit(c).clamp(0.0, 1.0);
-                    (color::srgb_encode(light), mix::hue(lab))
-                }
-                false => (0.0, (0.0, 0.0)),
-            };
-            let place = at.upright.map(|v| v as f32);
             if self.local.len() > weights.len() {
                 heavier = vec![0.0; self.local.len()];
             }
@@ -439,15 +502,16 @@ impl<'a> Look<'a> {
             } else {
                 &mut heavier[..]
             };
-            for (l, weight) in self.local.iter().zip(weights) {
-                let by = l.mask.weight(l.mask.place(place), light, hue);
-                *weight = by;
+            self.weigh(q, at, weights);
+            for (l, by) in self.local.iter().zip(weights) {
+                let by = *by;
                 if by <= 0.0 {
                     continue;
                 }
                 let e = l.edit;
                 raised += by * e.exposure;
                 saturation += by * e.saturation;
+                hue += by * e.hue;
                 texture += by * e.tone.texture;
                 clarity += by * e.tone.clarity;
                 dehaze += by * e.tone.dehaze;
@@ -489,6 +553,11 @@ impl<'a> Look<'a> {
                 raised += by * l.tone.raise(own, surroundings);
             }
         }
+        if let Some(at) = at.filter(|_| self.effects.has_vignette()) {
+            let light = brightness(q) + self.raise[0] + raised + self.raise[1];
+            let shown = at.shown.map(|v| v as f32);
+            raised += self.effects.vignette(shown, light.exp2());
+        }
         let creative = if raised == 0.0 { 1.0 } else { raised.exp2() };
         if let (Some(gains), Some(at)) = (self.gains, at) {
             let (_, _, w, h) = self.raw.active_area;
@@ -501,16 +570,25 @@ impl<'a> Look<'a> {
         let out = match (&self.mapping, self.params.display) {
             (Some(mapping), _) => {
                 let by = lift * creative * self.middle;
-                mapping.map(self.profiled(q.map(|v| v * by)))
+                mapping.map(self.coloured(q.map(|v| v * by)))
             }
-            (None, Display::Linear) => self.profiled(q.map(|v| v * lift * creative)),
+            (None, Display::Linear) => self.coloured(q.map(|v| v * lift * creative)),
+            (None, Display::Hdr(_)) => {
+                let mut c = self.coloured(q.map(|v| v * lift * creative));
+                if let Some(look) = self.look {
+                    c = mapped(look, c);
+                }
+                let curve = self.tone_curve.as_deref();
+                let toned = |v| curve.map_or(v, |curve| color::tone_at(curve, v));
+                self.hdr.as_ref().map_or(c, |hdr| hdr.map(c, toned))
+            }
             _ => {
                 // The brightest there can be rolls off to white, channel by channel as
                 // `Raw::develop` does it.
                 let most = self.most();
                 let top = most * lift;
                 let rolled = q.map(|v| exposed(v * creative / most, top));
-                let mut c = self.profiled(rolled);
+                let mut c = self.coloured(rolled);
                 if let Some(look) = self.look {
                     c = mapped(look, c);
                 }
@@ -520,7 +598,18 @@ impl<'a> Look<'a> {
                 }
             }
         };
-        self.finished(out, saturation)
+        let weights = if heavier.is_empty() {
+            &weights[..]
+        } else {
+            &heavier[..]
+        };
+        self.finished(out, (saturation, hue), weights, at)
+    }
+
+    /// [`Look::profiled`], and with other primaries where that is asked for.
+    fn coloured(&self, q: [f32; 3]) -> [f32; 3] {
+        let c = self.profiled(q);
+        self.primaries.as_ref().map_or(c, |p| p.apply(c))
     }
 
     /// Balanced camera colour as linear ProPhoto, by the profile's matrix and map.
@@ -529,9 +618,21 @@ impl<'a> Look<'a> {
         self.map.as_ref().map_or(c, |map| mapped(map, c))
     }
 
-    /// The display's light through the curves and the colour controls, in the picture's space.
-    fn finished(&self, mut c: [f32; 3], saturation: f32) -> [f32; 3] {
-        if !self.curves.is_empty() || self.channels.iter().any(Option::is_some) {
+    /// The display's light through the curves and the colour controls, in the picture's space, by the
+    /// local edits' own `saturation` and `hue` and the `weights` of their curves.
+    fn finished(
+        &self,
+        mut c: [f32; 3],
+        (saturation, hue): (f32, f32),
+        weights: &[f32],
+        at: Option<&Place>,
+    ) -> [f32; 3] {
+        let local = || {
+            let curves = self.local.iter().zip(weights);
+            curves.filter_map(|(l, by)| Some((l.curve.as_ref()?, *by)))
+        };
+        let curved = !self.curves.is_empty() || self.channels.iter().any(Option::is_some);
+        if curved || local().next().is_some() {
             for (c, own) in c.iter_mut().zip(&self.channels) {
                 let mut v = color::srgb_encode(c.clamp(0.0, 1.0));
                 for curve in &self.curves {
@@ -540,12 +641,23 @@ impl<'a> Look<'a> {
                 if let Some(own) = own {
                     v = own.at(v);
                 }
-                *c = color::srgb_decode(v);
+                for (curve, by) in local() {
+                    v += by * (curve.at(v) - v);
+                }
+                // What is brighter than white stays as much brighter as it was.
+                let over = self.hdr.as_ref().map_or(1.0, |_| c.max(1.0));
+                *c = color::srgb_decode(v) * over;
             }
         }
-        if !self.mixer.is_neutral() || saturation != 0.0 {
+        if !self.mixer.is_neutral() || saturation != 0.0 || hue != 0.0 {
             let own = color::apply(&self.to_srgb, c);
-            c = color::apply(&self.from_srgb, self.mixer.apply(own, saturation));
+            c = color::apply(&self.from_srgb, self.mixer.apply(own, saturation, hue));
+        }
+        if let Some(lut) = &self.lut {
+            c = lut.apply(c);
+        }
+        if let Some(at) = at.filter(|_| self.effects.has_grain()) {
+            c = self.effects.grain(at.shown.map(|v| v as f32), c);
         }
         color::apply(&self.out, c)
     }

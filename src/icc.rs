@@ -90,7 +90,30 @@ impl IccProfile {
 
     /// The profile that describes pictures of `space`, to go with them.
     pub fn of(space: ColorSpace) -> Self {
-        let profile = space_profile(space);
+        Self::made(space_profile(space))
+    }
+
+    /// The profile of linear light of `space`'s primaries.
+    #[cfg(feature = "export")]
+    pub(crate) fn linear(space: ColorSpace) -> Self {
+        let mut profile = space_profile(space);
+        let light = Some(ToneReprCurve::Parametric(vec![1.0]));
+        profile.red_trc = light.clone();
+        profile.green_trc = light.clone();
+        profile.blue_trc = light;
+        // Where that names a curve, it is not this one.
+        profile.cicp = None;
+        if let Some(ProfileText::Localizable(all)) = &mut profile.description {
+            let named = |name: &str| match name.starts_with("Linear") || space.is_linear() {
+                true => name.to_owned(),
+                false => format!("Linear {name}"),
+            };
+            all.iter_mut().for_each(|one| one.value = named(&one.value));
+        }
+        Self::made(profile)
+    }
+
+    fn made(profile: ColorProfile) -> Self {
         // Only curves and matrices of our own making.
         let bytes = profile.encode().unwrap_or_default();
         Self { profile, bytes }

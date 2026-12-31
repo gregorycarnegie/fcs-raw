@@ -18,7 +18,12 @@ Each is written from the publication, not from another program's code.
 | Fingerprints of what an edit was made with | FNV-1a, G. Fowler, L. C. Noll and K.-P. Vo, public domain |
 | Spots fitted to their surroundings | P. Pérez, M. Gangnet and A. Blake's guided interpolation, 2003, solved for a disc by S. D. Poisson's integral |
 | Curves | F. Fritsch and R. Carlson's monotone cubics, 1980 |
-| Colour mixer | Oklab, B. Ottosson, 2020 |
+| Colour mixer, black and white | Oklab, B. Ottosson, 2020 |
+| Lookup tables | The Cube LUT Specification 1.0, Adobe, 2013, and Resolve's written form of it; between entries, J. Kasson, W. Plouffe and S. Nin's tetrahedra, 1993 |
+| Grain | M. Jarzynski and M. Olano's hash `pcg2d`, "Hash Functions for GPU Rendering", 2020, made smooth |
+| `Display::Hdr` | E. Reinhard's curve with a white of its own, 2002 (equation 4) |
+| Fisheyes | The projections' geometry, M. Thoby's measured one, and the models Lensfun and Adobe document for their profiles |
+| Lateral colour and leaning lines from the picture | This crate's own least squares |
 | `Display::Agx` | After T. Sobotka's AgX; checked against the figures of B. Wrensch's published fit |
 | `Display::Aces` | K. Narkowicz's published fit, 2015; compared with S. Hill's |
 | Colour differences | CIEDE2000, as G. Sharma, W. Wu and E. Dalal give it, 2005 |
@@ -28,13 +33,14 @@ Each is written from the publication, not from another program's code.
 | Lossless JPEG for DNG (`export/ljpeg.rs`) | ITU-T T.81: predictor 1, and Huffman codes by its annex K.2 |
 | PQ and HLG (`develop/hdr.rs`) | ITU-R BT.2100 and SMPTE ST 2084; white from ITU-R BT.2408; their numbers in files from ITU-T H.273 |
 | Gain maps (`export/gain_map.rs`) | ISO 21496-1, Google's published Ultra HDR 1.0 format, and CIPA DC-007 for two pictures in a file |
-| XMP, IPTC, EXIF, ICC, PNG, TIFF, JPEG XL's container | Their published standards |
+| XMP, IPTC, EXIF, ICC, PNG, TIFF (with LZW and PackBits), JPEG XL's container | Their published standards |
 
 ## Tables and names
 
 | What | From |
 |---|---|
 | Splitting long XMP, and MD5 for its name (`metadata/extended.rs`) | Part 3 of Adobe's XMP specification, and RFC 1321's description of the digest, with its test values. Its table of sines is computed. None of RFC 1321's code was used |
+| Face regions, licences and releases, Content Credentials (`metadata/regions.rs`, `editorial.rs`, `credentials.rs`) | The Metadata Working Group's guidance 2.0, IPTC's Photo Metadata Standard, PLUS's licence data format and the C2PA specification's list of where each format keeps them |
 | Maker note tag numbers and meanings | Facts from ExifTool's published tag documentation, each checked on sample files. No code of ExifTool's was read or used |
 | Nikon's two 256-byte key tables | dcraw 9.28, D. Coffin, whose terms leave all but its Foveon code free for all uses |
 | Sony's cipher | Arithmetic: the cube of the byte, modulo 249 |
@@ -55,6 +61,8 @@ computer.
   photograph is in the repository. Tests over photographs take a folder from the person who runs them.
 - Expected values of some opcode and profile tests are the output of Adobe's DNG SDK 1.7.1, whose
   `dng_validate` was built and run. Of its source only the header of build flags was read, to build it.
+- Pillow, imagecodecs, tifffile and c2pa-python made and checked pictures, and signed them with a key made
+  for the purpose. None of them, nor a picture of theirs, is in the repository.
 - LittleCMS 2.17's `transicc`, ExifTool 13.71, ffmpeg with libjxl, Google's libultrahdr, Chromium and
   Windows' imaging component were run to compare with, and nothing of theirs is included.
 - Nikon High Efficiency tests use the codestream's four marker bytes and zeros:
@@ -80,11 +88,16 @@ The companions in `crates/`, which this crate does not depend on:
 |---|---|---|
 | `wgpu`, `pollster`, `bytemuck` | The graphics card | MIT OR Apache-2.0 (`bytemuck` also Zlib) |
 | `pyo3` | Python | MIT OR Apache-2.0 |
+| `rav1e` | Writing AVIF | BSD-2-Clause |
+| `jixel` | Writing JPEG XL with losses | BSD-3-Clause OR Apache-2.0 |
+| `webp`, with libwebp | Writing WebP | MIT OR Apache-2.0, libwebp BSD-3-Clause |
+| `image-webp` | Reading WebP | MIT OR Apache-2.0 |
+| `re_rav1d` | Reading AVIF, in a test alone | BSD-2-Clause |
 | `cbindgen` | Making the C header, in a test alone | MPL-2.0 |
 
 Their shader, `edit/stage.wgsl`, is `edit/look.rs` written again in WGSL.
 
-What these depend on in turn is under MIT, Apache-2.0, BSD-3-Clause, 0BSD, ISC, Zlib or Unicode-3.0. The IJG
+What these depend on in turn is under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, Zlib or Unicode-3.0. The IJG
 licence asks a program's documentation to say that it is based in part on the work of the Independent
 JPEG Group. `rawler` (LGPL-2.1) is used by tests alone and is never linked into the library.
 

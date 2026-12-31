@@ -2,7 +2,7 @@
 //! light to a display's.
 
 use super::curve::smooth;
-use super::params::{Display, Filmic, ToneParams};
+use super::params::{Display, Filmic, HdrDisplay, ToneParams};
 use crate::develop::color::{self, Matrix, srgb_decode};
 
 /// Middle grey.
@@ -158,7 +158,7 @@ impl Mapping {
             (to, back)
         };
         match display {
-            Display::Rendering | Display::Linear => None,
+            Display::Rendering | Display::Linear | Display::Hdr(_) => None,
             Display::Filmic(f) => Some(Self::Film {
                 curve: Sigmoid::new(f),
                 white: f.white,
@@ -225,6 +225,66 @@ impl Mapping {
     }
 }
 
+/// [`Display::Hdr`] on linear ProPhoto: the rendering's own curve up to where it shows half of white,
+/// and from there on straight at first, then rolled off to the display's brightest.
+#[derive(Clone, Debug)]
+pub(crate) struct Hdr {
+    /// The light where it leaves the curve, what the curve shows there, and how steep it is.
+    from: f32,
+    shown: f32,
+    slope: f32,
+    /// What is left to the display's brightest, and the light that comes to it, in the same units.
+    room: f32,
+    most: f32,
+}
+
+impl Hdr {
+    /// `curve` is the rendering's, for light that is straight up to `knee`; `top` is the brightest there
+    /// can be.
+    pub fn new(display: &HdrDisplay, curve: Option<&[f32]>, knee: f32, top: f32) -> Self {
+        let at = |v: f32| curve.map_or(v, |curve| color::tone_at(curve, v));
+        const STEP: f32 = 1.0 / 64.0;
+        let steps = (knee / STEP) as usize;
+        let half = (1..=steps).find(|&i| at(i as f32 * STEP) >= 0.5);
+        let from = half.unwrap_or(steps) as f32 * STEP;
+        let shown = at(from);
+        let slope = ((at(from + STEP) - at(from - STEP)) / (2.0 * STEP)).max(0.1);
+        let room = (display.headroom.exp2() - shown).max(1e-3);
+        Self {
+            from,
+            shown,
+            slope,
+            room,
+            // Less bright than the display shows, light is left as it is.
+            most: (slope * (top - from) / room).max(1.0),
+        }
+    }
+
+    /// Its numbers, for [`super::stage`].
+    pub fn numbers(&self) -> [f32; 5] {
+        [self.from, self.shown, self.slope, self.room, self.most]
+    }
+
+    /// `c`, as the channels of [`color::rgb_tone`]: `toned` is what the curve makes of it.
+    pub fn map(&self, c: [f32; 3], toned: impl Fn(f32) -> f32) -> [f32; 3] {
+        let at = |v: f32| {
+            if v <= self.from {
+                return toned(v);
+            }
+            let t = (self.slope * (v - self.from) / self.room).min(self.most);
+            // E. Reinhard et al., "Photographic Tone Reproduction for Digital Images", 2002, eq. 4.
+            self.shown + self.room * t * (1.0 + t / (self.most * self.most)) / (1.0 + t)
+        };
+        let c = c.map(|v| v.max(0.0));
+        let (least, most) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        let (low, high) = (at(least), at(most));
+        match most > least {
+            true => c.map(|v| low + (high - low) * (v - least) / (most - least)),
+            false => [low; 3],
+        }
+    }
+}
+
 /// The numbers of a display by name, for [`super::stage`].
 pub(super) fn display_numbers(
     mapping: &Option<Mapping>,
@@ -234,10 +294,14 @@ pub(super) fn display_numbers(
     let curve = |c: &Sigmoid, put: &mut dyn FnMut(&str, &[f32])| {
         let [[a, b], [d, e]] = c.ends;
         let own = [c.black, c.span, c.grey[0], c.grey[1], c.slope, a, b, d, e];
-        put("SIGMOID", &own);
+        put(
+            "SIGMOID",
+            &[&own[..], &[c.at(0.0), c.at(f32::MAX)]].concat(),
+        );
     };
     let kind = match mapping {
         None if display == Display::Linear => 1.0,
+        None if matches!(display, Display::Hdr(_)) => 5.0,
         None => 0.0,
         Some(Mapping::Film {
             curve: c,

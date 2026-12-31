@@ -1,7 +1,8 @@
 # fcs-raw-gpu
 
-Renders the previews of [fcs-raw](https://github.com/gregorycarnegie/fcs-raw) on a graphics card, at most
-one 8-bit level from what its `Editor` makes, and with the editor itself where there is no card.
+Finishes the renders of [fcs-raw](https://github.com/gregorycarnegie/fcs-raw) on a graphics card, at most
+one 8-bit level from what its `Editor` makes, in 8 or 16 bits or floats, and with the editor itself where
+there is no card or it cannot do an edit: `done.fallback` says why.
 
 ```rust
 let gpu = fcs_raw_gpu::Gpu::new(); // up to 2 seconds: once, early, on another thread

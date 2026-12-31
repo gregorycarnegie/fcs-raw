@@ -187,9 +187,54 @@ fn a_folder_is_listed_and_exported() {
     let small = std::fs::read(out.join("photo.dng.jpg")).unwrap();
     expect_eq!(fcs_raw::inspect(&small).unwrap().size, Some((67, 100)));
 
+    // What is made already is not made again, until its photo changes.
+    let first = std::fs::metadata(out.join("photo.dng.jpg")).unwrap();
+    batch::run(&place.0, &out, 50, &stop).unwrap();
+    let again = std::fs::metadata(out.join("photo.dng.jpg")).unwrap();
+    expect_eq!(first.modified().unwrap(), again.modified().unwrap());
+
     let stopped = place.0.join("stopped");
     let stop = AtomicBool::new(true);
     let (done, _) = batch::run(&place.0, &stopped, 100, &stop).unwrap();
     expect_eq!(done, 0);
     expect_eq!(std::fs::read_dir(&stopped).unwrap().count(), 0);
+}
+
+/// Stopped once and run again, a folder with a damaged file in it gives what it gives in one go.
+#[gtest]
+fn a_stopped_folder_goes_on_where_it_was() {
+    let place = Place::new("resume");
+    for i in 0..5 {
+        std::fs::write(place.0.join(format!("{i}.dng")), dng()).unwrap();
+    }
+    let cut = &dng()[..dng().len() / 2];
+    std::fs::write(place.0.join("2 cut.dng"), cut).unwrap();
+    let files = |folder: &str| {
+        let all = std::fs::read_dir(place.0.join(folder)).unwrap();
+        let read = |e: std::io::Result<std::fs::DirEntry>| {
+            let e = e.unwrap();
+            (e.file_name(), std::fs::read(e.path()).unwrap())
+        };
+        all.map(read).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let go = AtomicBool::new(false);
+    let (done, told) = batch::run(&place.0, &place.0.join("whole"), 100, &go).unwrap();
+    expect_eq!((done, told.len()), (6, 1));
+    let (parts, stop) = (place.0.join("parts"), AtomicBool::new(false));
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !parts.join("1.dng.jpg").exists() {
+                std::thread::yield_now();
+            }
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        batch::run(&place.0, &parts, 100, &stop).unwrap();
+    });
+    expect_true!(
+        files("parts")
+            .iter()
+            .all(|(name, _)| !name.to_string_lossy().ends_with("part"))
+    );
+    batch::run(&place.0, &parts, 100, &go).unwrap();
+    expect_true!(files("parts") == files("whole"));
 }

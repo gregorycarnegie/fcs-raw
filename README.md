@@ -52,7 +52,7 @@ let jpeg = Export::new(Codec::Jpeg { quality: 90 })
 | Read and write metadata and sidecars | [METADATA.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/METADATA.md) |
 | Export JPEG, PNG, TIFF, JPEG XL and DNG | [EXPORT.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/EXPORT.md) |
 | See how accurate colour and lens corrections are | [COLOR.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/COLOR.md) |
-| Call it from C or Python, or on a graphics card: not published yet | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
+| Call it from C or Python, use a graphics card, or save AVIF and WebP | [BINDINGS.md](https://github.com/gregorycarnegie/fcs-raw/blob/main/docs/BINDINGS.md) |
 
 ## Features
 
@@ -65,7 +65,7 @@ out, with the crates it needs:
 | `metadata` | `metadata`: EXIF, IPTC, XMP, makers' notes and sidecars, read and written | none |
 | `icc` | `IccProfile` and `IccTransform`: device colours and soft proofs | moxcms |
 | `export` | `export`: JPEG, PNG, TIFF, JPEG XL and DNG files; turns on `metadata` and `icc` | jpeg-encoder, miniz_oxide, zune-jpegxl |
-| `jxl` | Reading DNGs compressed with JPEG XL, which are `Unsupported` without it | jxl-oxide |
+| `jxl` | Reading JPEG XL, alone and in DNGs, which are `Unsupported` without it | jxl-oxide |
 
 ```toml
 fcs-raw = "0.3"                                                         # all of it
@@ -125,9 +125,10 @@ them (8256x5504 on a Z8 or Z9), a finished 8-bit picture; their sensor data is n
 (see the patent note below).
 
 Other pictures open too, as finished images: a JPEG under any name (phones have saved them
-as `.dng`), Casio's CAM files (the QV-10 series' own coding and the QV-5000SX's JPEG), and
-any file compressed with bzip2. They come back as linear RGB with no colour matrix, which
-develops back to the same picture.
+as `.dng`), PNG, TIFF and JPEG XL of 8 or 16 bits or floats, with the colours of their ICC
+profile ([what of them is read](docs/EDITING.md#finished-pictures)), Casio's CAM files (the
+QV-10 series' own coding and the QV-5000SX's JPEG), and any file compressed with bzip2. They
+come back as linear RGB with no colour matrix, which develops back to the same picture.
 
 `raw.shot` says how the photo was taken: the camera's make and model as it writes them, the
 lens, ISO, shutter speed, aperture and date, each `None` where the file does not say. They
@@ -235,10 +236,10 @@ calls them, apart from the code around them, because Verus checks those files.
   past use (an EOS R6 Mark III CR3 and a DC-S1RM2 RW2) and one holds no raw image (a DP2
   Merrill X3F). Vendor codecs worked out from an oracle's output match it sample for
   sample on every undamaged corpus file.
-- **Fuzzing**: the `fuzz/` crate has three targets. `metadata` takes photos, XMP, camera profiles
+- **Fuzzing**: the `fuzz/` crate has four targets. `metadata` takes photos, XMP, camera profiles
   and ICC profiles, writes what it read in every export format, some with a gain map, and reads that
   again. `edit` takes settings and a raw file, renders it, with a mask from elsewhere and its scopes, and
-  saves it as a DNG, compressed or not, that must open again. `raw` fuzzes
+  saves it as a DNG, compressed or not, that must open again. `capi` calls each function of the C interface but the sidecars'. `raw` fuzzes
   decode and develop together, from one small file per decoder. Fuzzing builds cut streams into pieces of 256 bytes, so small
   inputs reach the parallel readers too, and every input is also decoded in one pass: the
   two must give the same samples or the same error.

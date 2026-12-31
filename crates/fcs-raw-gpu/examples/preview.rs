@@ -56,26 +56,9 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
 
-/// The card whose name has `part` in it.
-fn named(part: &str) -> Gpu {
-    let instance = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-    let instance = wgpu::Instance::new(instance);
-    let all = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
-    let names = all.iter().map(|a| a.get_info());
-    names.for_each(|i| println!("{} ({}, {:?})", i.name, i.backend, i.device_type));
-    let card = all.iter().find(|a| a.get_info().name.contains(part));
-    let card = card.expect("no such card");
-    let wanted = wgpu::DeviceDescriptor {
-        required_limits: card.limits(),
-        ..Default::default()
-    };
-    let (device, queue) = pollster::block_on(card.request_device(&wanted)).unwrap();
-    Gpu::on(device, queue)
-}
-
 fn main() {
     let start = Instant::now();
-    let gpu = std::env::var("PREVIEW_CARD").map_or_else(|_| Gpu::new(), |part| named(&part));
+    let gpu = std::env::var("PREVIEW_CARD").map_or_else(|_| Gpu::new(), |part| Gpu::named(&part));
     println!(
         "{} ready in {:.0} ms",
         gpu.name().as_deref().unwrap_or("no card"),
@@ -104,7 +87,7 @@ fn main() {
             first.image.height,
             sent >> 20,
             ms(begun.elapsed()),
-            first.on_gpu
+            first.on_gpu()
         );
         for (slider, set) in SLIDERS {
             let run = |on_card: bool| {

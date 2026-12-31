@@ -1,6 +1,8 @@
 //! Legacy IPTC metadata (IIM): numbered records of bytes, as programs before XMP wrote them.
 
+use super::Moment;
 use super::editorial::{Editorial, Field, FieldValue, Kind};
+use super::extended::md5;
 use super::iptc_places::{self, blocks};
 use super::tags::latin;
 
@@ -65,7 +67,7 @@ pub(super) fn read(bytes: &[u8]) -> Vec<IptcRecord> {
     places.map(record).collect()
 }
 
-fn write(records: &[IptcRecord]) -> Vec<u8> {
+pub(super) fn written(records: &[IptcRecord]) -> Vec<u8> {
     let mut out = Vec::new();
     for r in records {
         out.extend([0x1C, r.record, r.dataset]);
@@ -88,7 +90,43 @@ pub(super) fn in_blocks(bytes: &[u8]) -> Option<&[u8]> {
     bytes.get(block.start..block.end)
 }
 
-/// Photoshop's resources with `iptc` for the records in them, and without their digest.
+/// Whether the digest in Photoshop's resources is that of `iptc`, the legacy records: if not, a
+/// program that knows nothing of it has changed them since. `None` without one.
+pub(super) fn agrees(bytes: &[u8], iptc: &[u8]) -> Option<bool> {
+    let block = blocks(bytes).into_iter().find(|b| b.id == DIGEST_BLOCK)?;
+    let own = bytes.get(block.start..block.end)?;
+    // A TIFF's tag can be as long as whole words have it.
+    let ended = iptc.iter().rposition(|&b| b != 0).map_or(0, |n| n + 1);
+    let mut forms = (ended..=iptc.len()).rev().take(4);
+    Some(forms.any(|n| own == md5(&iptc[..n])))
+}
+
+fn put(out: &mut Vec<u8>, id: u16, data: &[u8]) {
+    out.extend(b"8BIM");
+    out.extend(id.to_be_bytes());
+    out.extend([0, 0]);
+    out.extend((data.len() as u32).to_be_bytes());
+    out.extend(data);
+    if !data.len().is_multiple_of(2) {
+        out.push(0);
+    }
+}
+
+/// Photoshop's resources with the digest of `iptc`, records that are not among them, if they have
+/// one.
+pub(super) fn with_digest(bytes: &[u8], iptc: &[u8]) -> Vec<u8> {
+    let has = |id| blocks(bytes).into_iter().any(|b| b.id == id);
+    if has(IPTC_BLOCK) || !has(DIGEST_BLOCK) {
+        return bytes.to_vec();
+    }
+    let mut out = with_blocks(bytes, &[]);
+    if !iptc.is_empty() {
+        put(&mut out, DIGEST_BLOCK, &md5(iptc));
+    }
+    out
+}
+
+/// Photoshop's resources with `iptc` for the records in them, and its digest.
 pub(super) fn with_blocks(bytes: &[u8], iptc: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -102,14 +140,8 @@ pub(super) fn with_blocks(bytes: &[u8], iptc: &[u8]) -> Vec<u8> {
         at = block.next;
     }
     if !iptc.is_empty() {
-        out.extend(b"8BIM");
-        out.extend(IPTC_BLOCK.to_be_bytes());
-        out.extend([0, 0]);
-        out.extend((iptc.len() as u32).to_be_bytes());
-        out.extend(iptc);
-        if !iptc.len().is_multiple_of(2) {
-            out.push(0);
-        }
+        put(&mut out, IPTC_BLOCK, iptc);
+        put(&mut out, DIGEST_BLOCK, &md5(iptc));
     }
     out
 }
@@ -175,6 +207,15 @@ fn moment(date: &str, time: Option<&str>) -> Option<String> {
     Some(out)
 }
 
+/// The time of `text`, a date as XMP has it, as `235959+0100`; `None` without one or its offset.
+fn clock(text: &str) -> Option<String> {
+    let moment: Moment = text.parse().ok()?;
+    let sign = if moment.offset? < 0 { '-' } else { '+' };
+    let zone = moment.offset?.unsigned_abs();
+    let time = moment.local.split_once('T')?.1.replace(':', "");
+    Some(format!("{time}{sign}{:02}{:02}", zone / 60, zone % 60))
+}
+
 /// `records` as bytes, those that say what `editorial` does changed to say the same as it does.
 pub(super) fn updated(records: &[IptcRecord], editorial: &Editorial) -> Vec<u8> {
     let old = self::editorial(records);
@@ -186,7 +227,7 @@ pub(super) fn updated(records: &[IptcRecord], editorial: &Editorial) -> Vec<u8> 
         })
         .collect();
     if changed.is_empty() {
-        return write(records);
+        return written(records);
     }
     // All of it is made UTF-8, which only the whole can be marked as.
     let marked = records
@@ -231,6 +272,10 @@ pub(super) fn updated(records: &[IptcRecord], editorial: &Editorial) -> Vec<u8> 
                     // Years and months alone have no way to be written.
                     if digits.len() >= 8 && digits.is_ascii() {
                         add(*dataset, &digits[..8], 8);
+                        // A time of theirs has an offset from UTC.
+                        if let Some(time) = clock(text) {
+                            add(TIME_CREATED, &time, 11);
+                        }
                     }
                 }
                 Field::Subjects => add(*dataset, &format!("IPTC:{text}:::"), *room),
@@ -247,7 +292,7 @@ pub(super) fn updated(records: &[IptcRecord], editorial: &Editorial) -> Vec<u8> 
         value: UTF8.to_vec(),
     });
     out.sort_by_key(|r| (r.record, r.dataset));
-    write(&out)
+    written(&out)
 }
 
 #[cfg(test)]
@@ -276,7 +321,7 @@ pub(super) mod tests {
             record(2, 60, b"235959-0130"),
             record(2, 120, long.as_bytes()),
         ];
-        let bytes = write(&records);
+        let bytes = written(&records);
         expect_that!(read(&bytes), eq(&records.to_vec()));
         expect_that!(read(&bytes[..bytes.len() - 1]), len(eq(6)));
         let e = editorial(&records);
@@ -300,7 +345,7 @@ pub(super) mod tests {
             record(2, 150, b"kept"),
         ];
         let mut e = editorial(&records);
-        expect_that!(updated(&records, &e), eq(&write(&records)));
+        expect_that!(updated(&records, &e), eq(&written(&records)));
         e.set(Field::Caption, "Ж".repeat(1500));
         e.set(Field::Keywords, vec!["道".to_owned(), "b".to_owned()]);
         let bytes = updated(&records, &e);
@@ -324,7 +369,23 @@ pub(super) mod tests {
         let whole = with_blocks(&[&other[..], digest].concat(), &bytes);
         expect_that!(in_blocks(&whole), some(eq(bytes.as_slice())));
         expect_true!(whole.starts_with(other));
-        expect_that!(blocks(&whole), len(eq(2)));
+        // The digest is theirs now.
+        expect_that!(blocks(&whole), len(eq(3)));
+        expect_that!(agrees(&whole, &bytes), some(eq(true)));
+        expect_that!(agrees(&whole, &bytes[1..]), some(eq(false)));
+        expect_that!(agrees(other, &bytes), none());
+        // A TIFF has the records in a tag of their own, and the digest here.
+        let apart = [&other[..], digest].concat();
+        expect_that!(agrees(&with_digest(&apart, &bytes), &bytes), some(eq(true)));
+        expect_that!(
+            agrees(
+                &with_digest(&apart, &bytes),
+                &[&bytes[..], &[0; 3]].concat()
+            ),
+            some(eq(true))
+        );
+        expect_that!(with_digest(&apart, &[]), eq(&other.to_vec()));
+        expect_that!(with_digest(other, &bytes), eq(&other.to_vec()));
         expect_that!(with_blocks(&whole, &[]), eq(&other.to_vec()));
     }
 
@@ -399,6 +460,9 @@ pub(super) mod tests {
         expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 25)]));
         e.set(Field::Created, "2021-02-03");
         expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 25), (2, 55)]));
+        e.set(Field::Created, "2021-02-03T04:05:06.7-01:30");
+        let new = read(&updated(&old, &e));
+        expect_that!(new, contains(eq(&record(2, 60, b"040506-0130"))));
         let mut e = editorial(&old);
         e.remove(Field::Keywords);
         expect_that!(numbers(&e), eq(&vec![(1, 60), (1, 90), (2, 55), (2, 60)]));
@@ -444,9 +508,10 @@ pub(super) mod tests {
         let two = with_blocks(&with_blocks(&[], b"abc"), b"");
         expect_that!(two, is_empty());
         let odd = with_blocks(b"8BIM\x03\xED\0\0\0\0\0\x01z", b"abc");
-        expect_that!(blocks(&odd), len(eq(2)));
+        // The digest's own block is of 28 bytes.
+        expect_that!(blocks(&odd), len(eq(3)));
         expect_that!(odd.len() % 2, eq(0));
-        expect_that!(with_blocks(&[], b"abcd").len(), eq(16));
+        expect_that!(with_blocks(&[], b"abcd").len(), eq(16 + 28));
     }
 
     proptest! {

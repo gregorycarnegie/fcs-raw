@@ -96,6 +96,11 @@ impl Detail {
         none
     }
 
+    /// The noise of a pixel, `bin` each way made one.
+    pub fn noise(&self) -> Noise {
+        self.noise
+    }
+
     fn capture(&self) -> Option<Sharpen> {
         let own = self.params.capture;
         let radius = own.radius / self.bin as f32;
@@ -133,7 +138,7 @@ impl Detail {
             0
         };
         let fringe = if self.defringe > 0.0 { FRINGE * 3 } else { 0 };
-        let sharpen = self.capture().map_or(0, |s| blur_reach(s.radius));
+        let sharpen = self.capture().map_or(0, sharpen_reach);
         noise + filter + fringe + sharpen
     }
 
@@ -161,7 +166,8 @@ impl Detail {
                 [s[0] + w * w * n[0], s[1] + w * w * n[1]]
             });
             // Noise that was taken out is not there to be brought back.
-            let left = 1.0 - 0.8 * self.params.luminance_noise;
+            let other = self.params.denoiser.as_ref().map_or(0.0, |d| d.amount);
+            let left = (1.0 - 0.8 * self.params.luminance_noise) * (1.0 - 0.8 * other);
             sharpen(&mut block.data, w, h, by, noise.map(|v| v * left * left));
         }
     }
@@ -381,18 +387,43 @@ pub(crate) fn blurred(plane: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32
     (0..w * h).into_par_iter().map(across).collect()
 }
 
+/// How far [`sharpen`] looks.
+fn sharpen_reach(by: Sharpen) -> usize {
+    match by.masking > 0.0 {
+        true => 2 * blur_reach(by.radius) + 1,
+        false => blur_reach(by.radius),
+    }
+}
+
+/// How surely each pixel of brightness `soft`, in the square root of light, is at an edge: 0 to 1.
+fn edges(soft: &[f32], w: usize, h: usize, by: Sharpen) -> Vec<f32> {
+    let steep = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        let across = soft[y * w + (x + 1).min(w - 1)] - soft[y * w + x.saturating_sub(1)];
+        let down = soft[(y + 1).min(h - 1) * w + x] - soft[y.saturating_sub(1) * w + x];
+        across.hypot(down) / (soft[i] + 0.05)
+    };
+    let steep: Vec<f32> = (0..w * h).map(steep).collect();
+    let near = blurred(&steep, w, h, by.radius);
+    // At its fullest, what changes by a quarter from one side to the other.
+    let sure = |v: &f32| super::curve::smooth(v / (0.25 * by.masking));
+    near.iter().map(sure).collect()
+}
+
 /// Sharpens the brightness of `data`, in the square root of its light, all but what is as weak
 /// as `noise`; colours keep their proportions.
 fn sharpen(data: &mut [[f32; 3]], w: usize, h: usize, by: Sharpen, noise: [f32; 2]) {
     let root = |p: &[f32; 3]| apart(*p)[0].max(0.0).sqrt();
     let own: Vec<f32> = data.iter().map(root).collect();
     let soft = blurred(&own, w, h, by.radius);
-    for ((p, own), soft) in data.iter_mut().zip(own).zip(soft) {
+    let edges = (by.masking > 0.0).then(|| edges(&soft, w, h, by));
+    for (i, ((p, own), soft)) in data.iter_mut().zip(own).zip(soft).enumerate() {
         let detail = own - soft;
         let light = (soft * soft).max(1e-5);
         // The noise of a square root is that of its light over twice the root.
         let noise = (noise[0] * light + noise[1]) / (4.0 * light);
         let sure = detail * detail / (detail * detail + 2.0 * noise + 1e-12);
+        let sure = edges.as_ref().map_or(sure, |edges| sure * edges[i]);
         let sharp = (own + by.amount * sure * detail).max(0.0);
         let times = ((sharp + 1e-4) / (own + 1e-4)).clamp(0.5, 2.0);
         *p = p.map(|v| v * times * times);
@@ -407,7 +438,7 @@ pub(crate) fn sharpen_output(data: &mut [[f32; 3]], w: usize, h: usize, by: Shar
 /// How far [`sharpen_output`] looks.
 pub(crate) fn output_reach(by: Sharpen) -> usize {
     if by.amount > 0.0 {
-        blur_reach(by.radius)
+        sharpen_reach(by)
     } else {
         0
     }

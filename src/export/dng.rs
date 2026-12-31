@@ -5,8 +5,10 @@ use crate::develop::color;
 use crate::dng::colour::{AS_SHOT_NEUTRAL, COLOR_MATRIX};
 use crate::dng::gain_table::PROFILE_GAIN_TABLE_MAP;
 use crate::dng::layout::{DEFLATE, LOSSY_JPEG, ROWS_PER_STRIP, TILE_LENGTH};
+use crate::dng::lens::{self, Fitted};
+use crate::dng::opcodes::list3;
 use crate::dng::{self, OPCODE_LISTS};
-use crate::metadata::{Keep, Metadata, Redact, Rendered, Value};
+use crate::metadata::{Keep, Metadata, Redact, Regions, Rendered, Value};
 use crate::tiff::tags as tag;
 use crate::tiff::write::{self, Directory, Held, signed, unsigned};
 use crate::{ColorSpace, Error, Raw, Result};
@@ -32,8 +34,8 @@ const PREVIEW: usize = 1024;
 /// **What goes with them.** All that developing them needs: areas, black and white levels, the
 /// neutral, the exposure, noise, the lens corrections of a DNG and every light of its colour
 /// profile, with its maps, look, tone curve and gain tables. Or the one matrix there is. The
-/// opcodes that came before the demosaic are in the samples already. A lens profile from another
-/// camera's maker note ([`Raw::lens`]) is not taken along: DNG has no tag for its kind.
+/// opcodes that came before the demosaic are in the samples already. A camera's own lens data
+/// ([`Raw::lens`]) is taken along only when [`lens`](Self::lens) says so, as opcodes.
 ///
 /// Samples are not compressed unless [`compressed`](Self::compressed) says so: a file is about twice
 /// the size of a camera's own.
@@ -43,6 +45,7 @@ pub struct Dng<'a> {
     keep: Keep,
     redact: Redact,
     compressed: bool,
+    lens: bool,
 }
 
 impl<'a> Dng<'a> {
@@ -77,6 +80,28 @@ impl<'a> Dng<'a> {
         self
     }
 
+    /// Whether to write a camera's own lens data ([`Raw::lens`]) as the opcodes nearest to it, which
+    /// other programs then apply to every picture they make of the file: WarpRectilinear2 for the
+    /// distortion and the lateral colour, with WarpRectilinear for programs older than DNG 1.6, and
+    /// FixVignetteRadial for the light. What the samples have been
+    /// corrected for already is left out, and so is data that they cannot follow to a two-thousandth of the
+    /// way to the corner and a fortieth of the light: [`Dng::keeps_lens`] says whether it can.
+    pub fn lens(mut self, lens: bool) -> Self {
+        self.lens = lens;
+        self
+    }
+
+    /// Whether what [`Raw::lens`] corrects in the picture of `raw` would be in the file:
+    /// `false` where it has nothing to correct, too.
+    pub fn keeps_lens(&self, raw: &Raw) -> bool {
+        self.fitted(raw).is_some()
+    }
+
+    fn fitted(&self, raw: &Raw) -> Option<Fitted> {
+        let fitted = lens::opcodes(raw).filter(|_| self.lens)?;
+        (fitted.bend < 5e-4 && fitted.light < 0.025).then_some(fitted)
+    }
+
     /// The file. It is decoded again before it is given: an error is also for one that would not
     /// open with the very samples of `raw`.
     pub fn encode(&self, raw: &Raw) -> Result<Vec<u8>> {
@@ -104,6 +129,9 @@ impl<'a> Dng<'a> {
     fn file(&self, raw: &Raw) -> Result<Vec<u8>> {
         let picture = raw.develop()?;
         let size = (picture.width, picture.height);
+        // The samples stay where they are, and so does what is said of parts of them.
+        let own = self.metadata.and_then(|m| m.xmp.as_ref());
+        let own = own.map(Regions::from_xmp);
         let (mut main, xmp) = match self.metadata {
             Some(m) => m.carried(
                 self.keep,
@@ -112,6 +140,7 @@ impl<'a> Dng<'a> {
                     size,
                     srgb: false,
                     raw: true,
+                    regions: own.as_ref().filter(|r| !r.list.is_empty()),
                 },
             )?,
             None => Default::default(),
@@ -155,13 +184,19 @@ impl<'a> Dng<'a> {
             (.., model) => model.unwrap_or("Unknown").to_owned(),
         };
         main.text(dng::UNIQUE_CAMERA_MODEL, &name);
-        let mut version = colours(raw, &mut main)?;
+        let fitted = self.fitted(raw);
+        let brighter = fitted.as_ref().map_or(0.0, |f| f.exposure);
+        let mut version = colours(raw, brighter, &mut main)?;
         let parts = if self.compressed {
             tiles(raw)
         } else {
             strips(raw)
         };
-        let mut sensor = sensor(raw, &parts, &mut version)?;
+        let list3 = match &fitted {
+            Some(f) => Some(list3(Some(&f.warp), Some(&f.older), &f.late)),
+            None => raw.warp.as_ref().map(|w| list3(Some(w), None, &raw.late)),
+        };
+        let mut sensor = sensor(raw, &parts, list3, &mut version)?;
         // The first version's place is with the samples.
         if let Some(gains) = main.0.remove(&PROFILE_GAIN_TABLE_MAP) {
             sensor.0.insert(PROFILE_GAIN_TABLE_MAP, gains);
@@ -297,7 +332,7 @@ fn float_step(raw: &Raw) -> usize {
 
 /// Floats in rows of `width` as TIFF's predictor for them has it: the bytes of each row in planes,
 /// the highest first, and each less the one `step` before.
-fn planes(tile: &[f32], width: usize, step: usize) -> Vec<u8> {
+pub(super) fn planes(tile: &[f32], width: usize, step: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(tile.len() * 4);
     for row in tile.chunks(width) {
         let start = out.len();
@@ -320,8 +355,14 @@ struct Stored {
     rows: usize,
 }
 
-/// The directory of the samples, `stored`.
-fn sensor<'a>(raw: &Raw, stored: &'a Stored, version: &mut u8) -> Result<Directory<'a>> {
+/// The directory of the samples, `stored`,
+/// with its third list of opcodes and the version that is of.
+fn sensor<'a>(
+    raw: &Raw,
+    stored: &'a Stored,
+    list3: Option<(Vec<u8>, u8)>,
+    version: &mut u8,
+) -> Result<Directory<'a>> {
     let mut out = Directory::default();
     let whole = |(x, y, w, h): crate::Rect| [x, y, w, h].map(|v| v as usize);
     out.long(dng::NEW_SUBFILE_TYPE, &[0])?;
@@ -392,18 +433,20 @@ fn sensor<'a>(raw: &Raw, stored: &'a Stored, version: &mut u8) -> Result<Directo
         let all = noise.iter().flatten().map(|&v| f64::from(v)).collect();
         out.set(dng::NOISE_PROFILE, Value::Double(all));
     }
-    if raw.warp.is_some() {
-        let (list, least) = dng::opcodes::list3(raw.warp.as_ref(), &raw.late);
+    if let Some((list, least)) = list3 {
         *version = least.max(*version);
         out.set(OPCODE_LISTS[2], Value::Undefined(list));
     }
     Ok(out)
 }
 
-/// What the colours are; the second part of the least DNG version that a reader must know.
-fn colours(raw: &Raw, out: &mut Directory) -> Result<u8> {
+/// What the colours are, `brighter` by some stops; the second part of the least DNG version that a reader must know.
+fn colours(raw: &Raw, brighter: f32, out: &mut Directory) -> Result<u8> {
     let offset = raw.profile.as_ref().map_or(0.0, |p| p.exposure_offset);
-    out.set(dng::BASELINE_EXPOSURE, signed(&[raw.exposure - offset]));
+    out.set(
+        dng::BASELINE_EXPOSURE,
+        signed(&[raw.exposure + brighter - offset]),
+    );
     if raw.cpp == 1 && raw.cfa.is_none() {
         return Ok(4);
     }
@@ -615,6 +658,58 @@ mod tests {
             raw.warp = Some(warp(radial));
             reopens(&raw);
         }
+    }
+
+    /// A picture made from the DNG is bent and lit as one from the camera's file, when asked for: and else
+    /// it is as if there were no lens data.
+    #[cfg(feature = "edit")]
+    #[gtest]
+    fn lens_data_goes_along_as_opcodes() {
+        use crate::edit::{Control, DevelopParams, Editor, View};
+        let (width, height) = (480, 320);
+        let wave = |i: usize| {
+            let (x, y) = ((i / 3 % width) as f32, (i / 3 / width) as f32);
+            (120.0 + 60.0 * (x / 17.0).sin() * (y / 13.0).cos()) as u8
+        };
+        let grey = crate::Rgb8 {
+            width,
+            height,
+            pixels: (0..width * height * 3).map(wave).collect(),
+        };
+        let mut raw = crate::rendered::linear(&grey, 1);
+        raw.source = Source::LinearRaw;
+        raw.crop = (8, 4, 464, 312);
+        let table = |by: f32| {
+            (0..33)
+                .map(|i| 1.0 + by * (i as f32 / 32.0).powi(2))
+                .collect()
+        };
+        raw.lens = Some(crate::LensProfile {
+            name: String::new(),
+            distortion: Some([-0.05, -0.04, -0.045].map(table)),
+            vignetting: Some(table(-0.4).into_iter().map(|v: f32| v * 0.9).collect()),
+        });
+        let picture = |raw: &Raw| {
+            let editor = Editor::new(raw);
+            let (edit, view) = (DevelopParams::default(), View::full());
+            editor
+                .render(&edit, &view, &Control::default())
+                .unwrap()
+                .pixels
+        };
+        let own = picture(&raw);
+        let furthest = [true, false].map(|lens| {
+            let dng = Dng::new().lens(lens);
+            expect_that!(dng.keeps_lens(&raw), eq(lens));
+            let new = picture(&decode(&dng.encode(&raw).unwrap()).unwrap());
+            let off = own.iter().zip(&new).map(|(a, b)| (a - b).abs());
+            off.fold(0.0, f32::max)
+        });
+        expect_that!(furthest[0], lt(0.004));
+        expect_that!(furthest[1], gt(0.1));
+        // What the file has of its own stays, and nothing is made of nothing.
+        raw.lens = None;
+        expect_false!(Dng::new().lens(true).keeps_lens(&raw));
     }
 
     /// Every kind of samples, of more than one tile, and with an edge a pixel into the last.
