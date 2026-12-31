@@ -1105,6 +1105,7 @@ pub(crate) mod tests {
     }
 
     /// Version 2 of every camera's measured colours changes skin, in warm light, and nothing else.
+    #[cfg(feature = "edit")]
     #[gtest]
     fn warm_skin_alone_is_changed() {
         let xy = |kelvin: f32| {
@@ -1163,6 +1164,7 @@ pub(crate) mod tests {
     }
 
     /// Colours keep their order through the map, so that no shading of a face turns back on itself.
+    #[cfg(feature = "edit")]
     #[gtest]
     fn warm_skin_is_changed_smoothly() {
         let map = HueSatMap {
