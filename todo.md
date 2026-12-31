@@ -431,9 +431,28 @@ WSL. It is to be repeated on the candidate's own commit.
   unless asked for, and recipes of 0.3.0 render as they did. Peak memory is 742 MB, for 740. Timed in turns with
   0.3.0, 12 rounds of 63 files, decoding takes 99.8% of the time and developing 99.6%; 0.3.0 against itself gives
   99.8 and 100.6%.
-- [ ] **Automated checks** — Here 2,579 tests, 9 in the documentation, the companions' own, the lints on Rust 1.100 and 1.101, all Verus
+- [x] **Automated checks** — Here 2,579 tests, 9 in the documentation, the companions' own, the lints on Rust 1.100 and 1.101, all Verus
   and Lean proofs with their broken copies, and 5 minutes of fuzzing edits (22,486 inputs) pass. They need `zune-jpeg`
   0.5.17 or later, and 0.5.19 is asked for: 0.5.15 rounds JPEG samples otherwise, and 9 tests fail. Of a sample of 351
   mutants of the changed code, one in 12, the tests catch 92% of those that build; most of the 27 left change nothing
-  that shows, or a value that was chosen by eye. All 4,207 would not fit the 180 minutes of the workflow. CI itself has
-  to run: `main` is red until the fix of a test that did not build without the `edit` feature is pushed.
+  that shows, or a value that was chosen by eye. All 4,207 would not fit the 180 minutes of the workflow. CI was red
+  for a test that did not build without the `edit` feature; that is fixed, and it has passed since, as below.
+
+### Candidate 0.4.0, 31 December 2026
+
+`506648a`, on the same Windows machine as the rehearsal. Only the points repeated on it are listed; it differs from
+`8c11a9d` in versions, documents and recipes for the tests, and in no code of the library.
+
+- [x] **Compatibility** — `cargo-semver-checks` passes for 0.4.0 after 0.3.0, and the crate (295 files) packages and builds.
+- [x] **Safety and provenance** — `cargo audit` knows of no vulnerability. `chrono`, in tests only, has no maintainer.
+- [x] **Photographs** — All 1,730 files give the same samples as 0.3.0, and the same levels in the pictures as in the
+  rehearsal. The 30 tests on photos, parity and spectra among them, pass.
+- [x] **Review differences** — 81 pictures differ from 0.3.0's by over 0.1 levels of 255 on average, 7 by over 1 and none
+  by over 5, for the reason found in the rehearsal. Peak memory is 750 MB, for 740. Timed in turns with 0.3.0, 12 rounds
+  of 63 files, decoding takes 100.5% of the time and developing 99.7%; 0.3.0 against itself gives 100.0 and 99.7%. A
+  first run of 6 rounds gave 103.8 and 101.4%, with 0.3.0 against itself at 98.8 and 98.5%; the longer run did not repeat it.
+- [x] **Automated checks** — 2,584 tests, 9 in the documentation and the companions' 19 pass here. On `8c11a9d`
+  [CI](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52972629199) with its proofs,
+  [the companions](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52972629161) and
+  [fuzzing](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52972629032) pass, on macOS too. They run again on
+  the candidate when it is pushed, and have to pass before it is tagged. Mutants were sampled in the rehearsal only.
