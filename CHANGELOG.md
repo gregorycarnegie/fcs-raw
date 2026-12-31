@@ -58,7 +58,8 @@ Edits that use none of these are saved as before, and version 0.3 still opens th
 - `metadata::updated` refuses a file with Content Credentials, which a changed copy would not agree with, unless
   something is to be redacted: then they are taken out. `metadata::Update` can remove or keep them.
 - Copies with changed IPTC records have the records' digest changed with them.
-- `Field::ALL` has 45 fields, for 34.
+- **Breaking**: `Field::ALL` is a slice, so that a new field no longer changes its type. It has 45 fields, for 34.
+  Go through them with `Field::ALL.iter().copied()`.
 - zune-jpeg 0.5.19 is the least taken. With 0.5.15, JPEG samples, those in lossy DNGs too, came out rounded
   a little differently.
 

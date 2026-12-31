@@ -291,7 +291,7 @@ What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `
   unlisted architectures can build `fcs-raw-py`.
   - [x] It builds with `pip` on Alpine Linux and passes the tests there. [CI](.github/workflows/companions.yml) does that too.
   - [ ] It goes to PyPI with the next `companions-v…` tag.
-- [ ] Add **fuzz targets** for `fcs-raw-capi` JSON/buffer entry points and `fcs-raw-py`
+- [x] Add **fuzz targets** for `fcs-raw-capi` JSON/buffer entry points and `fcs-raw-py`
   conversions. Run the full C client on macOS and ARM64. The [wheel jobs](.github/workflows/companions.yml)
   already run Python tests on six platforms. Supply `FCS_RAW_LARGE` to exercise the optional
   long-render interruption and threading tests, and report skips by platform.
@@ -299,14 +299,15 @@ What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `
     test gives every function values of any kind, 3,000 calls.
   - [x] On Windows x86-64 all 20 Python tests run, none skipped, with a 24-megapixel photo that CI now makes as
     well: an interrupt stops a render of 0.53 s at 0.13 s, and other threads wait 13 ms at most.
-  - [ ] The C client on macOS and ARM64, and those tests on the other platforms: in the workflow, and run
-    when it is pushed.
-- [ ] **Acceptance test** — Publish a Rust/C/Python feature matrix with tested versions.
+  - [x] [On GitHub](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52969823032), 31 December 2026: the whole C client on macOS and Linux, x86-64 and
+    ARM64 each, and all 20 Python tests on the six platforms, none skipped. The client needs POSIX threads, so on
+    Windows a smaller C program tries the library.
+- [x] **Acceptance test** — Publish a Rust/C/Python feature matrix with tested versions.
   Compare profiles, masks, scopes, proofs, DNG/HDR export and redaction on x86-64 and ARM64.
   Check decoded samples, tags, error mappings, buffer ownership and cancellation. Compare
   encoded bytes only for deterministic encoders. Run the C client under ASan and TSan on Linux.
   - [x] The [table](docs/BINDINGS.md#what-each-can-do), and all of that on x86-64: Windows, and Linux under both sanitizers.
-  - [ ] ARM64: with the push above.
+  - [x] ARM64: Linux and macOS from C, and Windows too from Python, in the run above.
 
 ### GPU acceleration (`fcs-raw-gpu`)
 
@@ -371,7 +372,8 @@ supports cancellation. Inspection, decoding and encoding currently finish once s
   separately from recipe versions. Identify which sample, render and metadata guarantees
   callers can rely on. Synchronize the README, SDK guide and binding examples. *Done:
   [what stays the same](docs/GUIDE.md#what-stays-the-same). Every type added since 0.3.0 can grow. All 32 combinations of features
-  build with Rust 1.100. One thing to decide before 1.0: `Field::ALL` is an array, so each new field changes its type.*
+  build with Rust 1.100. `Field::ALL` is a slice now, so new fields do not
+  change its type.*
 - [x] **Migration fixtures** — Open JSON and XMP from 0.2.0, 0.3.0 and each later recipe
   version. Include missing optional fields, recorded profiles, lens data and external masks.
   Compare with saved reference renders at documented tolerances. Reject newer unsupported

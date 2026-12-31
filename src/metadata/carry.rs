@@ -141,7 +141,7 @@ impl Metadata {
         let mut said = self.editorial.clone();
         let mut xmp = Xmp::default();
         if keep == Keep::Rights {
-            let gone = Field::ALL.into_iter().filter(|f| !RIGHTS.contains(f));
+            let gone = Field::ALL.iter().copied().filter(|f| !RIGHTS.contains(f));
             gone.for_each(|f| said.remove(f));
         } else {
             xmp.properties = (self.xmp.iter().flat_map(|x| &x.properties))
@@ -156,7 +156,7 @@ impl Metadata {
             self.shot_tags(&mut main, &mut exif, redact);
         }
         if redact.location {
-            let places = Field::ALL.into_iter().filter(|f| f.is_place());
+            let places = Field::ALL.iter().copied().filter(|f| f.is_place());
             places.for_each(|f| said.remove(f));
         }
         said.write_to(&mut xmp)?;

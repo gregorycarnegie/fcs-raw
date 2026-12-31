@@ -355,9 +355,9 @@ const DEFAULT: &str = "x-default";
 
 impl Field {
     /// Every field, in the order they are listed in.
-    pub const ALL: [Self; 45] = {
+    pub const ALL: &'static [Self] = {
         use Field::*;
-        [
+        &[
             Rating,
             Pick,
             Label,
@@ -704,7 +704,7 @@ impl Editorial {
             out.values
                 .extend(number.map(|n| (field, FieldValue::Number(n))));
         }
-        for field in Field::ALL {
+        for &field in Field::ALL {
             let (space, name) = field.property();
             let Some(property) = xmp.get(space, name) else {
                 continue;
@@ -765,7 +765,7 @@ impl Editorial {
                 return Err(Error::Inconsistent(message));
             }
         }
-        for field in Field::ALL {
+        for &field in Field::ALL {
             let new = self.get(field).filter(|v| !v.is_blank());
             // A rating of -1 is none here but a pick, and stays.
             if new == old.get(field) {
@@ -929,7 +929,7 @@ pub struct Conflict {
 pub(super) fn reconciled(sources: &[(Origin, &Editorial)]) -> (Editorial, Vec<Conflict>) {
     let mut out = Editorial::default();
     let mut conflicts = Vec::new();
-    for field in Field::ALL {
+    for &field in Field::ALL {
         let mut said: Vec<(Origin, &FieldValue)> = sources
             .iter()
             .filter_map(|(origin, e)| Some((*origin, e.get(field)?)))
@@ -977,7 +977,7 @@ mod tests {
 
     fn full() -> Editorial {
         let mut e = Editorial::default();
-        for field in Field::ALL {
+        for &field in Field::ALL {
             let text = format!("{field:?} <é道>");
             match field.kind() {
                 Kind::Number => e.set(field, 1),

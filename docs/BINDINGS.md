@@ -146,7 +146,7 @@ setting does by a hundred-thousandth, which is what the test below compares it w
 | Header compared with the source | Same |
 | Fuzzing the C interface, under AddressSanitizer: `fuzz/fuzz_targets/capi.rs` | 99,815 inputs in 2 minutes, nothing found |
 | Python: 20 tests, on Windows x86-64, the same 14 among them, and 3,000 calls with values of any kind | Pass, as Rust's to the byte |
-| The 9 tests of 0.1.1 that need no large photo on macOS x86-64 and on ARM64 with Windows, Linux and macOS, by [`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/blob/main/.github/workflows/companions.yml) | Pass, samples as Rust's |
+| The whole C client on macOS and Linux, x86-64 and ARM64, and the 20 Python tests on those and on Windows, x86-64 and ARM64, by [`companions.yml`](https://github.com/gregorycarnegie/fcs-raw/actions/runs/52969823032) | Pass, as Rust's, none skipped |
 | The C library as packed for each of the six systems: `render.c` built with the shared and the static one | Same picture |
 | Card compared with the editor: 30 settings, 4 views each, on Vulkan and DirectX 12, an NVIDIA and an AMD card and two software renderers | At most 1 level apart; light within 7 millionths of white |
 | The same with 200 settings drawn at random, as far as they go, and sizes from 1 pixel | As near, but for 20 to 33 of the 200, up to 7 levels: the editor's own picture moves with them too when they change by a hundred-thousandth |
@@ -154,7 +154,7 @@ setting does by a hundred-thousandth, which is what the test below compares it w
 | The source distribution built by `pip` on Alpine Linux x86-64, and Python's tests there | Pass |
 | No card, or a render stopped | The editor's picture, or its error |
 
-**Not tried yet:** the whole C client on macOS and ARM, and Python's newer tests there, which `companions.yml` now runs; and, as far as is known, a card through Metal: the card's tests pass on macOS, but would
-without a card too.
+**Not tried yet:** the whole C client on Windows, whose own C has no POSIX threads; and, as far as is known, a card
+through Metal: the card's tests pass on macOS, but would without a card too.
 
 Before publishing: release the `fcs-raw` they need, 0.3.0, which `crates/Cargo.toml` names.

@@ -387,7 +387,7 @@ pub fn change(xmp: &mut Xmp, change: &str) -> Result<()> {
     }
     let mut said = Editorial::from_xmp(&new);
     for (name, value) in change.fields {
-        let field = Field::ALL.into_iter().find(|f| name_of(*f) == name);
+        let field = Field::ALL.iter().copied().find(|f| name_of(*f) == name);
         let bad = || Error::Inconsistent(format!("field {name:?} is not to be set to {value}"));
         let field = field.ok_or_else(bad)?;
         let value = match &value {

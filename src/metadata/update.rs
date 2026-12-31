@@ -203,7 +203,7 @@ pub(super) fn changed(
     let before = Editorial::from_xmp(&xmp);
     change(&mut xmp)?;
     let after = Editorial::from_xmp(&xmp);
-    let altered = Field::ALL.into_iter().filter_map(|f| {
+    let altered = Field::ALL.iter().copied().filter_map(|f| {
         let new = after.get(f);
         (new != before.get(f)).then(|| (f, new.cloned()))
     });
@@ -247,7 +247,7 @@ pub(super) fn redacted(xmp: &mut Xmp, redact: Redact) {
     });
     if redact.location {
         let mut said = Editorial::from_xmp(xmp);
-        for field in Field::ALL.into_iter().filter(|f| f.is_place()) {
+        for field in Field::ALL.iter().copied().filter(|f| f.is_place()) {
             said.remove(field);
         }
         // Only fields are taken out, so no value can be of a wrong kind.
@@ -302,7 +302,7 @@ fn records(bytes: &[u8], altered: &Altered, redact: Redact) -> Vec<u8> {
         }
     }
     if redact.location {
-        for field in Field::ALL.into_iter().filter(|f| f.is_place()) {
+        for field in Field::ALL.iter().copied().filter(|f| f.is_place()) {
             said.remove(field);
         }
         // Where what it shows is, by code and by name.
