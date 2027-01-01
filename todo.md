@@ -329,7 +329,8 @@ What each binding can do is in [its table](docs/BINDINGS.md#what-each-can-do). `
 - [ ] Validate `fcs-raw-gpu` in a real downstream consumer and **publish `fcs-raw-gpu`** to
   crates.io.
   - [x] [Published](https://crates.io/crates/fcs-raw-gpu) as 0.2.0, 31 December 2026.
-  - [ ] A program that uses it: Face Crop Studio.
+  - [ ] A program that uses it. Face Crop Studio's previews do not need it so far: its slow sliders, sharpening and
+    fringes, are in a stage that the card does not do (§5, interactive editor).
 - [ ] **Acceptance test** — Achieve ≤ 16.7 ms p95 warm 2560px preview latency on discrete GPUs
   (Vulkan, DirectX 12, Metal) with ≤ 1 8-bit LSB (or ≤ 1e-4 linear) error versus CPU `Editor`,
   and clean CPU fallback when no adapter is present or VRAM is exhausted.
@@ -349,6 +350,11 @@ supports cancellation. Inspection, decoding and encoding currently finish once s
   the edit. Repeat on 40–106 MP photos with 64 and 512 MiB caches. Record time to first
   preview, p95 input-to-display latency, cancellation time, peak process memory and cache use.
   Require no stale frames, no hangs and the same final pixels at both cache limits.
+  - [x] Face Crop Studio has a [Develop tab](https://github.com/gregorycarnegie/face-crop-studio/pull/31) since 1 January 2027: sliders with undo, saved in a sidecar and opened again.
+  - [x] Its renders, timed outside the app on a 7950X with photos of 25 to 154 MP: a slider's 2048px picture takes 18 to 21 ms (median of
+    11 sliders), sharpening 33 to 73 and fringes 33 to 57. The first picture takes 58 to 92 ms after 59 to 195 of opening, full
+    size 0.6 to 2.4 s, and a render that is stopped ends within 90 ms.
+  - [ ] Left: zooming to a region, masks and profiles in the app, memory at both cache limits, and the time from input to display.
 - [ ] **Batch and portability** — Cancel and resume a multi-file export containing damaged
   images and Nikon HE fallbacks. Compare with an uninterrupted run. Check original bytes,
   output pixels, metadata and temporary files. Move recorded edits to another machine and

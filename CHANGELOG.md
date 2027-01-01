@@ -6,6 +6,10 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Changed
+
+- Removing colour fringes (`optics.defringe`) takes about a third less time in previews. The pictures are the same.
+
 ### Fixed
 
 - Builds with overflow checks, as debug builds are, no longer panic on a large JPEG with many restart markers,
