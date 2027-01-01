@@ -109,9 +109,10 @@ fn in_bands<T: Default + Send>(
         let intervals = chains::intervals(parts.coded);
         let coded = |from: usize, to: usize, jpeg: &mut Vec<u8>| {
             let (from, to) = (from / parts.interval, to.div_ceil(parts.interval));
+            let mut restarts = (0xD0..=0xD7).cycle();
             for (i, part) in intervals.get(from..to)?.iter().enumerate() {
                 if i > 0 {
-                    jpeg.extend([0xFF, 0xD0 + ((i - 1) % 8) as u8]);
+                    jpeg.extend([0xFF, restarts.next()?]);
                 }
                 let marker = part.windows(2).position(|w| w[0] == 0xFF && w[1] != 0);
                 match marker {
