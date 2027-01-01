@@ -306,7 +306,7 @@ fn around(own: &[[f32; 3]], w: usize, h: usize, pick: impl Fn(f32, f32) -> f32 +
     rows.for_each(|(out, own)| {
         let light: Vec<f32> = own.iter().map(|p| p[0]).collect();
         out.copy_from_slice(&light);
-        for off in 1..=FRINGE.min(w - 1) {
+        for off in 1..=FRINGE.min(w) {
             both(out, &light[off..]);
             both(&mut out[off..], &light);
         }
