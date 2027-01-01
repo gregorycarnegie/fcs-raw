@@ -6,6 +6,11 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ## [Unreleased]
 
+### Fixed
+
+- Builds with overflow checks, as debug builds are, no longer panic on a large JPEG with many restart markers,
+  such as the Pentax K-S2's preview. Release builds read it correctly before too.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

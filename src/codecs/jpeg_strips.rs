@@ -111,7 +111,7 @@ fn in_bands<T: Default + Send>(
             let (from, to) = (from / parts.interval, to.div_ceil(parts.interval));
             for (i, part) in intervals.get(from..to)?.iter().enumerate() {
                 if i > 0 {
-                    jpeg.extend([0xFF, 0xD0 + (i as u8 - 1) % 8]);
+                    jpeg.extend([0xFF, 0xD0 + ((i - 1) % 8) as u8]);
                 }
                 let marker = part.windows(2).position(|w| w[0] == 0xFF && w[1] != 0);
                 match marker {
@@ -484,6 +484,13 @@ pub(crate) mod tests {
             none()
         );
         expect_that!(in_strips(&good[..100], &[0, 200]), none());
+    }
+
+    /// A Pentax K-S2 preview's strips hold over 256 intervals, more than a byte counts.
+    #[test]
+    fn a_strip_of_many_intervals_is_read() {
+        let many = jpeg(600, 64, false, 1, 7);
+        assert!(in_strips(&many, &[0, 64]) == Some(whole(&many, options())));
     }
 
     /// Rows of whole intervals begin where both counts divide.
