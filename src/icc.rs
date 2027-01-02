@@ -196,7 +196,12 @@ fn is_mostly_clipped(curve: &ToneReprCurve) -> bool {
                 }
             };
             let least = 0.5 / f32::from(u16::MAX);
-            !(at(0.25) > least && at(0.25) < 1.0 && at(0.75) > least && at(0.75) < 1.0)
+            // A line that leaves the scale before it ends, and the curve then falls back from.
+            let steep = match (p(3), p(4)) {
+                (Some(c), Some(d)) => c * d + p(6).unwrap_or(0.0) > 1.0,
+                _ => false,
+            };
+            steep || !(at(0.25) > least && at(0.25) < 1.0 && at(0.75) > least && at(0.75) < 1.0)
         }
     }
 }
@@ -924,6 +929,11 @@ pub(crate) mod tests {
     #[case::constant_too_high(vec![1.0, 2.0, -1.0, 0.9], false)]
     #[case::line_and_more(vec![1.0, 1.0, 0.0, 4.0, 0.5, 0.0, 0.2], false)]
     #[case::steep_line(vec![1.0, 1.0, 0.0, 0.9, 0.5, 0.0, 0.0], true)]
+    // A line that ends at the most there is, and ones that pass it by their slope or their start.
+    #[case::line_to_the_top(vec![2.4, 0.9, 0.05, 16.0, 0.0625, 0.0, 0.0], true)]
+    #[case::line_past_the_top(vec![2.4, 0.9, 0.05, 16.5, 0.0625, 0.0, 0.0], false)]
+    #[case::line_from_too_high(vec![2.4, 0.9, 0.05, 16.0, 0.0625, 0.0, 0.1], false)]
+    #[case::line_past_the_top_of_five(vec![2.4, 0.9, 0.05, 10752.0, 0.04], false)]
     fn curves_at_the_limits(#[case] curve: Vec<f32>, #[case] taken: bool) {
         assert_eq!(!is_mostly_clipped(&ToneReprCurve::Parametric(curve)), taken);
     }

@@ -293,28 +293,36 @@ fn smooth_colour(data: &mut [[f32; 3]], w: usize, h: usize) {
     });
 }
 
+/// What `pick` leaves of the brightness of the pixels up to [`FRINGE`] away, by pixel.
+fn around(own: &[[f32; 3]], w: usize, h: usize, pick: impl Fn(f32, f32) -> f32 + Sync) -> Vec<f32> {
+    // A row at a time, which the compiler turns into steps of many pixels.
+    let both = |out: &mut [f32], near: &[f32]| {
+        out.iter_mut()
+            .zip(near)
+            .for_each(|(o, &n)| *o = pick(*o, n));
+    };
+    let mut across = vec![0.0; w * h];
+    let rows = across.par_chunks_mut(w).zip(own.par_chunks(w));
+    rows.for_each(|(out, own)| {
+        let light: Vec<f32> = own.iter().map(|p| p[0]).collect();
+        out.copy_from_slice(&light);
+        for off in 1..=FRINGE.min(w) {
+            both(out, &light[off..]);
+            both(&mut out[off..], &light);
+        }
+    });
+    let mut all = across.clone();
+    all.par_chunks_mut(w).enumerate().for_each(|(y, out)| {
+        let rows = y.saturating_sub(FRINGE) * w..(y + FRINGE + 1).min(h) * w;
+        across[rows].chunks(w).for_each(|near| both(out, near));
+    });
+    all
+}
+
 /// Gives purple and green pixels beside a bright edge the colour of their surroundings.
 fn unfringe(data: &mut [[f32; 3]], w: usize, h: usize, amount: f32) {
-    let own: Vec<[f32; 3]> = data.iter().map(|&p| apart(p)).collect();
-    // The most and least of the pixels up to FRINGE away.
-    let ends = |pick: fn(f32, f32) -> f32| {
-        let across: Vec<f32> = (0..w * h)
-            .into_par_iter()
-            .map(|i| {
-                let (y, x) = (i / w, i % w);
-                let near = &own[y * w + x.saturating_sub(FRINGE)..y * w + (x + FRINGE + 1).min(w)];
-                near.iter().map(|p| p[0]).fold(own[i][0], pick)
-            })
-            .collect();
-        (0..w * h)
-            .into_par_iter()
-            .map(|i| {
-                let rows = (i / w).saturating_sub(FRINGE)..(i / w + FRINGE + 1).min(h);
-                rows.map(|y| across[y * w + i % w]).fold(across[i], pick)
-            })
-            .collect::<Vec<f32>>()
-    };
-    let (most, least) = (ends(f32::max), ends(f32::min));
+    let own: Vec<[f32; 3]> = data.par_iter().map(|&p| apart(p)).collect();
+    let (most, least) = (around(&own, w, h, f32::max), around(&own, w, h, f32::min));
     // How surely each is a fringe.
     let fringe: Vec<f32> = (0..w * h)
         .into_par_iter()
@@ -327,6 +335,15 @@ fn unfringe(data: &mut [[f32; 3]], w: usize, h: usize, amount: f32) {
             part((colour - 0.08) * 8.0) * part(edge) * part(steep)
         })
         .collect();
+    // Each one's part in the colour of its surroundings, and the weight of that.
+    let parts: Vec<[f32; 3]> = own
+        .par_iter()
+        .zip(&fringe)
+        .map(|(&[y, r, b], fringe)| {
+            let (part, light) = (1.0 - fringe, y.max(0.01));
+            [part * r / light, part * b / light, part]
+        })
+        .collect();
     data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         for (x, p) in row.iter_mut().enumerate() {
             let i = y * w + x;
@@ -334,19 +351,18 @@ fn unfringe(data: &mut [[f32; 3]], w: usize, h: usize, amount: f32) {
             if by <= 0.0 {
                 continue;
             }
-            let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
+            let mut sums = [0.0f32; 3];
+            let columns = x.saturating_sub(2 * FRINGE)..(x + 2 * FRINGE + 1).min(w);
             for yy in y.saturating_sub(2 * FRINGE)..(y + 2 * FRINGE + 1).min(h) {
-                for xx in x.saturating_sub(2 * FRINGE)..(x + 2 * FRINGE + 1).min(w) {
-                    let j = yy * w + xx;
-                    let part = 1.0 - fringe[j];
-                    let light = own[j][0].max(0.01);
-                    sum[0] += part * own[j][1] / light;
-                    sum[1] += part * own[j][2] / light;
-                    total += part;
+                for part in &parts[yy * w..][columns.clone()] {
+                    for (sum, v) in sums.iter_mut().zip(part) {
+                        *sum += v;
+                    }
                 }
             }
+            let [sum_r, sum_b, total] = sums;
             let [l, r, b] = own[i];
-            let near = sum.map(|v| v / total.max(1e-3) * l);
+            let near = [sum_r, sum_b].map(|v| v / total.max(1e-3) * l);
             // Only ever less colour.
             let to = |own: f32, near: f32| if near.abs() < own.abs() { near } else { own };
             let colour = [
@@ -441,5 +457,75 @@ pub(crate) fn output_reach(by: Sharpen) -> usize {
         sharpen_reach(by)
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// [`unfringe`] said plainly, every sum in the same order.
+    fn plainly(data: &[[f32; 3]], w: usize, h: usize, amount: f32) -> Vec<[f32; 3]> {
+        let own: Vec<_> = data.iter().map(|&p| apart(p)).collect();
+        let near = |i: usize, far: usize| {
+            let (y, x) = (i / w, i % w);
+            let rows = y.saturating_sub(far)..(y + far + 1).min(h);
+            rows.flat_map(move |yy| {
+                (x.saturating_sub(far)..(x + far + 1).min(w)).map(move |xx| yy * w + xx)
+            })
+        };
+        let fringe = |i: usize| {
+            let light = near(i, FRINGE).map(|j| own[j][0]);
+            let (most, least) = (light.clone().fold(0.0, f32::max), light.fold(9.0, f32::min));
+            let [y, r, b] = own[i];
+            let colour = (r.min(b)).max(-r.max(b)) / y.max(0.004);
+            ((colour - 0.08) * 8.0).clamp(0.0, 1.0)
+                * ((most - 0.15) * 4.0).clamp(0.0, 1.0)
+                * ((most / least.max(0.002) - 2.0) / 2.0).clamp(0.0, 1.0)
+        };
+        let fringe: Vec<f32> = (0..w * h).map(fringe).collect();
+        let pixel = |i: usize| {
+            let by = fringe[i] * amount;
+            if by <= 0.0 {
+                return data[i];
+            }
+            let mut sums = [0.0f32; 3];
+            for j in near(i, 2 * FRINGE) {
+                let (part, light) = (1.0 - fringe[j], own[j][0].max(0.01));
+                sums[0] += part * own[j][1] / light;
+                sums[1] += part * own[j][2] / light;
+                sums[2] += part;
+            }
+            let [l, r, b] = own[i];
+            let to = |own: f32, sum: f32| {
+                let near = sum / sums[2].max(1e-3) * l;
+                own + by * (if near.abs() < own.abs() { near } else { own } - own)
+            };
+            together([l, to(r, sums[0]), to(b, sums[1])])
+        };
+        (0..w * h).map(pixel).collect()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+        #[test]
+        fn fringes_are_taken_out_as_said_plainly(
+            (w, h, data) in (1usize..40, 1usize..40).prop_flat_map(|(w, h)| {
+                // Darks, lights and purple, so that many pixels are fringes.
+                let pixel = prop_oneof![
+                    Just([0.02f32; 3]),
+                    Just([0.9f32; 3]),
+                    [0.1f32..0.6, 0.0f32..0.3, 0.1f32..0.6],
+                ];
+                (Just(w), Just(h), prop::collection::vec(pixel, w * h))
+            }),
+            amount in 0.1f32..=1.0,
+        ) {
+            let mut got = data.clone();
+            unfringe(&mut got, w, h, amount);
+            let want = plainly(&data, w, h, amount);
+            prop_assert_eq!(got, want);
+        }
     }
 }
