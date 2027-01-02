@@ -12,6 +12,9 @@ Notable changes to fcs-raw, newest first, in the format of
 
 ### Fixed
 
+- A damaged JPEG XL file with an empty colour profile is now an error. It used to panic.
+- ICC profiles with a tone curve that climbs past the brightest value and falls back are refused. Setting up a transform
+  for one took up to 0.2 s.
 - Builds with overflow checks, as debug builds are, no longer panic on a large JPEG with many restart markers,
   such as the Pentax K-S2's preview. Release builds read it correctly before too.
 
